@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Trash2 } from 'lucide-react';
+import { ALL_SYMBOLS, ASSET_SPECS, getAssetSpec } from '../data/assets';
 import { loadSavedUsername } from '../data/leaderboardService';
-import { SCENARIO_PRESETS } from '../data/scenarios';
+import { getScenariosForSymbol } from '../data/scenarios';
 import { computeArchiveAnalytics } from '../engine/analytics';
 import { useI18n } from '../i18n/I18nContext';
 import {
+  MarketSymbol,
   ReplaySession,
   ScenarioPreset,
   Timeframe,
@@ -19,6 +21,7 @@ interface SessionLauncherProps {
   loadingPct: number;
   loadingMsg: string;
   onStartNewSession: (config: {
+    symbol: MarketSymbol;
     name: string;
     scenarioId?: string;
     startDate: string;
@@ -67,7 +70,8 @@ function formatDateYMD(ms: number): string {
 
 function pickRandomWindow(
   yearChoice: YearChoice,
-  durationDays: number
+  durationDays: number,
+  is24x7: boolean
 ): { start: string; end: string } {
   const latestCapMs = Date.UTC(2026, 11, 10);
   const minMs =
@@ -81,7 +85,16 @@ function pickRandomWindow(
 
   const maxStartMs = Math.max(minMs, rawMaxMs - (durationDays - 1) * 86400 * 1000);
   const spanDays = Math.max(1, Math.floor((maxStartMs - minMs) / 86400000));
-  const offsetDays = Math.floor(Math.random() * (spanDays + 1));
+  let offsetDays = Math.floor(Math.random() * (spanDays + 1));
+
+  // For Mon–Fri markets (Gold / Nasdaq), nudge Saturday/Sunday starts onto Monday
+  if (!is24x7) {
+    let candidate = minMs + offsetDays * 86400 * 1000;
+    const dow = new Date(candidate).getUTCDay();
+    if (dow === 6) candidate = Math.min(maxStartMs, candidate + 2 * 86400 * 1000);
+    else if (dow === 0) candidate = Math.min(maxStartMs, candidate + 1 * 86400 * 1000);
+    offsetDays = Math.max(0, Math.floor((candidate - minMs) / 86400000));
+  }
 
   const startMs = minMs + offsetDays * 86400 * 1000;
   const endMs = startMs + (durationDays - 1) * 86400 * 1000;
@@ -102,16 +115,32 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   onOpenLeaderboard,
 }) => {
   const { lang, setLang, tr } = useI18n();
+  const [selectedSymbol, setSelectedSymbol] = useState<MarketSymbol>('BTCUSDT');
   const [launchMode, setLaunchMode] = useState<LaunchMode>('RANDOM');
   const [selectedYear, setSelectedYear] = useState<YearChoice>('ALL');
   const [durationDays, setDurationDays] = useState<number>(7);
-  const [selectedPreset, setSelectedPreset] = useState<ScenarioPreset>(SCENARIO_PRESETS[5]);
+  const symbolScenarios = useMemo(
+    () => getScenariosForSymbol(selectedSymbol),
+    [selectedSymbol]
+  );
+  const [selectedPreset, setSelectedPreset] = useState<ScenarioPreset>(
+    () => getScenariosForSymbol('BTCUSDT')[5] ?? getScenariosForSymbol('BTCUSDT')[0]
+  );
   const savedUsername = useMemo(() => loadSavedUsername(), []);
+  const activeSpec = ASSET_SPECS[selectedSymbol];
+
+  const handleSelectSymbol = (sym: MarketSymbol) => {
+    setSelectedSymbol(sym);
+    const list = getScenariosForSymbol(sym);
+    if (list.length > 0) {
+      setSelectedPreset(sym === 'BTCUSDT' ? list[5] ?? list[0] : list[0]);
+    }
+  };
 
   const handleEnter = (e: React.FormEvent) => {
     e.preventDefault();
     if (launchMode === 'RANDOM') {
-      const picked = pickRandomWindow(selectedYear, durationDays);
+      const picked = pickRandomWindow(selectedYear, durationDays, activeSpec.is24x7);
       const yearLabel =
         lang === 'en'
           ? selectedYear === 'ALL'
@@ -122,7 +151,8 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
             : `${selectedYear}年随机`;
       const spanSuffix = lang === 'en' ? `${durationDays}D` : `${durationDays}天`;
       onStartNewSession({
-        name: `${yearLabel} · ${picked.start} (${spanSuffix})`,
+        symbol: selectedSymbol,
+        name: `${activeSpec.shortLabel} · ${yearLabel} · ${picked.start} (${spanSuffix})`,
         startDate: picked.start,
         endDate: picked.end,
         initialCapital: DEFAULT_CAPITAL,
@@ -130,11 +160,14 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
         calendarEnabled: false,
       });
     } else {
+      const preset =
+        symbolScenarios.find((s) => s.id === selectedPreset.id) ?? symbolScenarios[0];
       onStartNewSession({
-        name: lang === 'en' ? selectedPreset.titleEn ?? selectedPreset.title : selectedPreset.title,
-        scenarioId: selectedPreset.id,
-        startDate: selectedPreset.startDate,
-        endDate: selectedPreset.endDate,
+        symbol: selectedSymbol,
+        name: lang === 'en' ? preset.titleEn ?? preset.title : preset.title,
+        scenarioId: preset.id,
+        startDate: preset.startDate,
+        endDate: preset.endDate,
         initialCapital: DEFAULT_CAPITAL,
         pinnedTimeframes: DEFAULT_PINNED_TIMEFRAMES,
         calendarEnabled: false,
@@ -149,7 +182,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
         <div className="swiss-header-inner">
           <BrandLogo size={26} />
           <div className="swiss-header-meta">
-            <span className="mono-spec">BTCUSDT-PERP</span>
+            <span className="mono-spec">BTC · XAU · US100</span>
             <span className="meta-dot" />
             <span className="mono-spec">1M ENGINE</span>
           </div>
@@ -205,6 +238,37 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
 
         {/* Precision Instrument Deck (Hairline Border, Zero Nested Card Clutter) */}
         <section className="swiss-deck">
+          {/* Multi-Asset Selector Bar */}
+          <div className="swiss-asset-bar" role="radiogroup" aria-label={tr('选择训练标的', 'Select trading instrument')}>
+            {ALL_SYMBOLS.map((sym) => {
+              const spec = ASSET_SPECS[sym];
+              const isAct = selectedSymbol === sym;
+              return (
+                <button
+                  key={sym}
+                  type="button"
+                  role="radio"
+                  aria-checked={isAct}
+                  className={`swiss-asset-cell ${isAct ? 'active' : ''}`}
+                  onClick={() => handleSelectSymbol(sym)}
+                >
+                  <div className="asset-cell-top">
+                    <strong className="asset-cell-sym">{spec.symbol}</strong>
+                    <span className="asset-cell-badge">
+                      {lang === 'en' ? spec.badgeEn : spec.badgeZh}
+                    </span>
+                  </div>
+                  <div className="asset-cell-sub">
+                    <span>{lang === 'en' ? spec.nameEn : spec.nameZh}</span>
+                    <span className="asset-cell-hours">
+                      {lang === 'en' ? spec.hoursHintEn : spec.hoursHintZh}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="swiss-mode-bar">
             <button
               type="button"
@@ -222,8 +286,8 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
               <span className="tab-index">02</span>
               <span>
                 {tr(
-                  `经典极端战役 (${SCENARIO_PRESETS.length})`,
-                  `Historic Campaigns (${SCENARIO_PRESETS.length})`
+                  `经典极端战役 (${symbolScenarios.length})`,
+                  `Historic Campaigns (${symbolScenarios.length})`
                 )}
               </span>
             </button>
@@ -284,7 +348,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
               </div>
             ) : (
               <div className="swiss-scenario-grid">
-                {SCENARIO_PRESETS.map((p, idx) => (
+                {symbolScenarios.map((p, idx) => (
                   <button
                     type="button"
                     key={p.id}
@@ -314,15 +378,14 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
             {/* Deck Action Footer */}
             <div className="swiss-deck-footer">
               <div className="deck-footer-specs">
-                <span>10,000 USDT</span>
+                <span>10,000 {activeSpec.quoteUnit}</span>
                 <span className="meta-dot" />
-                <span>5m · 15m · 1h · 4h · 1d · 1w</span>
+                <span>{lang === 'en' ? activeSpec.feedEn : activeSpec.feedZh}</span>
                 <span className="meta-dot" />
                 <span>
-                  {tr(
-                    '盘内自由切换周期与均线',
-                    'Switch timeframes & custom EMAs live'
-                  )}
+                  {activeSpec.is24x7
+                    ? tr('盘内自由切换周期与均线', 'Switch timeframes & custom EMAs live')
+                    : tr('含真实周末休市与周一跳空撮合', 'Includes weekend close & Monday open gaps')}
                 </span>
               </div>
 
@@ -389,10 +452,14 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                     const archiveStats = computeArchiveAnalytics(s);
                     const lastEq = archiveStats.finalEquity;
                     const retPct = archiveStats.returnPct;
+                    const sSpec = getAssetSpec(s.symbol);
 
                     return (
                       <tr key={s.id}>
-                        <td className="arch-name">{s.name}</td>
+                        <td className="arch-name">
+                          <span className="arch-sym-badge">{sSpec.symbol}</span>
+                          <span>{s.name}</span>
+                        </td>
                         <td>
                           <span
                             className={`arch-status ${

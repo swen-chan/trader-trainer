@@ -1,8 +1,10 @@
-import { ScenarioPreset } from '../types/trading';
+import { MarketSymbol, ScenarioPreset } from '../types/trading';
 
 export const SCENARIO_PRESETS: ScenarioPreset[] = [
+  /* ==================== BTCUSDT CAMPAIGNS ==================== */
   {
     id: '2019_1025_surge',
+    symbol: 'BTCUSDT',
     title: '2019 · 1025 绝地逼空反转',
     titleEn: '2019 · Oct 25 Short Squeeze Reversal',
     tag: '单边爆拉',
@@ -14,6 +16,7 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
   },
   {
     id: '2020_312_crash',
+    symbol: 'BTCUSDT',
     title: '2020 · 312 全球流动性危机',
     titleEn: '2020 · March 12 Liquidity Crash',
     tag: '极端暴跌',
@@ -25,6 +28,7 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
   },
   {
     id: '2020_dec_20k_breakout',
+    symbol: 'BTCUSDT',
     title: '2020 · 突破 20,000 历史前高',
     titleEn: '2020 · $20K All-Time High Breakout',
     tag: '主升突破',
@@ -36,6 +40,7 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
   },
   {
     id: '2021_519_volatility',
+    symbol: 'BTCUSDT',
     title: '2021 · 519 高位瀑布与巨震',
     titleEn: '2021 · May 19 Liquidation Cascade',
     tag: '宽幅巨震',
@@ -47,6 +52,7 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
   },
   {
     id: '2022_luna_depeg',
+    symbol: 'BTCUSDT',
     title: '2022 · LUNA 崩盘连锁反应',
     titleEn: '2022 · LUNA / UST Collapse',
     tag: '趋势破位',
@@ -58,6 +64,7 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
   },
   {
     id: '2022_ftx_collapse',
+    symbol: 'BTCUSDT',
     title: '2022 · FTX 暴雷破产周',
     titleEn: '2022 · FTX Insolvency Week',
     tag: '黑天鹅破位',
@@ -69,6 +76,7 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
   },
   {
     id: '2023_svb_reversal',
+    symbol: 'BTCUSDT',
     title: '2023 · 硅谷银行危机深V反转',
     titleEn: '2023 · SVB Banking Crisis V-Reversal',
     tag: '深V反转',
@@ -80,6 +88,7 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
   },
   {
     id: '2024_etf_launch',
+    symbol: 'BTCUSDT',
     title: '2024 · 现货 ETF 获批博弈',
     titleEn: '2024 · Spot BTC ETF Approval',
     tag: '多空双杀',
@@ -89,4 +98,108 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
     summary: '利好预期冲高与落地洗盘交替出现，频繁上下插针，考验盈亏比选择与不追高纪律。',
     summaryEn: 'Headline pumps and sell-the-news flushes on both sides. Tests R:R selectivity and anti-FOMO discipline.',
   },
+
+  /* ==================== XAUUSD (SPOT GOLD) CAMPAIGNS ==================== */
+  {
+    id: 'xau_2020_covid_flush',
+    symbol: 'XAUUSD',
+    title: '2020 · 美元荒流动性砸盘与深V',
+    titleEn: '2020 · Dollar Squeeze Flush & V-Reversal',
+    tag: '流动性踩踏',
+    tagEn: 'Liquidity Flush',
+    startDate: '2020-03-09',
+    endDate: '2020-03-20',
+    summary: '疫情恐慌期避险资产亦遭无差别抛售换现金，暴跌至 1,450 后随美联储无限 QE 迅速反抽，含完整周末跳空考验。',
+    summaryEn: 'Even gold got liquidated for cash during the dash-for-dollars crash to $1,450 before unlimited QE ignited a vertical rebound — includes real weekend gap risk.',
+  },
+  {
+    id: 'xau_2022_geopolitics',
+    symbol: 'XAUUSD',
+    title: '2022 · 地缘危机冲顶 2,070 回落',
+    titleEn: '2022 · Geopolitical Spike to $2,070',
+    tag: '避险冲高',
+    tagEn: 'Safe-Haven Spike',
+    startDate: '2022-03-04',
+    endDate: '2022-03-16',
+    summary: '避险买盘推动黄金周一跳空高开并逼近历史前高 2,070，随后急转直下收割追高筹码，检验见顶止盈与周末隔夜风控。',
+    summaryEn: 'Safe-haven demand sparked a Monday gap-up near $2,070 ATH before a sharp reversal punished late longs. Tests take-profit discipline and weekend gap management.',
+  },
+  {
+    id: 'xau_2023_svb_breakout',
+    symbol: 'XAUUSD',
+    title: '2023 · 欧美银行风波避险主升',
+    titleEn: '2023 · Banking Crisis Safe-Haven Breakout',
+    tag: '避险主升',
+    tagEn: 'Breakout Trend',
+    startDate: '2023-03-09',
+    endDate: '2023-03-21',
+    summary: '硅谷银行与瑞信风波接连引爆，美债收益率暴跌助推黄金从 1,810 一路飙升突破 2,000 关口。',
+    summaryEn: 'SVB and Credit Suisse turmoil crushed yields and launched gold straight from $1,810 past $2,000 across two tense trading weeks.',
+  },
+  {
+    id: 'xau_2024_ath_breakout',
+    symbol: 'XAUUSD',
+    title: '2024 · 突破 2,400 历史新高行情',
+    titleEn: '2024 · Central Bank Bid & $2,400 ATH Run',
+    tag: '主升巨震',
+    tagEn: 'ATH Momentum',
+    startDate: '2024-04-01',
+    endDate: '2024-04-15',
+    summary: '强势单边突破连创历史新高，周五尾盘突发百美元天量闪崩洗盘，极度考验顺势拿单与止损纪律。',
+    summaryEn: 'Relentless ATH momentum followed by a violent $100 Friday afternoon flushout. Trains trailing stops and trend discipline.',
+  },
+
+  /* ==================== US100 (NASDAQ 100) CAMPAIGNS ==================== */
+  {
+    id: 'us100_2020_circuit_breakers',
+    symbol: 'US100',
+    title: '2020 · 美股连环熔断史诗巨震',
+    titleEn: '2020 · US Equity Circuit Breakers',
+    tag: '熔断极端',
+    tagEn: 'Circuit Breakers',
+    startDate: '2020-03-09',
+    endDate: '2020-03-20',
+    summary: '两周内多次触发熔断，隔夜与周末大幅跳空常态化，极高波动率下唯有严控杠杆与仓位方能存活。',
+    summaryEn: 'Repeated market-wide circuit breakers and massive weekend gaps. Only strict sizing and low leverage survive.',
+  },
+  {
+    id: 'us100_2022_cpi_reversal',
+    symbol: 'US100',
+    title: '2022 · 10月 CPI 史诗级单日反转',
+    titleEn: '2022 · Oct CPI Historic Intraday Reversal',
+    tag: '数据深V',
+    tagEn: 'CPI Whipsaw',
+    startDate: '2022-10-11',
+    endDate: '2022-10-21',
+    summary: '超预期 CPI 瞬间砸穿熊市新低 10,440 后惊天反包暴拉超 500 点，经典多空双杀数据行情。',
+    summaryEn: 'Hot CPI flushed Nasdaq to fresh bear lows at 10,440 before an explosive 500+ point intraday reversal trapped shorts.',
+  },
+  {
+    id: 'us100_2023_nvda_ai_boom',
+    symbol: 'US100',
+    title: '2023 · 英伟达财报引爆 AI 逼空',
+    titleEn: '2023 · NVIDIA Earnings AI Short Squeeze',
+    tag: 'AI 逼空',
+    tagEn: 'AI Breakout',
+    startDate: '2023-05-22',
+    endDate: '2023-06-02',
+    summary: '盘后财报远超预期引爆科技股跳空主升浪，练习顺势回调做多与不逆势摸顶的交易纪律。',
+    summaryEn: 'Blowout AI guidance sparked a runaway tech breakout. Tests trend-following conviction and resisting premature top-calling.',
+  },
+  {
+    id: 'us100_2024_yen_carry',
+    symbol: 'US100',
+    title: '2024 · 日元套息平仓黑色星期一',
+    titleEn: '2024 · Yen Carry Unwind Black Monday',
+    tag: '跳空暴跌',
+    tagEn: 'Gap Crash',
+    startDate: '2024-07-31',
+    endDate: '2024-08-12',
+    summary: '非农爆冷叠加日本央行加息触发全球套息平仓，周一亚盘大幅跳空暴跌超 6% 后迅速展开深 V 修复。',
+    summaryEn: 'Weak NFP plus BOJ hike triggered global carry-trade liquidations, a 6%+ Monday gap crash, and a fierce multi-day recovery.',
+  },
 ];
+
+export function getScenariosForSymbol(symbol: MarketSymbol): ScenarioPreset[] {
+  return SCENARIO_PRESETS.filter((s) => (s.symbol ?? 'BTCUSDT') === symbol);
+}

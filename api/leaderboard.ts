@@ -5,9 +5,12 @@ import { NeonQueryFunction, neon } from '@neondatabase/serverless';
 // Priority 2: Upstash / Vercel KV Redis REST API (KV_REST_API_URL / UPSTASH_REDIS_REST_URL)
 // Priority 3: Ephemeral in-memory fallback when running locally or before DB linking
 
+export type LeaderboardSymbol = 'BTCUSDT' | 'XAUUSD' | 'US100';
+
 export interface LeaderboardEntry {
   id: string; // sessionId (deduplicates resubmissions of the same run)
   username: string;
+  symbol: LeaderboardSymbol;
   mode: 'RANDOM' | 'SCENARIO';
   scenarioId?: string;
   sessionLabel: string;
@@ -61,6 +64,7 @@ async function ensurePgTable(sql: NeonQueryFunction<false, false>): Promise<void
     CREATE TABLE IF NOT EXISTS leaderboard_entries (
       id TEXT PRIMARY KEY,
       username TEXT NOT NULL,
+      symbol TEXT NOT NULL DEFAULT 'BTCUSDT',
       mode TEXT NOT NULL,
       scenario_id TEXT,
       session_label TEXT NOT NULL,
@@ -77,6 +81,12 @@ async function ensurePgTable(sql: NeonQueryFunction<false, false>): Promise<void
     )
   `;
   await sql`
+    ALTER TABLE leaderboard_entries ADD COLUMN IF NOT EXISTS symbol TEXT NOT NULL DEFAULT 'BTCUSDT'
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_lb_symbol ON leaderboard_entries (symbol)
+  `;
+  await sql`
     CREATE INDEX IF NOT EXISTS idx_lb_return_pct ON leaderboard_entries (return_pct DESC)
   `;
   await sql`
@@ -85,10 +95,16 @@ async function ensurePgTable(sql: NeonQueryFunction<false, false>): Promise<void
   pgTableReady = true;
 }
 
+function normalizeLbSymbol(raw: unknown): LeaderboardSymbol {
+  if (raw === 'XAUUSD' || raw === 'US100' || raw === 'BTCUSDT') return raw;
+  return 'BTCUSDT';
+}
+
 function mapPgRow(r: Record<string, unknown>): LeaderboardEntry {
   return {
     id: String(r.id),
     username: String(r.username),
+    symbol: normalizeLbSymbol(r.symbol),
     mode: r.mode === 'SCENARIO' ? 'SCENARIO' : 'RANDOM',
     scenarioId: r.scenario_id ? String(r.scenario_id) : undefined,
     sessionLabel: String(r.session_label),
@@ -139,48 +155,53 @@ function sortEntries(entries: LeaderboardEntry[], sortBy: string): LeaderboardEn
 }
 
 async function queryEntries(params: {
+  symbol: string;
   mode: string;
   scenarioId: string;
   sortBy: string;
   limit: number;
 }): Promise<{ entries: LeaderboardEntry[]; totalCount: number; storage: BackendStorageKind }> {
+  const symFilter =
+    params.symbol === 'BTCUSDT' || params.symbol === 'XAUUSD' || params.symbol === 'US100'
+      ? params.symbol
+      : null;
+
   const pgUrl = getPostgresUrl();
   if (pgUrl) {
     const sql = neon(pgUrl);
     await ensurePgTable(sql);
 
-    let rows: Record<string, unknown>[];
-    let countRows: Record<string, unknown>[];
+    const modeFilter =
+      params.mode === 'RANDOM' || params.mode === 'SCENARIO' ? params.mode : null;
+    const scFilter = modeFilter === 'SCENARIO' && params.scenarioId ? params.scenarioId : null;
 
-    if (params.mode === 'RANDOM') {
-      countRows = (await sql`SELECT COUNT(*)::int AS cnt FROM leaderboard_entries WHERE mode = 'RANDOM'`) as Record<string, unknown>[];
-      rows = (
-        params.sortBy === 'calmar'
-          ? await sql`SELECT * FROM leaderboard_entries WHERE mode = 'RANDOM' ORDER BY calmar_score DESC, return_pct DESC LIMIT ${params.limit}`
-          : await sql`SELECT * FROM leaderboard_entries WHERE mode = 'RANDOM' ORDER BY return_pct DESC, max_drawdown_pct ASC LIMIT ${params.limit}`
-      ) as Record<string, unknown>[];
-    } else if (params.mode === 'SCENARIO' && params.scenarioId) {
-      countRows = (await sql`SELECT COUNT(*)::int AS cnt FROM leaderboard_entries WHERE mode = 'SCENARIO' AND scenario_id = ${params.scenarioId}`) as Record<string, unknown>[];
-      rows = (
-        params.sortBy === 'calmar'
-          ? await sql`SELECT * FROM leaderboard_entries WHERE mode = 'SCENARIO' AND scenario_id = ${params.scenarioId} ORDER BY calmar_score DESC, return_pct DESC LIMIT ${params.limit}`
-          : await sql`SELECT * FROM leaderboard_entries WHERE mode = 'SCENARIO' AND scenario_id = ${params.scenarioId} ORDER BY return_pct DESC, max_drawdown_pct ASC LIMIT ${params.limit}`
-      ) as Record<string, unknown>[];
-    } else if (params.mode === 'SCENARIO') {
-      countRows = (await sql`SELECT COUNT(*)::int AS cnt FROM leaderboard_entries WHERE mode = 'SCENARIO'`) as Record<string, unknown>[];
-      rows = (
-        params.sortBy === 'calmar'
-          ? await sql`SELECT * FROM leaderboard_entries WHERE mode = 'SCENARIO' ORDER BY calmar_score DESC, return_pct DESC LIMIT ${params.limit}`
-          : await sql`SELECT * FROM leaderboard_entries WHERE mode = 'SCENARIO' ORDER BY return_pct DESC, max_drawdown_pct ASC LIMIT ${params.limit}`
-      ) as Record<string, unknown>[];
-    } else {
-      countRows = (await sql`SELECT COUNT(*)::int AS cnt FROM leaderboard_entries`) as Record<string, unknown>[];
-      rows = (
-        params.sortBy === 'calmar'
-          ? await sql`SELECT * FROM leaderboard_entries ORDER BY calmar_score DESC, return_pct DESC LIMIT ${params.limit}`
-          : await sql`SELECT * FROM leaderboard_entries ORDER BY return_pct DESC, max_drawdown_pct ASC LIMIT ${params.limit}`
-      ) as Record<string, unknown>[];
-    }
+    const countRows = (await sql`
+      SELECT COUNT(*)::int AS cnt
+      FROM leaderboard_entries
+      WHERE (${symFilter}::text IS NULL OR symbol = ${symFilter})
+        AND (${modeFilter}::text IS NULL OR mode = ${modeFilter})
+        AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
+    `) as Record<string, unknown>[];
+
+    const rows = (
+      params.sortBy === 'calmar'
+        ? await sql`
+            SELECT * FROM leaderboard_entries
+            WHERE (${symFilter}::text IS NULL OR symbol = ${symFilter})
+              AND (${modeFilter}::text IS NULL OR mode = ${modeFilter})
+              AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
+            ORDER BY calmar_score DESC, return_pct DESC
+            LIMIT ${params.limit}
+          `
+        : await sql`
+            SELECT * FROM leaderboard_entries
+            WHERE (${symFilter}::text IS NULL OR symbol = ${symFilter})
+              AND (${modeFilter}::text IS NULL OR mode = ${modeFilter})
+              AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
+            ORDER BY return_pct DESC, max_drawdown_pct ASC
+            LIMIT ${params.limit}
+          `
+    ) as Record<string, unknown>[];
 
     return {
       entries: rows.map(mapPgRow),
@@ -199,7 +220,11 @@ async function queryEntries(params: {
     if (Array.isArray(rawList)) {
       for (const raw of rawList) {
         try {
-          all.push(JSON.parse(raw) as LeaderboardEntry);
+          const parsed = JSON.parse(raw) as Partial<LeaderboardEntry>;
+          all.push({
+            ...(parsed as LeaderboardEntry),
+            symbol: normalizeLbSymbol(parsed.symbol),
+          });
         } catch {
           // skip malformed
         }
@@ -210,10 +235,13 @@ async function queryEntries(params: {
   }
 
   let filtered = all;
+  if (symFilter) {
+    filtered = filtered.filter((e) => normalizeLbSymbol(e.symbol) === symFilter);
+  }
   if (params.mode === 'RANDOM') {
-    filtered = all.filter((e) => e.mode === 'RANDOM');
+    filtered = filtered.filter((e) => e.mode === 'RANDOM');
   } else if (params.mode === 'SCENARIO') {
-    filtered = all.filter((e) => e.mode === 'SCENARIO');
+    filtered = filtered.filter((e) => e.mode === 'SCENARIO');
     if (params.scenarioId) {
       filtered = filtered.filter((e) => e.scenarioId === params.scenarioId);
     }
@@ -236,11 +264,11 @@ async function upsertEntry(
 
     await sql`
       INSERT INTO leaderboard_entries (
-        id, username, mode, scenario_id, session_label, duration_days,
+        id, username, symbol, mode, scenario_id, session_label, duration_days,
         return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
         closed_trade_count, total_executions, calmar_score, submitted_at
       ) VALUES (
-        ${entry.id}, ${entry.username}, ${entry.mode}, ${entry.scenarioId ?? null},
+        ${entry.id}, ${entry.username}, ${entry.symbol}, ${entry.mode}, ${entry.scenarioId ?? null},
         ${entry.sessionLabel}, ${entry.durationDays}, ${entry.returnPct}, ${entry.netPnl},
         ${entry.maxDrawdownPct}, ${entry.winRatePct}, ${entry.payoffRatio},
         ${entry.closedTradeCount}, ${entry.totalExecutions}, ${entry.calmarScore},
@@ -248,6 +276,7 @@ async function upsertEntry(
       )
       ON CONFLICT (id) DO UPDATE SET
         username = EXCLUDED.username,
+        symbol = EXCLUDED.symbol,
         session_label = EXCLUDED.session_label,
         return_pct = EXCLUDED.return_pct,
         net_pnl = EXCLUDED.net_pnl,
@@ -347,12 +376,13 @@ function jsonResponse(payload: unknown, status = 200): Response {
 export async function GET(request: Request): Promise<Response> {
   try {
     const url = new URL(request.url);
+    const symbol = (url.searchParams.get('symbol') || 'ALL').toUpperCase();
     const mode = url.searchParams.get('mode') || 'ALL';
     const scenarioId = url.searchParams.get('scenarioId') || '';
     const sortBy = url.searchParams.get('sort') || 'return';
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 50));
 
-    const result = await queryEntries({ mode, scenarioId, sortBy, limit });
+    const result = await queryEntries({ symbol, mode, scenarioId, sortBy, limit });
     return jsonResponse({
       ok: true,
       storage: result.storage,
@@ -410,11 +440,12 @@ export async function POST(request: Request): Promise<Response> {
       return jsonResponse({ ok: false, error: '最大回撤数值无效' }, 400);
     }
 
+    const symbol = normalizeLbSymbol(body.symbol);
     const mode: 'RANDOM' | 'SCENARIO' = body.mode === 'SCENARIO' ? 'SCENARIO' : 'RANDOM';
     const sessionLabel =
       typeof body.sessionLabel === 'string'
         ? body.sessionLabel.replace(/[<>&]/g, '').trim().slice(0, 48)
-        : 'BTC 动态训练';
+        : `${symbol} Replay`;
     const scenarioId =
       mode === 'SCENARIO' && typeof body.scenarioId === 'string'
         ? body.scenarioId.slice(0, 40)
@@ -425,6 +456,7 @@ export async function POST(request: Request): Promise<Response> {
     const entry: LeaderboardEntry = {
       id,
       username,
+      symbol,
       mode,
       scenarioId,
       sessionLabel,

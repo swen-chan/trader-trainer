@@ -1,3 +1,4 @@
+import { getAssetSpec } from '../data/assets';
 import { SessionAnalytics } from '../engine/analytics';
 import { detectLangFromHost } from '../i18n/I18nContext';
 import { ReplaySession } from '../types/trading';
@@ -44,18 +45,25 @@ export function buildShareCopy(input: ShareCardInput): string {
     ? `${stats.payoffRatio.toFixed(2)}:1`
     : '∞';
 
+  const spec = getAssetSpec(session.symbol);
   if (lang === 'en') {
     const modeTag = session.scenarioId ? 'Historic Campaign' : `${durationDays}D Random Replay`;
     const rankSegment =
       rank && totalRanked ? ` · Global Rank #${rank}/${totalRanked}` : '';
     const shareUrl = getProductShareUrl('en');
+    const hashtag =
+      spec.symbol === 'XAUUSD'
+        ? '#TraderTrainer #XAUUSD #Gold'
+        : spec.symbol === 'US100'
+          ? '#TraderTrainer #US100 #Nasdaq'
+          : '#TraderTrainer #BTC #CryptoTrading';
     return [
-      `Just finished a BTCUSDT perpetual replay session on ${PRODUCT_NAME} — "${sessionTitle}" (${modeTag})${rankSegment}`,
-      `Return ${formatPct(stats.returnPct)} (${formatUSDT(stats.netPnl, true)} USDT) | Max DD -${stats.maxDrawdownPct.toFixed(2)}% | Win Rate ${stats.winRatePct.toFixed(1)}% | Payoff ${payoffText}`,
+      `Just finished a ${spec.symbol} replay session on ${PRODUCT_NAME} — "${sessionTitle}" (${modeTag})${rankSegment}`,
+      `Return ${formatPct(stats.returnPct)} (${formatUSDT(stats.netPnl, true)} ${spec.quoteUnit}) | Max DD -${stats.maxDrawdownPct.toFixed(2)}% | Win Rate ${stats.winRatePct.toFixed(1)}% | Payoff ${payoffText}`,
       ``,
       `${PRODUCT_NAME} — Zero-lookahead historical market replay & trading discipline terminal`,
       `Try free: ${shareUrl}`,
-      `#TraderTrainer #BTC #CryptoTrading`,
+      hashtag,
     ].join('\n');
   }
 
@@ -63,14 +71,20 @@ export function buildShareCopy(input: ShareCardInput): string {
   const rankSegment =
     rank && totalRanked ? ` · 全网收益排名 #${rank}/${totalRanked}` : '';
   const shareUrl = getProductShareUrl('zh');
+  const hashtagZh =
+    spec.symbol === 'XAUUSD'
+      ? '#TraderTrainer #XAUUSD #现货黄金 #交易复盘'
+      : spec.symbol === 'US100'
+        ? '#TraderTrainer #US100 #纳斯达克 #交易复盘'
+        : '#TraderTrainer #BTC #CryptoTrading #交易复盘';
 
   const lines = [
-    `刚在 ${PRODUCT_NAME} 完成一局 BTCUSDT 永续合约历史回放复盘「${sessionTitle}」(${modeTag})${rankSegment}`,
-    `总收益率 ${formatPct(stats.returnPct)}（净盈亏 ${formatUSDT(stats.netPnl, true)} USDT）| 最大回撤 -${stats.maxDrawdownPct.toFixed(2)}% | 胜率 ${stats.winRatePct.toFixed(1)}% | 盈亏比 ${payoffText}`,
+    `刚在 ${PRODUCT_NAME} 完成一局 ${spec.symbol}（${spec.nameZh}）历史回放复盘「${sessionTitle}」(${modeTag})${rankSegment}`,
+    `总收益率 ${formatPct(stats.returnPct)}（净盈亏 ${formatUSDT(stats.netPnl, true)} ${spec.quoteUnit}）| 最大回撤 -${stats.maxDrawdownPct.toFixed(2)}% | 胜率 ${stats.winRatePct.toFixed(1)}% | 盈亏比 ${payoffText}`,
     ``,
     `${PRODUCT_NAME} — 真实历史 K 线回放、仓位风控与交易纪律训练终端`,
     `在线免费训练：${shareUrl}`,
-    `#TraderTrainer #BTC #CryptoTrading #交易复盘`,
+    hashtagZh,
   ];
 
   return lines.join('\n');
@@ -222,9 +236,14 @@ export async function generateShareCardBlob(input: ShareCardInput): Promise<Blob
   ctx.font = `700 22px ${fontDisplay}`;
   ctx.fillText('TRADER TRAINER', 112, headerY + 14);
 
+  const cardSpec = getAssetSpec(session.symbol);
   ctx.fillStyle = '#7F8896';
   ctx.font = `500 11.5px ${fontMono}`;
-  ctx.fillText('BTCUSDT PERPETUAL · HISTORICAL REPLAY TERMINAL', 112, headerY + 33);
+  ctx.fillText(
+    `${cardSpec.symbol} ${cardSpec.badgeEn} · HISTORICAL REPLAY TERMINAL`,
+    112,
+    headerY + 33
+  );
 
   // Right header tags
   const durationDays = Math.max(

@@ -5,6 +5,7 @@ import {
   loadSavedUsername,
   submitLeaderboardScore,
 } from '../data/leaderboardService';
+import { getAssetSpec } from '../data/assets';
 import { ReplaySession } from '../types/trading';
 import {
   formatPct,
@@ -82,7 +83,8 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
         lang,
       });
       const pctTag = `${stats.returnPct >= 0 ? 'plus' : 'minus'}${Math.abs(stats.returnPct).toFixed(1)}pct`;
-      const filename = `trader-trainer-btc-${pctTag}.png`;
+      const symSlug = getAssetSpec(session.symbol).symbol.toLowerCase();
+      const filename = `trader-trainer-${symSlug}-${pctTag}.png`;
       const url = URL.createObjectURL(blob);
       setCardPreview((prev) => {
         if (prev) URL.revokeObjectURL(prev.url);
@@ -120,6 +122,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     const res = await submitLeaderboardScore({
       id: session.id,
       username,
+      symbol: getAssetSpec(session.symbol).symbol,
       mode: session.scenarioId ? 'SCENARIO' : 'RANDOM',
       scenarioId: session.scenarioId,
       sessionLabel: nameInput.trim() || session.name,

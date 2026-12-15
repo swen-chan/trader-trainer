@@ -1,5 +1,7 @@
 export type Timeframe = '5m' | '15m' | '1h' | '4h' | '1d' | '1w';
 
+export type MarketSymbol = 'BTCUSDT' | 'XAUUSD' | 'US100';
+
 export const ALL_TIMEFRAMES: Timeframe[] = ['5m', '15m', '1h', '4h', '1d', '1w'];
 
 export const TIMEFRAME_LABELS: Record<Timeframe, string> = {
@@ -166,7 +168,7 @@ export interface ReplaySession {
   id: string;
   name: string;
   scenarioId?: string;
-  symbol: 'BTCUSDT';
+  symbol: MarketSymbol;
   /** Simulation start UTC seconds */
   startTime: number;
   /** Simulation end UTC seconds */
@@ -198,6 +200,7 @@ export interface ReplaySession {
 
 export interface ScenarioPreset {
   id: string;
+  symbol?: MarketSymbol;
   title: string;
   titleEn?: string;
   tag: string;

@@ -1,6 +1,9 @@
+import { MarketSymbol } from '../types/trading';
+
 export interface LeaderboardEntry {
   id: string;
   username: string;
+  symbol?: MarketSymbol;
   mode: 'RANDOM' | 'SCENARIO';
   scenarioId?: string;
   sessionLabel: string;
@@ -17,6 +20,7 @@ export interface LeaderboardEntry {
 }
 
 export type LeaderboardModeFilter = 'ALL' | 'RANDOM' | 'SCENARIO';
+export type LeaderboardSymbolFilter = 'ALL' | MarketSymbol;
 export type LeaderboardSort = 'return' | 'calmar';
 export type LeaderboardStorageSource = 'postgres' | 'redis' | 'memory' | 'local_preview';
 
@@ -29,6 +33,7 @@ export interface LeaderboardQueryResult {
 export interface SubmitScorePayload {
   id: string;
   username: string;
+  symbol: MarketSymbol;
   mode: 'RANDOM' | 'SCENARIO';
   scenarioId?: string;
   sessionLabel: string;
@@ -101,6 +106,7 @@ function sortEntries(entries: LeaderboardEntry[], sort: LeaderboardSort): Leader
 }
 
 export async function fetchLeaderboard(params: {
+  symbol?: LeaderboardSymbolFilter;
   mode: LeaderboardModeFilter;
   scenarioId?: string;
   sort: LeaderboardSort;
@@ -111,6 +117,7 @@ export async function fetchLeaderboard(params: {
     sort: params.sort,
     limit: String(params.limit ?? 50),
   });
+  if (params.symbol && params.symbol !== 'ALL') qs.set('symbol', params.symbol);
   if (params.scenarioId) qs.set('scenarioId', params.scenarioId);
 
   try {
@@ -134,6 +141,9 @@ export async function fetchLeaderboard(params: {
   } catch {
     // Local dev preview fallback when running Vite without Vercel Functions
     let list = readLocalEntries();
+    if (params.symbol && params.symbol !== 'ALL') {
+      list = list.filter((e) => (e.symbol ?? 'BTCUSDT') === params.symbol);
+    }
     if (params.mode === 'RANDOM') {
       list = list.filter((e) => e.mode === 'RANDOM');
     } else if (params.mode === 'SCENARIO') {

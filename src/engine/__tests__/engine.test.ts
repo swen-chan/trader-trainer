@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTimeframeSeries, getBucketTime } from '../aggregator';
 import {
+  findUpcomingWeekendClose,
   placeLimitOrder,
   placeMarketOrder,
   processMinuteBar,
@@ -12,6 +13,8 @@ import { getAllMacroSnapshots, getFedStatusAtClock, getMacroCandlesAtClock } fro
 import { buildLiveNewsFeed } from '../../data/newsWire';
 import { floorBtcQty, formatBtcQty } from '../../utils/format';
 import { GET as leaderboardGET, POST as leaderboardPOST } from '../../../api/leaderboard';
+import { parseDukascopyBi5, resolveDukascopyDivisor } from '../../../api/market-data';
+import lzma from 'lzma-purejs';
 
 function createMockSession(startTime: number): ReplaySession {
   return {
@@ -395,5 +398,129 @@ describe('Perpetual futures matching engine', () => {
     // Dragging sell-close limit to 39,500 (<= mark 40,000) is blocked
     const invalidClose = updateLimitOrderPrice(movedClose.session, closeId, 39500, 40000);
     expect(invalidClose.error).toBeDefined();
+  });
+
+  it('fills Stop-Loss at Monday gap open price (not SL) when market gaps past SL', () => {
+    const t0 = 1710450000;
+    const baseSession = createMockSession(t0);
+    baseSession.symbol = 'XAUUSD';
+
+    // Open LONG 1 oz Gold @ 2,650.00 with SL @ 2,620.00
+    const opened = placeMarketOrder(baseSession, {
+      side: 'LONG',
+      markPrice: 2650,
+      size: 1,
+      leverage: 10,
+      stopLoss: 2620,
+    });
+    expect(opened.error).toBeUndefined();
+    const session = opened.session;
+
+    // Monday opens with a severe weekend gap down at 2,595.00 (below SL 2,620.00)
+    const triggers = processMinuteBar(
+      session,
+      { time: t0 + 49 * 3600, open: 2595, high: 2602, low: 2590, close: 2600, volume: 120 },
+      []
+    );
+
+    expect(session.position).toBeNull();
+    const slTrade = session.trades.find((t) => t.action === 'SL');
+    expect(slTrade).toBeDefined();
+    expect(slTrade?.price).toBe(2595); // True gap fill at Monday open, NOT 2620!
+    expect(triggers.some((tr) => tr.type === 'SL_HIT' && tr.shouldPause)).toBe(true);
+  });
+
+  it('detects weekend close (>=12h gap) while silently ignoring 1h weekday daily rollover', () => {
+    const fri = Date.UTC(2024, 4, 17, 19, 30, 0) / 1000; // Friday 19:30 UTC
+    const bars: Candle[] = [
+      // Thursday 20:59 -> 22:00 (1h daily rollover = 3660s, must NOT trigger weekend close)
+      { time: fri - 86400, open: 2400, high: 2401, low: 2399, close: 2400, volume: 10 },
+      { time: fri - 86400 + 3660, open: 2400, high: 2401, low: 2399, close: 2400, volume: 10 },
+      // Friday 20:15 UTC (44m before 20:59 close -> inside 1h warning window)
+      { time: fri + 45 * 60, open: 2410, high: 2412, low: 2409, close: 2411, volume: 15 },
+      // Friday 20:59 UTC (exact final bar before 49h weekend close)
+      { time: fri + 89 * 60, open: 2411, high: 2412, low: 2410, close: 2412, volume: 20 },
+      // Sunday 22:00 UTC reopen (gap = 49h + 1m)
+      { time: fri + 89 * 60 + 49 * 3600 + 60, open: 2425, high: 2428, low: 2424, close: 2426, volume: 45 },
+    ];
+
+    // At Thursday rollover (idx 0): gap to idx 1 is ~1h, upcoming weekend is only 3 bars ahead
+    const atFriWarn = findUpcomingWeekendClose(bars, 2);
+    expect(atFriWarn).not.toBeNull();
+    expect(atFriWarn!.secondsUntilClose).toBe(44 * 60); // <= 3600 -> triggers 1h warning
+    expect(atFriWarn!.gapHours).toBe(49);
+
+    const atFriClose = findUpcomingWeekendClose(bars, 3);
+    expect(atFriClose).not.toBeNull();
+    expect(atFriClose!.secondsUntilClose).toBe(0); // exact Friday close bar -> triggers modal
+    expect(atFriClose!.nextOpenBar.open).toBe(2425);
+  });
+
+  it('decompresses and parses Dukascopy .bi5 binary candles with auto-divisor and filters zero-vol flat ticks', () => {
+    expect(resolveDukascopyDivisor('XAUUSD', 2345670)).toBe(1000);
+    expect(resolveDukascopyDivisor('XAUUSD', 234567)).toBe(100);
+    expect(resolveDukascopyDivisor('US100', 19500500)).toBe(1000);
+    expect(resolveDukascopyDivisor('US100', 195005)).toBe(10);
+
+    // Construct 2 raw 24-byte Dukascopy records: 1 valid Gold candle + 1 flat zero-vol weekend placeholder
+    const buf = new ArrayBuffer(48);
+    const dv = new DataView(buf);
+    // Record 0: offset 60s, open 2410.50, close 2412.25, low 2409.80, high 2413.10, vol 12.5
+    dv.setUint32(0, 60, false);
+    dv.setUint32(4, 2410500, false);
+    dv.setUint32(8, 2412250, false);
+    dv.setUint32(12, 2409800, false);
+    dv.setUint32(16, 2413100, false);
+    dv.setFloat32(20, 12.5, false);
+
+    // Record 1: flat zero-vol placeholder (must be skipped)
+    dv.setUint32(24, 120, false);
+    dv.setUint32(28, 2412250, false);
+    dv.setUint32(32, 2412250, false);
+    dv.setUint32(36, 2412250, false);
+    dv.setUint32(40, 2412250, false);
+    dv.setFloat32(44, 0, false);
+
+    const compressed = (lzma as unknown as {
+      compressFile: (input: Uint8Array) => number[] | Uint8Array;
+    }).compressFile(new Uint8Array(buf));
+    const compressedBytes =
+      compressed instanceof Uint8Array ? compressed : Uint8Array.from(compressed);
+
+    const baseDaySec = Date.UTC(2024, 4, 14) / 1000;
+    const parsed = parseDukascopyBi5(compressedBytes, baseDaySec, 'XAUUSD');
+
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]).toEqual([baseDaySec + 60, 2410.5, 2413.1, 2409.8, 2412.25, 12.5]);
+  });
+
+  it('filters global leaderboard entries by asset symbol (BTCUSDT / XAUUSD / US100)', async () => {
+    const goldReq = new Request('http://localhost/api/leaderboard', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: 'ses_lb_gold_1',
+        username: 'GoldBug',
+        symbol: 'XAUUSD',
+        mode: 'RANDOM',
+        sessionLabel: 'GOLD · 2024随机 · 7天',
+        durationDays: 7,
+        returnPct: 18.2,
+        netPnl: 1820,
+        maxDrawdownPct: 3.1,
+        winRatePct: 62,
+        payoffRatio: 2.1,
+        closedTradeCount: 8,
+        totalExecutions: 16,
+      }),
+    });
+    expect((await leaderboardPOST(goldReq)).status).toBe(200);
+
+    const goldOnly = (await (
+      await leaderboardGET(new Request('http://localhost/api/leaderboard?symbol=XAUUSD'))
+    ).json()) as { entries: { username: string; symbol: string }[] };
+    expect(goldOnly.entries.length).toBeGreaterThanOrEqual(1);
+    expect(goldOnly.entries.every((e) => e.symbol === 'XAUUSD')).toBe(true);
+    expect(goldOnly.entries.some((e) => e.username === 'GoldBug')).toBe(true);
   });
 });

@@ -27,6 +27,7 @@ import {
   IndicatorConfig,
   LimitOrder,
   MacroEvent,
+  MarketSymbol,
   OrderSide,
   Position,
   TIMEFRAME_LABELS,
@@ -34,7 +35,8 @@ import {
   Timeframe,
   TradeRecord,
 } from '../types/trading';
-import { formatPrice, formatUSDT, tradeActionLabel } from '../utils/format';
+import { formatAssetPrice, getAssetSpec, roundAssetPrice } from '../data/assets';
+import { formatUSDT, tradeActionLabel } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 
 export type DrawingToolMode =
@@ -54,6 +56,7 @@ export interface RRPrefillParams {
 
 interface ChartPaneProps {
   paneId: string;
+  symbol: MarketSymbol;
   timeframe: Timeframe;
   pinnedTimeframes: Timeframe[];
   onChangeTimeframe: (tf: Timeframe) => void;
@@ -161,6 +164,7 @@ function logicalIndexToTime(candles: Candle[], tf: Timeframe, logical: number): 
 }
 
 export const ChartPane: React.FC<ChartPaneProps> = ({
+  symbol,
   timeframe,
   pinnedTimeframes,
   onChangeTimeframe,
@@ -187,6 +191,8 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
   focusRequest,
 }) => {
   const { lang, tr } = useI18n();
+  const assetSpec = getAssetSpec(symbol);
+  const fmtPrice = useCallback((v: number) => formatAssetPrice(v, symbol), [symbol]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
@@ -291,11 +297,11 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       const t = logicalIndexToTime(candlesRef.current, timeframe, logical) ?? currentClock;
       return {
         time: t,
-        price: Number(price.toFixed(1)),
+        price: roundAssetPrice(price, symbol),
         logical,
       };
     },
-    [timeframe, currentClock]
+    [timeframe, currentClock, symbol]
   );
 
   // Keyboard Delete / Backspace removes currently selected support line or trendline
@@ -461,7 +467,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       const y = Math.max(12, Math.min(rect.height - 28, e.clientY - rect.top));
       const p = candleSeries.coordinateToPrice(y);
       if (p === null || p <= 0) return;
-      const roundedPrice = Number(p.toFixed(1));
+      const roundedPrice = roundAssetPrice(p, symbol);
       setPillDrag((prev) => {
         if (!prev) return null;
         const moved = prev.moved || Math.abs(e.clientY - prev.startClientY) > 3;
@@ -477,7 +483,8 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
     const onWinUp = () => {
       const current = pillDragRef.current;
       setPillDrag(null);
-      if (!current || !current.moved || Math.abs(current.livePrice - current.origPrice) < 0.1) {
+      const minStep = Math.pow(10, -assetSpec.priceDecimals);
+      if (!current || !current.moved || Math.abs(current.livePrice - current.origPrice) < minStep) {
         return;
       }
       if (current.kind === 'TP' && position) {
@@ -495,7 +502,21 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       window.removeEventListener('mousemove', onWinMove);
       window.removeEventListener('mouseup', onWinUp);
     };
-  }, [pillDrag !== null, position, onUpdateTpSl, onModifyLimitOrder]);
+  }, [pillDrag !== null, position, onUpdateTpSl, onModifyLimitOrder, symbol, assetSpec.priceDecimals]);
+
+  // Keep candlestick price scale precision in sync with selected asset (e.g., 2 decimals for Gold)
+  useEffect(() => {
+    const cs = candleSeriesRef.current;
+    if (!cs) return;
+    const prec = getAssetSpec(symbol).priceDecimals;
+    cs.applyOptions({
+      priceFormat: {
+        type: 'price',
+        precision: prec,
+        minMove: Math.pow(10, -prec),
+      },
+    });
+  }, [symbol]);
 
   // Initialize Lightweight Chart instance once per pane
   useEffect(() => {
@@ -730,7 +751,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
         position: isBuy ? 'belowBar' : 'aboveBar',
         color: trade.action === 'LIQUIDATION' ? '#f97316' : isBuy ? '#00d084' : '#f04452',
         shape: isBuy ? 'arrowUp' : 'arrowDown',
-        text: `${label} @${formatPrice(trade.price)}`,
+        text: `${label} @${fmtPrice(trade.price)}`,
       });
     }
 
@@ -1249,7 +1270,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           ? tr('限价买多', 'Limit Long')
           : tr('限价卖空', 'Limit Short');
 
-      let metricText = `${ord.size} BTC`;
+      let metricText = `${ord.size} ${assetSpec.baseUnit}`;
       let metricTone: 'up' | 'down' | 'neutral' = 'neutral';
       if (ord.reduceOnly && position) {
         const estClosePnl =
@@ -1367,18 +1388,18 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           {latestLegend && (
             <div className="ohlc-legend">
               <span>
-                {tr('开', 'O')} <b>{formatPrice(latestLegend.open)}</b>
+                {tr('开', 'O')} <b>{fmtPrice(latestLegend.open)}</b>
               </span>
               <span>
-                {tr('高', 'H')} <b>{formatPrice(latestLegend.high)}</b>
+                {tr('高', 'H')} <b>{fmtPrice(latestLegend.high)}</b>
               </span>
               <span>
-                {tr('低', 'L')} <b>{formatPrice(latestLegend.low)}</b>
+                {tr('低', 'L')} <b>{fmtPrice(latestLegend.low)}</b>
               </span>
               <span>
                 {tr('收', 'C')}{' '}
                 <b className={latestLegend.changePct >= 0 ? 'text-up' : 'text-down'}>
-                  {formatPrice(latestLegend.close)}
+                  {fmtPrice(latestLegend.close)}
                 </b>
               </span>
               <span className={latestLegend.changePct >= 0 ? 'text-up' : 'text-down'}>
@@ -1395,7 +1416,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
             <div className="ma-values-row">
               {displayedMaValues.map((m) => (
                 <span key={m.id} style={{ color: m.color }}>
-                  {m.label}: <b>{m.value !== null ? formatPrice(m.value) : '--'}</b>
+                  {m.label}: <b>{m.value !== null ? fmtPrice(m.value) : '--'}</b>
                 </span>
               ))}
             </div>
@@ -1508,7 +1529,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
                         {tr('× 删除线', '× Delete')}
                       </text>
                       <title>
-                        {formatPrice(price)} USDT (
+                        {fmtPrice(price)} {assetSpec.quoteUnit} (
                         {tr('上下拖动可调整价格，按 Delete 删除', 'Drag vertically to move, press Delete to remove')})
                       </title>
                     </g>
@@ -1787,7 +1808,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
                       fontWeight={600}
                       style={{ pointerEvents: 'none', userSelect: 'none' }}
                     >
-                      TP {formatPrice(tpPrice)} (+{rewardPct.toFixed(2)}%)
+                      TP {fmtPrice(tpPrice)} (+{rewardPct.toFixed(2)}%)
                     </text>
                   )}
 
@@ -1800,7 +1821,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
                       fontWeight={600}
                       style={{ pointerEvents: 'none', userSelect: 'none' }}
                     >
-                      SL {formatPrice(slPrice)} (-{riskPct.toFixed(2)}%)
+                      SL {fmtPrice(slPrice)} (-{riskPct.toFixed(2)}%)
                     </text>
                   )}
 
@@ -2099,7 +2120,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
                 <g transform={`translate(${Math.min(chartAreaWidth - 78, cursorCoord.x + 10)}, ${Math.max(18, cursorCoord.y - 10)})`}>
                   <rect x={0} y={-12} width={72} height={18} rx={4} fill="#1e2329" stroke="#38bdf8" />
                   <text x={36} y={1} textAnchor="middle" fill="#eaecef" fontSize={10.5}>
-                    {formatPrice(draftCursorPrice)}
+                    {fmtPrice(draftCursorPrice)}
                   </text>
                 </g>
               )}
@@ -2148,7 +2169,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
                 <span className={`pill-seg-metric tone-${pill.metricTone}`}>
                   {pill.metricText}
                 </span>
-                <span className="pill-seg-price">{formatPrice(pill.price)}</span>
+                <span className="pill-seg-price">{fmtPrice(pill.price)}</span>
                 {pill.removable && (
                   <button
                     type="button"

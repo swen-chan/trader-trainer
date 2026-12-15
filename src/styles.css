@@ -6125,3 +6125,218 @@ input {
     padding: 0 5px;
   }
 }
+
+/* ================= PR #2: MULTI-ASSET LAUNCHER, LEADERBOARD FILTER & WEEKEND MODAL ================= */
+.swiss-asset-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.swiss-asset-cell {
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--border-subtle);
+  padding: 14px 16px;
+  text-align: left;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.swiss-asset-cell:last-child {
+  border-right: none;
+}
+
+.swiss-asset-cell:hover {
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--text-primary);
+}
+
+.swiss-asset-cell.active {
+  background: #f2f4f7;
+  color: #090a0c;
+}
+
+.asset-cell-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.asset-cell-sym {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--text-primary);
+}
+
+.swiss-asset-cell.active .asset-cell-sym {
+  color: #090a0c;
+}
+
+.asset-cell-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.swiss-asset-cell.active .asset-cell-badge {
+  background: #090a0c;
+  border-color: #090a0c;
+  color: #f2f4f7;
+}
+
+.asset-cell-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.asset-cell-hours {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  opacity: 0.72;
+}
+
+.arch-sym-badge,
+.lb-sym-pill {
+  display: inline-block;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 2px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(242, 244, 247, 0.06);
+  color: #f2f4f7;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.lb-filter-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-subtle);
+  margin: 0 4px;
+  align-self: center;
+}
+
+/* Blocking Weekend Market Close Modal */
+.weekend-close-modal {
+  width: 460px;
+  max-width: 94vw;
+  background: #0e1116;
+  border: 1px solid #38404b;
+  border-radius: 3px;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+}
+
+.weekend-modal-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #e5a93c;
+}
+
+.signal-square.warn {
+  background: #e5a93c;
+}
+
+.weekend-close-modal h3 {
+  font-size: 17px;
+  font-weight: 700;
+  color: #f2f4f7;
+  margin: 0;
+}
+
+.weekend-modal-desc {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.weekend-info-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: var(--border-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.weekend-info-grid > div {
+  background: #090a0c;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.weekend-info-grid span {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.weekend-info-grid strong {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: #f2f4f7;
+}
+
+.weekend-pos-warning {
+  background: rgba(240, 68, 82, 0.09);
+  border: 1px solid rgba(240, 68, 82, 0.45);
+  border-radius: 2px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #fda4af;
+}
+
+.weekend-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.weekend-confirm-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+@media (max-width: 900px) {
+  .swiss-asset-bar {
+    grid-template-columns: 1fr;
+  }
+  .swiss-asset-cell {
+    border-right: none;
+    border-bottom: 1px solid var(--border-subtle);
+    padding: 11px 14px;
+  }
+  .swiss-asset-cell:last-child {
+    border-bottom: none;
+  }
+  .weekend-info-grid {
+    grid-template-columns: 1fr;
+  }
+}

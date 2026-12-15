@@ -12,10 +12,44 @@ import {
   TradeAction,
   TradeRecord,
 } from '../types/trading';
+import { getAssetSpec, roundAssetPrice } from '../data/assets';
 
 export const MAKER_FEE_RATE = 0.0002; // 0.02%
 export const TAKER_FEE_RATE = 0.0005; // 0.05%
 export const MAINT_MARGIN_RATE = 0.004; // 0.4%
+export const WEEKEND_GAP_SECONDS = 12 * 3600; // >= 12h gap distinguishes weekend/holiday closure from 1h daily rollover
+
+export interface WeekendCloseInfo {
+  closeBar: Candle;
+  nextOpenBar: Candle;
+  secondsUntilClose: number;
+  gapHours: number;
+}
+
+/**
+ * Scans forward from `currentBarIdx` (up to 90 trading bars) to detect an upcoming
+ * weekend/holiday market closure (`nextBar.time - curBar.time >= 12h`).
+ */
+export function findUpcomingWeekendClose(
+  minuteBars: Candle[],
+  currentBarIdx: number
+): WeekendCloseInfo | null {
+  if (currentBarIdx < 0 || currentBarIdx >= minuteBars.length - 1) return null;
+  const baseTime = minuteBars[currentBarIdx].time;
+  const maxIdx = Math.min(minuteBars.length - 2, currentBarIdx + 90);
+  for (let i = currentBarIdx; i <= maxIdx; i++) {
+    const gap = minuteBars[i + 1].time - minuteBars[i].time;
+    if (gap >= WEEKEND_GAP_SECONDS) {
+      return {
+        closeBar: minuteBars[i],
+        nextOpenBar: minuteBars[i + 1],
+        secondsUntilClose: Math.max(0, minuteBars[i].time - baseTime),
+        gapHours: Math.round(gap / 3600),
+      };
+    }
+  }
+  return null;
+}
 
 function msg(zh: string, en: string): string {
   return typeof document !== 'undefined' && document.documentElement.lang === 'en' ? en : zh;
@@ -481,12 +515,13 @@ export function placeLimitOrder(
     }
     const pendingClose = getPendingReduceOnlySize(prevSession);
     const maxClosable = Number((prevSession.position.size - pendingClose).toFixed(6));
+    const unit = getAssetSpec(prevSession.symbol).baseUnit;
     if (size > maxClosable + 1e-6) {
       return {
         session: prevSession,
         error: msg(
-          `超出可平仓数量：当前持仓 ${prevSession.position.size} BTC，已挂平仓单 ${pendingClose} BTC，最多还可挂 ${Math.max(0, maxClosable)} BTC`,
-          `Exceeds closable size: position ${prevSession.position.size} BTC, pending ${pendingClose} BTC, max ${Math.max(0, maxClosable)} BTC`
+          `超出可平仓数量：当前持仓 ${prevSession.position.size} ${unit}，已挂平仓单 ${pendingClose} ${unit}，最多还可挂 ${Math.max(0, maxClosable)} ${unit}`,
+          `Exceeds closable size: position ${prevSession.position.size} ${unit}, pending ${pendingClose} ${unit}, max ${Math.max(0, maxClosable)} ${unit}`
         ),
       };
     }
@@ -553,7 +588,8 @@ export function updateLimitOrderPrice(
   newPrice: number,
   markPrice: number
 ): { session: ReplaySession; error?: string } {
-  const roundedPrice = Number(newPrice.toFixed(1));
+  const spec = getAssetSpec(prevSession.symbol);
+  const roundedPrice = roundAssetPrice(newPrice, prevSession.symbol);
   if (!(roundedPrice > 0)) {
     return {
       session: prevSession,
@@ -573,12 +609,13 @@ export function updateLimitOrderPrice(
 
   // Prevent accidentally dragging a resting limit order across markPrice into immediate market fill
   if (markPrice > 0) {
+    const markText = markPrice.toFixed(spec.priceDecimals);
     if (existing.side === 'LONG' && roundedPrice >= markPrice) {
       return {
         session: prevSession,
         error: msg(
-          `限价买单须低于当前市价 (${markPrice.toFixed(1)})，已恢复原价`,
-          `Buy limit must stay below mark (${markPrice.toFixed(1)}) — reverted`
+          `限价买单须低于当前市价 (${markText})，已恢复原价`,
+          `Buy limit must stay below mark (${markText}) — reverted`
         ),
       };
     }
@@ -586,8 +623,8 @@ export function updateLimitOrderPrice(
       return {
         session: prevSession,
         error: msg(
-          `限价卖单须高于当前市价 (${markPrice.toFixed(1)})，已恢复原价`,
-          `Sell limit must stay above mark (${markPrice.toFixed(1)}) — reverted`
+          `限价卖单须高于当前市价 (${markText})，已恢复原价`,
+          `Sell limit must stay above mark (${markText}) — reverted`
         ),
       };
     }
@@ -748,17 +785,17 @@ export function processMinuteBar(
         }
       }
 
-      // Open Limit Orders check
+      // Open Limit Orders check (with true gap-open price improvement if market gaps past limit)
       for (const ord of session.openOrders) {
         if (ord.side === 'LONG' && Math.min(curP, endP) <= ord.price) {
-          const fillP = Math.min(curP, ord.price);
+          const fillP = curP <= ord.price ? curP : ord.price;
           if (isPriceInSegment(fillP, curP, endP)) {
-            candidates.push({ kind: 'LIMIT', price: ord.price, orderId: ord.id });
+            candidates.push({ kind: 'LIMIT', price: fillP, orderId: ord.id });
           }
         } else if (ord.side === 'SHORT' && Math.max(curP, endP) >= ord.price) {
-          const fillP = Math.max(curP, ord.price);
+          const fillP = curP >= ord.price ? curP : ord.price;
           if (isPriceInSegment(fillP, curP, endP)) {
-            candidates.push({ kind: 'LIMIT', price: ord.price, orderId: ord.id });
+            candidates.push({ kind: 'LIMIT', price: fillP, orderId: ord.id });
           }
         }
       }
@@ -779,9 +816,14 @@ export function processMinuteBar(
       candidates.sort((a, b) => Math.abs(a.price - curP) - Math.abs(b.price - curP));
       const hit = candidates[0];
 
+      const spec = getAssetSpec(session.symbol);
+      const fmtP = (v: number) => v.toFixed(spec.priceDecimals);
+
       if (hit.kind === 'LIQ' && session.position) {
         const oppSide: OrderSide = session.position.side === 'LONG' ? 'SHORT' : 'LONG';
         const size = session.position.size;
+        const origLiq = session.position.liquidationPrice;
+        const isGapFill = Math.abs(hit.price - origLiq) > 1e-4;
         const modeLabel =
           session.position.marginMode === 'CROSS' ? msg('全仓', 'Cross') : msg('逐仓', 'Isolated');
         applyFill(session, {
@@ -797,15 +839,22 @@ export function processMinuteBar(
         triggers.push({
           type: 'LIQUIDATED',
           time: nextClock,
-          message: msg(
-            `${modeLabel}持仓已触发强平 @ ${hit.price.toFixed(1)} USDT`,
-            `${modeLabel} position liquidated @ ${hit.price.toFixed(1)} USDT`
-          ),
+          message: isGapFill
+            ? msg(
+                `${modeLabel}持仓跳空强平（按开盘价成交）@ ${fmtP(hit.price)} ${spec.quoteUnit}`,
+                `${modeLabel} liquidated on gap open @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+              )
+            : msg(
+                `${modeLabel}持仓已触发强平 @ ${fmtP(hit.price)} ${spec.quoteUnit}`,
+                `${modeLabel} position liquidated @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+              ),
           shouldPause: true,
         });
       } else if (hit.kind === 'SL' && session.position) {
         const oppSide: OrderSide = session.position.side === 'LONG' ? 'SHORT' : 'LONG';
         const size = session.position.size;
+        const origSl = session.position.stopLoss ?? hit.price;
+        const isGapFill = Math.abs(hit.price - origSl) > 1e-4;
         applyFill(session, {
           side: oppSide,
           price: hit.price,
@@ -819,15 +868,22 @@ export function processMinuteBar(
         triggers.push({
           type: 'SL_HIT',
           time: nextClock,
-          message: msg(
-            `止损已触发 @ ${hit.price.toFixed(1)} USDT`,
-            `Stop Loss triggered @ ${hit.price.toFixed(1)} USDT`
-          ),
-          shouldPause: autoPause.onTpSl,
+          message: isGapFill
+            ? msg(
+                `止损已触发（跳空按开盘价成交）@ ${fmtP(hit.price)} ${spec.quoteUnit}（原止损 ${fmtP(origSl)}）`,
+                `Stop Loss triggered (Gap fill at open) @ ${fmtP(hit.price)} ${spec.quoteUnit} (SL ${fmtP(origSl)})`
+              )
+            : msg(
+                `止损已触发 @ ${fmtP(hit.price)} ${spec.quoteUnit}`,
+                `Stop Loss triggered @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+              ),
+          shouldPause: autoPause.onTpSl || isGapFill,
         });
       } else if (hit.kind === 'TP' && session.position) {
         const oppSide: OrderSide = session.position.side === 'LONG' ? 'SHORT' : 'LONG';
         const size = session.position.size;
+        const origTp = session.position.takeProfit ?? hit.price;
+        const isGapFill = Math.abs(hit.price - origTp) > 1e-4;
         applyFill(session, {
           side: oppSide,
           price: hit.price,
@@ -841,19 +897,25 @@ export function processMinuteBar(
         triggers.push({
           type: 'TP_HIT',
           time: nextClock,
-          message: msg(
-            `止盈已触发 @ ${hit.price.toFixed(1)} USDT`,
-            `Take Profit triggered @ ${hit.price.toFixed(1)} USDT`
-          ),
+          message: isGapFill
+            ? msg(
+                `止盈已触发（跳空按开盘价成交）@ ${fmtP(hit.price)} ${spec.quoteUnit}`,
+                `Take Profit triggered (Gap fill at open) @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+              )
+            : msg(
+                `止盈已触发 @ ${fmtP(hit.price)} ${spec.quoteUnit}`,
+                `Take Profit triggered @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+              ),
           shouldPause: autoPause.onTpSl,
         });
       } else if (hit.kind === 'LIMIT' && hit.orderId) {
         const idx = session.openOrders.findIndex((o) => o.id === hit.orderId);
         if (idx >= 0) {
           const [ord] = session.openOrders.splice(idx, 1);
+          const fillPrice = hit.price;
           const res = applyFill(session, {
             side: ord.side,
-            price: ord.price,
+            price: fillPrice,
             size: ord.size,
             leverage: ord.leverage,
             feeRate: MAKER_FEE_RATE,
@@ -873,7 +935,7 @@ export function processMinuteBar(
             triggers.push({
               type: 'ORDER_FILLED',
               time: nextClock,
-              message: `${label}: ${ord.size} BTC @ ${ord.price.toFixed(1)}`,
+              message: `${label}: ${ord.size} ${spec.baseUnit} @ ${fmtP(fillPrice)}`,
               shouldPause: autoPause.onOrderFill,
             });
           }
@@ -886,8 +948,8 @@ export function processMinuteBar(
             type: 'ALERT_CROSSED',
             time: nextClock,
             message: msg(
-              `价格触碰预警线 @ ${hit.price.toFixed(1)} USDT`,
-              `Price alert hit @ ${hit.price.toFixed(1)} USDT`
+              `价格触碰预警线 @ ${fmtP(hit.price)} ${spec.quoteUnit}`,
+              `Price alert hit @ ${fmtP(hit.price)} ${spec.quoteUnit}`
             ),
             shouldPause: autoPause.onPriceAlert,
           });

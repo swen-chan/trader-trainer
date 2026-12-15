@@ -5,9 +5,11 @@ import {
   LeaderboardModeFilter,
   LeaderboardSort,
   LeaderboardStorageSource,
+  LeaderboardSymbolFilter,
   fetchLeaderboard,
 } from '../data/leaderboardService';
 import { SCENARIO_PRESETS } from '../data/scenarios';
+import { ALL_SYMBOLS } from '../data/assets';
 import { useI18n } from '../i18n/I18nContext';
 import { formatPct, formatShortUTC } from '../utils/format';
 
@@ -21,6 +23,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   onClose,
 }) => {
   const { lang, tr } = useI18n();
+  const [symbolFilter, setSymbolFilter] = useState<LeaderboardSymbolFilter>('ALL');
   const [mode, setMode] = useState<LeaderboardModeFilter>('ALL');
   const [scenarioId, setScenarioId] = useState<string>('');
   const [sortBy, setSortBy] = useState<LeaderboardSort>('return');
@@ -32,6 +35,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   const loadBoard = useCallback(async () => {
     setLoading(true);
     const res = await fetchLeaderboard({
+      symbol: symbolFilter,
       mode,
       scenarioId: mode === 'SCENARIO' ? scenarioId : undefined,
       sort: sortBy,
@@ -41,7 +45,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     setTotalCount(res.totalCount);
     setStorage(res.storage);
     setLoading(false);
-  }, [mode, scenarioId, sortBy]);
+  }, [symbolFilter, mode, scenarioId, sortBy]);
 
   useEffect(() => {
     void loadBoard();
@@ -94,24 +98,50 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           <div className="lb-filter-pills">
             <button
               type="button"
+              className={symbolFilter === 'ALL' ? 'active' : ''}
+              onClick={() => {
+                setSymbolFilter('ALL');
+                setScenarioId('');
+              }}
+            >
+              {tr('全标的', 'All Assets')}
+            </button>
+            {ALL_SYMBOLS.map((sym) => (
+              <button
+                key={sym}
+                type="button"
+                className={symbolFilter === sym ? 'active' : ''}
+                onClick={() => {
+                  setSymbolFilter(sym);
+                  setScenarioId('');
+                }}
+              >
+                {sym}
+              </button>
+            ))}
+
+            <span className="lb-filter-sep" />
+
+            <button
+              type="button"
               className={mode === 'ALL' ? 'active' : ''}
               onClick={() => setMode('ALL')}
             >
-              {tr('全部榜单', 'All')}
+              {tr('全部模式', 'All Modes')}
             </button>
             <button
               type="button"
               className={mode === 'RANDOM' ? 'active' : ''}
               onClick={() => setMode('RANDOM')}
             >
-              {tr('随机行情榜', 'Random')}
+              {tr('随机行情', 'Random')}
             </button>
             <button
               type="button"
               className={mode === 'SCENARIO' ? 'active' : ''}
               onClick={() => setMode('SCENARIO')}
             >
-              {tr('经典战役榜', 'Campaigns')}
+              {tr('经典战役', 'Campaigns')}
             </button>
 
             {mode === 'SCENARIO' && (
@@ -121,9 +151,11 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 onChange={(e) => setScenarioId(e.target.value)}
               >
                 <option value="">{tr('全部经典战役', 'All Campaigns')}</option>
-                {SCENARIO_PRESETS.map((p) => (
+                {SCENARIO_PRESETS.filter(
+                  (p) => symbolFilter === 'ALL' || (p.symbol ?? 'BTCUSDT') === symbolFilter
+                ).map((p) => (
                   <option key={p.id} value={p.id}>
-                    {lang === 'en' ? p.titleEn ?? p.title : p.title}
+                    [{p.symbol ?? 'BTCUSDT'}] {lang === 'en' ? p.titleEn ?? p.title : p.title}
                   </option>
                 ))}
               </select>
@@ -197,6 +229,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       </td>
                       <td>
                         <div className="lb-session-cell">
+                          <span className="lb-sym-pill">{item.symbol ?? 'BTCUSDT'}</span>
                           <span className={`lb-mode-pill ${item.mode.toLowerCase()}`}>
                             {item.mode === 'SCENARIO'
                               ? tr('战役', 'CAMP')

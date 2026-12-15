@@ -33,6 +33,7 @@ import { OrderPanel, OrderPrefillRequest } from './components/OrderPanel';
 import { SessionLauncher } from './components/SessionLauncher';
 import { SettlementModal } from './components/SettlementModal';
 import { MarketDataset, loadMarketDataset } from './data/binanceService';
+import { formatAssetPrice, getAssetSpec, normalizeSymbol } from './data/assets';
 import { MacroModalViewId } from './components/MacroMonitorWidget';
 import {
   COLOR_SWATCHES,
@@ -46,9 +47,11 @@ import { NewsFlashItem, buildLiveNewsFeed } from './data/newsWire';
 import { deleteSession, listSessions, saveSession } from './data/storage';
 import { getBucketTime, getCurrentMarkPrice, lowerBoundTime } from './engine/aggregator';
 import {
+  WEEKEND_GAP_SECONDS,
   cancelLimitOrder,
   computeAccountEquity,
   computeUnrealizedPnl,
+  findUpcomingWeekendClose,
   placeLimitOrder,
   placeMarketOrder,
   processMinuteBar,
@@ -61,6 +64,7 @@ import {
   DrawingItem,
   IndicatorConfig,
   MarginMode,
+  MarketSymbol,
   OrderSide,
   PlaybackSpeed,
   ReplaySession,
@@ -95,6 +99,13 @@ export const App: React.FC = () => {
   const [drawingTool, setDrawingTool] = useState<DrawingToolMode>('CURSOR');
   const [openPopover, setOpenPopover] = useState<'TF' | 'IND' | 'AUTOPAUSE' | 'RR' | null>(null);
   const [prefillOrder, setPrefillOrder] = useState<OrderPrefillRequest | null>(null);
+  const [weekendPause, setWeekendPause] = useState<{
+    closeTime: number;
+    closePrice: number;
+    nextOpenTime: number;
+    gapHours: number;
+  } | null>(null);
+  const warnedWeekendClosesRef = useRef<Set<number>>(new Set());
   const [showSettlement, setShowSettlement] = useState<boolean>(false);
   const [showCalendarPrompt, setShowCalendarPrompt] = useState<boolean>(false);
   const [showStartGuide, setShowStartGuide] = useState<boolean>(false);
@@ -335,6 +346,7 @@ export const App: React.FC = () => {
   }, [warmupClock !== null, activeSession?.id, dataset, pushToast]);
 
   const handleStartNewSession = async (cfg: {
+    symbol: MarketSymbol;
     name: string;
     scenarioId?: string;
     startDate: string;
@@ -345,15 +357,28 @@ export const App: React.FC = () => {
   }) => {
     const startSec = Math.floor(Date.parse(`${cfg.startDate}T00:00:00Z`) / 1000);
     const endSec = Math.floor(Date.parse(`${cfg.endDate}T23:59:00Z`) / 1000) + 60;
+    const sym = normalizeSymbol(cfg.symbol);
 
     setIsLoading(true);
     setLoadingPct(5);
     setLoadingMsg(tr('正在初始化历史回放区间...', 'Initializing historical replay window...'));
 
-    const ds = await loadMarketDataset(startSec, endSec, (pct, msg) => {
-      setLoadingPct(pct);
-      setLoadingMsg(msg);
-    });
+    const ds = await loadMarketDataset(
+      startSec,
+      endSec,
+      (pct, msg) => {
+        setLoadingPct(pct);
+        setLoadingMsg(msg);
+      },
+      sym
+    );
+
+    // For non-24/7 assets (Gold / Nasdaq), snap starting clock to the first available bar >= startSec
+    const firstActiveBarIdx = lowerBoundTime(ds.minuteBars, startSec);
+    const effectiveStartSec =
+      !getAssetSpec(sym).is24x7 && firstActiveBarIdx < ds.minuteBars.length
+        ? ds.minuteBars[firstActiveBarIdx].time
+        : startSec;
 
     const leftTf: Timeframe = cfg.pinnedTimeframes.includes('15m')
       ? '15m'
@@ -368,10 +393,10 @@ export const App: React.FC = () => {
       id: `ses_${Date.now().toString(36)}`,
       name: cfg.name,
       scenarioId: cfg.scenarioId,
-      symbol: 'BTCUSDT',
-      startTime: startSec,
+      symbol: sym,
+      startTime: effectiveStartSec,
       endTime: endSec,
-      currentClock: startSec,
+      currentClock: effectiveStartSec,
       status: 'ACTIVE',
       initialCapital: cfg.initialCapital,
       walletBalance: cfg.initialCapital,
@@ -408,6 +433,8 @@ export const App: React.FC = () => {
     setDataset(ds);
     setActiveSession(newSession);
     setIsPlaying(false);
+    setWeekendPause(null);
+    warnedWeekendClosesRef.current = new Set();
     setShowSettlement(false);
     setIsLoading(false);
     setWarmupClock(ds.flythroughStartClock);
@@ -416,23 +443,34 @@ export const App: React.FC = () => {
   };
 
   const handleResumeSession = async (saved: ReplaySession) => {
+    const sym = normalizeSymbol(saved.symbol);
     setIsLoading(true);
     setLoadingPct(10);
     setLoadingMsg(tr('正在恢复历史行情缓存...', 'Restoring cached market data...'));
-    const ds = await loadMarketDataset(saved.startTime, saved.endTime, (pct, msg) => {
-      setLoadingPct(pct);
-      setLoadingMsg(msg);
-    });
+    const ds = await loadMarketDataset(
+      saved.startTime,
+      saved.endTime,
+      (pct, msg) => {
+        setLoadingPct(pct);
+        setLoadingMsg(msg);
+      },
+      sym
+    );
 
     // Seamlessly upgrade untouched v1 default EMA20/60/120 to user's preferred EMA 7/25/99
-    const upgraded: ReplaySession = isLegacyV1MaList(saved.indicators.maList)
-      ? { ...saved, indicators: loadIndicatorPrefs() }
-      : saved;
+    const upgraded: ReplaySession = {
+      ...(isLegacyV1MaList(saved.indicators.maList)
+        ? { ...saved, indicators: loadIndicatorPrefs() }
+        : saved),
+      symbol: sym,
+    };
 
     setDataset(ds);
     setActiveSession(upgraded);
     setWarmupClock(null);
     setIsPlaying(false);
+    setWeekendPause(null);
+    warnedWeekendClosesRef.current = new Set();
     setShowSettlement(upgraded.status === 'COMPLETED');
     setIsLoading(false);
   };
@@ -451,8 +489,15 @@ export const App: React.FC = () => {
         return;
       }
 
+      const spec = getAssetSpec(cur.symbol);
       const next = structuredClone(cur);
       let shouldPauseNow = false;
+      let hitWeekendPause: {
+        closeTime: number;
+        closePrice: number;
+        nextOpenTime: number;
+        gapHours: number;
+      } | null = null;
 
       for (let step = 0; step < minuteCount; step++) {
         if (next.currentClock >= next.endTime || next.status === 'COMPLETED') {
@@ -468,18 +513,67 @@ export const App: React.FC = () => {
         }
         const bar = dataset.minuteBars[barIdx];
         const triggers = processMinuteBar(next, bar, macroEvents);
-        for (const tr of triggers) {
+        for (const trig of triggers) {
           const tone =
-            tr.type === 'LIQUIDATED' || tr.type === 'SL_HIT'
+            trig.type === 'LIQUIDATED' || trig.type === 'SL_HIT'
               ? 'warn'
-              : tr.type === 'TP_HIT' || tr.type === 'ORDER_FILLED'
+              : trig.type === 'TP_HIT' || trig.type === 'ORDER_FILLED'
                 ? 'success'
                 : 'info';
-          pushToast(tr.message, tone);
-          if (tr.shouldPause) {
+          pushToast(trig.message, tone);
+          if (trig.shouldPause) {
             shouldPauseNow = true;
           }
         }
+
+        // Non-24/7 market hours handling (Gold XAUUSD & Nasdaq US100):
+        // 1) 1-hour pre-weekend warning toast
+        // 2) Blocking Weekend Close modal at Friday close (no last-second bailout)
+        // 3) Silent skip of weekday 1h rollover maintenance
+        if (
+          !spec.is24x7 &&
+          (next.status as ReplaySession['status']) !== 'COMPLETED' &&
+          next.currentClock < next.endTime
+        ) {
+          const upcoming = findUpcomingWeekendClose(dataset.minuteBars, barIdx);
+          if (upcoming) {
+            if (upcoming.secondsUntilClose === 0 && upcoming.nextOpenBar.time < next.endTime) {
+              hitWeekendPause = {
+                closeTime: bar.time + 60,
+                closePrice: bar.close,
+                nextOpenTime: upcoming.nextOpenBar.time,
+                gapHours: upcoming.gapHours,
+              };
+              shouldPauseNow = true;
+              break;
+            }
+            if (
+              upcoming.secondsUntilClose > 0 &&
+              upcoming.secondsUntilClose <= 3600 &&
+              !warnedWeekendClosesRef.current.has(upcoming.closeBar.time)
+            ) {
+              warnedWeekendClosesRef.current.add(upcoming.closeBar.time);
+              pushToast(
+                tr(
+                  '距离周末休市不足 1 小时！如持仓过周末，周一跳空越过止损价将直接按正式开盘价成交。',
+                  'Less than 1h to weekend close! Positions held over the weekend will fill at Monday’s open price if a gap crosses your SL.'
+                ),
+                'warn'
+              );
+            }
+          }
+
+          const nextBar = dataset.minuteBars[barIdx + 1];
+          if (
+            nextBar &&
+            nextBar.time > next.currentClock &&
+            nextBar.time - bar.time < WEEKEND_GAP_SECONDS
+          ) {
+            // Silently jump over daily 1h rollover / minor liquidity pause
+            next.currentClock = nextBar.time;
+          }
+        }
+
         if (shouldPauseNow || next.currentClock >= next.endTime) {
           if (next.currentClock >= next.endTime) {
             next.status = 'COMPLETED';
@@ -491,20 +585,79 @@ export const App: React.FC = () => {
       next.updatedAt = Date.now();
       setActiveSession(next);
 
-      if (shouldPauseNow) {
+      if (hitWeekendPause) {
+        setWeekendPause(hitWeekendPause);
+        setIsPlaying(false);
+      } else if (shouldPauseNow) {
         setIsPlaying(false);
       }
       if (next.status === 'COMPLETED') {
         setIsPlaying(false);
+        setWeekendPause(null);
         setShowSettlement(true);
       }
     },
-    [dataset, macroEvents, pushToast]
+    [dataset, macroEvents, pushToast, tr]
   );
+
+  // Confirm Weekend Close -> jump cleanly across weekend to Monday open bar & execute any gap fills!
+  const handleConfirmWeekendJump = useCallback(() => {
+    const cur = sessionRef.current;
+    if (!cur || !dataset || !weekendPause) return;
+
+    const next = structuredClone(cur);
+    next.currentClock = weekendPause.nextOpenTime;
+
+    const openIdx = lowerBoundTime(dataset.minuteBars, weekendPause.nextOpenTime);
+    if (openIdx < dataset.minuteBars.length) {
+      const openBar = dataset.minuteBars[openIdx];
+      const gapPct =
+        weekendPause.closePrice > 0
+          ? ((openBar.open - weekendPause.closePrice) / weekendPause.closePrice) * 100
+          : 0;
+      const triggers = processMinuteBar(next, openBar, macroEvents);
+      if (Math.abs(gapPct) >= 0.05) {
+        const dirText =
+          gapPct >= 0
+            ? tr(`高开 +${gapPct.toFixed(2)}%`, `gapped UP +${gapPct.toFixed(2)}%`)
+            : tr(`低开 ${gapPct.toFixed(2)}%`, `gapped DOWN ${gapPct.toFixed(2)}%`);
+        pushToast(
+          tr(
+            `新一周正式开盘：${getAssetSpec(next.symbol).symbol} ${dirText}（开盘价 ${formatAssetPrice(openBar.open, next.symbol)}）`,
+            `Market reopened: ${getAssetSpec(next.symbol).symbol} ${dirText} (Open ${formatAssetPrice(openBar.open, next.symbol)})`
+          ),
+          Math.abs(gapPct) >= 0.5 ? 'warn' : 'info'
+        );
+      }
+      for (const trig of triggers) {
+        const tone =
+          trig.type === 'LIQUIDATED' || trig.type === 'SL_HIT'
+            ? 'warn'
+            : trig.type === 'TP_HIT' || trig.type === 'ORDER_FILLED'
+              ? 'success'
+              : 'info';
+        pushToast(trig.message, tone);
+      }
+    }
+
+    next.updatedAt = Date.now();
+    setActiveSession(next);
+    setWeekendPause(null);
+    setIsPlaying(false);
+    if (next.status === 'COMPLETED') {
+      setShowSettlement(true);
+    }
+  }, [dataset, weekendPause, macroEvents, pushToast, tr]);
 
   // Continuous playback interval driven by selected speed (5m/s, 15m/s, 60m/s)
   useEffect(() => {
-    if (!isPlaying || warmupClock !== null || !activeSession || activeSession.status === 'COMPLETED') {
+    if (
+      !isPlaying ||
+      warmupClock !== null ||
+      weekendPause !== null ||
+      !activeSession ||
+      activeSession.status === 'COMPLETED'
+    ) {
       return;
     }
 
@@ -516,17 +669,17 @@ export const App: React.FC = () => {
     }, intervalMs);
 
     return () => clearInterval(timer);
-  }, [isPlaying, speed, warmupClock, activeSession?.status, advanceMinutes]);
+  }, [isPlaying, speed, warmupClock, weekendPause, activeSession?.status, advanceMinutes]);
 
   const handleStepNextBar = useCallback(() => {
     const cur = sessionRef.current;
-    if (!cur || warmupClock !== null || cur.status === 'COMPLETED') return;
+    if (!cur || warmupClock !== null || weekendPause !== null || cur.status === 'COMPLETED') return;
     setIsPlaying(false);
     const tf = cur.leftTimeframe;
     const nextBarEnd = getBucketTime(cur.currentClock, tf) + TIMEFRAME_SECONDS[tf];
     const mins = Math.max(1, Math.min(10080, Math.round((nextBarEnd - cur.currentClock) / 60)));
     advanceMinutes(mins);
-  }, [warmupClock, advanceMinutes]);
+  }, [warmupClock, weekendPause, advanceMinutes]);
 
   useEffect(() => {
     if (!activeSession) return;
@@ -536,7 +689,7 @@ export const App: React.FC = () => {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        if (showCalendarPrompt) return;
+        if (showCalendarPrompt || weekendPause !== null) return;
         if (showStartGuide) {
           if (dontShowGuideAgain) {
             try {
@@ -559,7 +712,7 @@ export const App: React.FC = () => {
           setIsPlaying((p) => !p);
         }
       } else if (e.code === 'ArrowRight') {
-        if (showCalendarPrompt || showStartGuide) return;
+        if (showCalendarPrompt || showStartGuide || weekendPause !== null) return;
         e.preventDefault();
         handleStepNextBar();
       } else if (e.code === 'Escape') {
@@ -570,7 +723,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeSession, warmupClock, showCalendarPrompt, showStartGuide, dontShowGuideAgain, handleStepNextBar]);
+  }, [activeSession, warmupClock, weekendPause, showCalendarPrompt, showStartGuide, dontShowGuideAgain, handleStepNextBar]);
 
   const handleBackToLauncher = async () => {
     setIsPlaying(false);
@@ -581,6 +734,7 @@ export const App: React.FC = () => {
     await refreshSavedList();
     setActiveSession(null);
     setDataset(null);
+    setWeekendPause(null);
     setShowSettlement(false);
     setShowCalendarPrompt(false);
     setShowStartGuide(false);
@@ -621,6 +775,8 @@ export const App: React.FC = () => {
     );
   }
 
+  const activeAssetSpec = getAssetSpec(activeSession.symbol);
+  const fmtActivePrice = (v: number) => formatAssetPrice(v, activeSession.symbol);
   const equity = computeAccountEquity(activeSession, markPrice);
   const unrealized = computeUnrealizedPnl(activeSession.position, markPrice);
   const totalReturnPct =
@@ -654,12 +810,16 @@ export const App: React.FC = () => {
 
           <div className="symbol-clock-box">
             <div className="symbol-row">
-              <strong>BTCUSDT</strong>
-              <span className="perp-tag">{tr('永续', 'PERP')}</span>
+              <strong>{activeAssetSpec.symbol}</strong>
+              <span className="perp-tag">
+                {lang === 'en' ? activeAssetSpec.badgeEn : activeAssetSpec.badgeZh}
+              </span>
               <span className="source-tag">
                 {dataset.source === 'BINANCE'
                   ? tr('Binance 1m 实盘源', 'Binance 1m Feed')
-                  : tr('本地高拟真源', 'Local Calibrated')}
+                  : dataset.source === 'DUKASCOPY'
+                    ? tr('Dukascopy 1m 机构源', 'Dukascopy 1m Feed')
+                    : tr('本地高拟真源', 'Local Calibrated')}
               </span>
             </div>
             <div className="clock-row">
@@ -673,7 +833,11 @@ export const App: React.FC = () => {
         <div className="playback-bar">
           <button
             className={`play-toggle-btn ${isPlaying ? 'playing' : ''}`}
-            disabled={warmupClock !== null || activeSession.status === 'COMPLETED'}
+            disabled={
+              warmupClock !== null ||
+              weekendPause !== null ||
+              activeSession.status === 'COMPLETED'
+            }
             onClick={() => setIsPlaying((p) => !p)}
             title={tr('空格键 (Space) 播放 / 暂停', 'Space: Play / Pause')}
           >
@@ -683,7 +847,11 @@ export const App: React.FC = () => {
 
           <button
             className="step-btn"
-            disabled={warmupClock !== null || activeSession.status === 'COMPLETED'}
+            disabled={
+              warmupClock !== null ||
+              weekendPause !== null ||
+              activeSession.status === 'COMPLETED'
+            }
             onClick={handleStepNextBar}
             title={tr('右方向键 (→) 步进下一根主图 K 线', 'Right Arrow (→): Step next bar')}
           >
@@ -1200,6 +1368,7 @@ export const App: React.FC = () => {
           >
             <ChartPane
               paneId="left"
+              symbol={activeAssetSpec.symbol}
               timeframe={activeSession.leftTimeframe}
               pinnedTimeframes={activeSession.pinnedTimeframes}
               onChangeTimeframe={(tf) => setActiveSession({ ...activeSession, leftTimeframe: tf })}
@@ -1253,8 +1422,8 @@ export const App: React.FC = () => {
                 setActiveSession(res.session);
                 pushToast(
                   tr(
-                    `限价委托已改价至 ${formatPrice(newPrice)}`,
-                    `Limit order moved to ${formatPrice(newPrice)}`
+                    `限价委托已改价至 ${fmtActivePrice(newPrice)}`,
+                    `Limit order moved to ${fmtActivePrice(newPrice)}`
                   ),
                   'success'
                 );
@@ -1283,6 +1452,7 @@ export const App: React.FC = () => {
             {!isMobile && activeSession.layoutMode === 'DUAL' && (
               <ChartPane
                 paneId="right"
+                symbol={activeAssetSpec.symbol}
                 timeframe={activeSession.rightTimeframe}
                 pinnedTimeframes={activeSession.pinnedTimeframes}
                 onChangeTimeframe={(tf) =>
@@ -1338,8 +1508,8 @@ export const App: React.FC = () => {
                   setActiveSession(res.session);
                   pushToast(
                     tr(
-                      `限价委托已改价至 ${formatPrice(newPrice)}`,
-                      `Limit order moved to ${formatPrice(newPrice)}`
+                      `限价委托已改价至 ${fmtActivePrice(newPrice)}`,
+                      `Limit order moved to ${fmtActivePrice(newPrice)}`
                     ),
                     'success'
                   );
@@ -1389,8 +1559,8 @@ export const App: React.FC = () => {
                   setActiveSession(res.session);
                   pushToast(
                     tr(
-                      `已市价平仓 ${pct}% (${sizeToClose} BTC @ ${formatPrice(markPrice)})`,
-                      `Market closed ${pct}% (${sizeToClose} BTC @ ${formatPrice(markPrice)})`
+                      `已市价平仓 ${pct}% (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)})`,
+                      `Market closed ${pct}% (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)})`
                     ),
                     'info'
                   );
@@ -1411,8 +1581,8 @@ export const App: React.FC = () => {
                 setActiveSession(res.session);
                 pushToast(
                   tr(
-                    `已挂限价平仓单: ${opp === 'SHORT' ? '卖出平多' : '买入平空'} ${size} BTC @ ${formatPrice(price)}`,
-                    `Limit Close ${opp === 'SHORT' ? 'Long' : 'Short'}: ${size} BTC @ ${formatPrice(price)}`
+                    `已挂限价平仓单: ${opp === 'SHORT' ? '卖出平多' : '买入平空'} ${size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(price)}`,
+                    `Limit Close ${opp === 'SHORT' ? 'Long' : 'Short'}: ${size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(price)}`
                   ),
                   'success'
                 );
@@ -1491,7 +1661,11 @@ export const App: React.FC = () => {
                 return !prev;
               });
             }}
-            disabled={warmupClock !== null || activeSession.status === 'COMPLETED'}
+            disabled={
+              warmupClock !== null ||
+              weekendPause !== null ||
+              activeSession.status === 'COMPLETED'
+            }
             prefillOrder={prefillOrder}
             onInspectMacro={(viewId) => setInspectedMacroAsset(viewId)}
             onChangeMarginMode={(mode: MarginMode) => {
@@ -1513,8 +1687,8 @@ export const App: React.FC = () => {
               setActiveSession(res.session);
               pushToast(
                 tr(
-                  `市价${params.side === 'LONG' ? '买入/做多' : '卖出/做空'} ${params.size} BTC @ ${formatPrice(markPrice)}`,
-                  `Market ${params.side === 'LONG' ? 'Long' : 'Short'} ${params.size} BTC @ ${formatPrice(markPrice)}`
+                  `市价${params.side === 'LONG' ? '买入/做多' : '卖出/做空'} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)}`,
+                  `Market ${params.side === 'LONG' ? 'Long' : 'Short'} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)}`
                 ),
                 'success'
               );
@@ -1534,7 +1708,7 @@ export const App: React.FC = () => {
                       : params.side === 'LONG'
                         ? '买多'
                         : '卖空'
-                  } ${params.size} BTC @ ${formatPrice(params.price)}`,
+                  } ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`,
                   `Limit ${
                     params.reduceOnly
                       ? params.side === 'SHORT'
@@ -1543,7 +1717,7 @@ export const App: React.FC = () => {
                       : params.side === 'LONG'
                         ? 'Long'
                         : 'Short'
-                  } placed: ${params.size} BTC @ ${formatPrice(params.price)}`
+                  } placed: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`
                 ),
                 'info'
               );
@@ -1572,13 +1746,13 @@ export const App: React.FC = () => {
                   {activeSession.position.leverage}x
                 </span>
                 <span className="mpq-size">
-                  {activeSession.position.size} BTC · {tr('均价', 'Entry')}{' '}
-                  {formatPrice(activeSession.position.entryPrice)}
+                  {activeSession.position.size} {activeAssetSpec.baseUnit} · {tr('均价', 'Entry')}{' '}
+                  {fmtActivePrice(activeSession.position.entryPrice)}
                 </span>
               </div>
               <div className="mpq-right">
                 <strong className={unrealized >= 0 ? 'text-up' : 'text-down'}>
-                  {formatUSDT(unrealized, true)} USDT
+                  {formatUSDT(unrealized, true)} {activeAssetSpec.quoteUnit}
                 </strong>
                 <span className="mpq-manage">{tr('管理 →', 'Manage →')}</span>
               </div>
@@ -1636,7 +1810,7 @@ export const App: React.FC = () => {
                     <span className="mobile-sheet-pill" />
                     <strong>
                       {mobileSheet === 'TRADE'
-                        ? `${tr('合约下单', 'Order')} · BTCUSDT (${formatPrice(markPrice)})`
+                        ? `${tr('合约下单', 'Order')} · ${activeAssetSpec.symbol} (${fmtActivePrice(markPrice)})`
                         : tr('持仓、委托与交易记录', 'Positions, Orders & History')}
                     </strong>
                   </div>
@@ -1660,7 +1834,11 @@ export const App: React.FC = () => {
                       isMobileSheet
                       newsPopupEnabled={newsPopupEnabled}
                       onToggleNewsPopup={() => setNewsPopupEnabled((p) => !p)}
-                      disabled={warmupClock !== null || activeSession.status === 'COMPLETED'}
+                      disabled={
+                        warmupClock !== null ||
+                        weekendPause !== null ||
+                        activeSession.status === 'COMPLETED'
+                      }
                       prefillOrder={prefillOrder}
                       onInspectMacro={(viewId) => {
                         setMobileSheet('NONE');
@@ -1686,8 +1864,8 @@ export const App: React.FC = () => {
                         setMobileSheet('NONE');
                         pushToast(
                           tr(
-                            `市价${params.side === 'LONG' ? '买入/做多' : '卖出/做空'} ${params.size} BTC @ ${formatPrice(markPrice)}`,
-                            `Market ${params.side === 'LONG' ? 'Long' : 'Short'} ${params.size} BTC @ ${formatPrice(markPrice)}`
+                            `市价${params.side === 'LONG' ? '买入/做多' : '卖出/做空'} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)}`,
+                            `Market ${params.side === 'LONG' ? 'Long' : 'Short'} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)}`
                           ),
                           'success'
                         );
@@ -1708,7 +1886,7 @@ export const App: React.FC = () => {
                                 : params.side === 'LONG'
                                   ? '买多'
                                   : '卖空'
-                            } ${params.size} BTC @ ${formatPrice(params.price)}`,
+                            } ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`,
                             `Limit ${
                               params.reduceOnly
                                 ? params.side === 'SHORT'
@@ -1717,7 +1895,7 @@ export const App: React.FC = () => {
                                 : params.side === 'LONG'
                                   ? 'Long'
                                   : 'Short'
-                            } placed: ${params.size} BTC @ ${formatPrice(params.price)}`
+                            } placed: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`
                           ),
                           'info'
                         );
@@ -1748,8 +1926,8 @@ export const App: React.FC = () => {
                           setActiveSession(res.session);
                           pushToast(
                             tr(
-                              `已市价平仓 ${pct}% (${sizeToClose} BTC @ ${formatPrice(markPrice)})`,
-                              `Market closed ${pct}% (${sizeToClose} BTC @ ${formatPrice(markPrice)})`
+                              `已市价平仓 ${pct}% (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)})`,
+                              `Market closed ${pct}% (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)})`
                             ),
                             'info'
                           );
@@ -1771,8 +1949,8 @@ export const App: React.FC = () => {
                         setActiveSession(res.session);
                         pushToast(
                           tr(
-                            `已挂限价平仓单: ${opp === 'SHORT' ? '卖出平多' : '买入平空'} ${size} BTC @ ${formatPrice(price)}`,
-                            `Limit Close ${opp === 'SHORT' ? 'Long' : 'Short'}: ${size} BTC @ ${formatPrice(price)}`
+                            `已挂限价平仓单: ${opp === 'SHORT' ? '卖出平多' : '买入平空'} ${size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(price)}`,
+                            `Limit Close ${opp === 'SHORT' ? 'Long' : 'Short'}: ${size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(price)}`
                           ),
                           'success'
                         );
@@ -2018,6 +2196,96 @@ export const App: React.FC = () => {
                   <Play size={13} /> {tr('立即开始行情 (Space)', 'Start Replay (Space)')}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Blocking Weekend Market Close Modal (NO last-second bailout / close-position button!) */}
+      {weekendPause && (
+        <div className="modal-backdrop">
+          <div className="weekend-close-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="weekend-modal-eyebrow">
+              <span className="signal-square warn" />
+              <span>
+                {tr('MARKET CLOSED / 周末休市通知', 'MARKET CLOSED / WEEKEND BREAK')}
+              </span>
+            </div>
+            <h3>
+              {tr(
+                `${activeAssetSpec.symbol} 本周已正式收盘`,
+                `${activeAssetSpec.symbol} Weekly Session Closed`
+              )}
+            </h3>
+            <p className="weekend-modal-desc">
+              {tr(
+                `市场已进入周末休市（约 ${weekendPause.gapHours} 小时）。休市期间无法挂单、撤单或修改止损；若下周一开盘跳空越过止损价，将按真实开盘价成交。`,
+                `The market is now closed for the weekend (~${weekendPause.gapHours}h). Orders and stops cannot be modified while closed; any Monday open gap crossing your SL will fill at the actual opening price.`
+              )}
+            </p>
+
+            <div className="weekend-info-grid">
+              <div>
+                <span>{tr('周五收盘时间', 'Friday Close')}</span>
+                <strong>{formatUTC(weekendPause.closeTime)}</strong>
+              </div>
+              <div>
+                <span>{tr('收盘标记价', 'Close Price')}</span>
+                <strong>
+                  {fmtActivePrice(weekendPause.closePrice)} {activeAssetSpec.quoteUnit}
+                </strong>
+              </div>
+              <div>
+                <span>{tr('下周开盘时间', 'Next Open')}</span>
+                <strong>{formatUTC(weekendPause.nextOpenTime)}</strong>
+              </div>
+              <div>
+                <span>{tr('过周末仓位状态', 'Weekend Exposure')}</span>
+                {activeSession.position ? (
+                  <strong
+                    className={
+                      activeSession.position.side === 'LONG' ? 'text-up' : 'text-down'
+                    }
+                  >
+                    {activeSession.position.side === 'LONG'
+                      ? tr('持有多单', 'LONG')
+                      : tr('持有空单', 'SHORT')}{' '}
+                    {activeSession.position.size} {activeAssetSpec.baseUnit} (
+                    {activeSession.position.leverage}x)
+                  </strong>
+                ) : (
+                  <strong>{tr('空仓无隔夜风险', 'Flat (No Exposure)')}</strong>
+                )}
+              </div>
+            </div>
+
+            {activeSession.position && (
+              <div className="weekend-pos-warning">
+                {tr(
+                  `当前持仓均价 ${fmtActivePrice(activeSession.position.entryPrice)} · 止损价 ${
+                    activeSession.position.stopLoss
+                      ? fmtActivePrice(activeSession.position.stopLoss)
+                      : '未设置'
+                  } · 确认后将直接跳至周一开盘首根 K 线并按真实开盘价结算跳空风险。`,
+                  `Open entry ${fmtActivePrice(activeSession.position.entryPrice)} · SL ${
+                    activeSession.position.stopLoss
+                      ? fmtActivePrice(activeSession.position.stopLoss)
+                      : 'None'
+                  } · Confirming jumps directly to Monday’s opening candle and resolves any gap fills at open.`
+                )}
+              </div>
+            )}
+
+            <div className="weekend-modal-actions">
+              <button
+                type="button"
+                className="swiss-primary-cta weekend-confirm-btn"
+                onClick={handleConfirmWeekendJump}
+              >
+                <span>
+                  {tr('确认休市，跳至下周一开盘 →', 'Confirm Close & Jump to Monday Open →')}
+                </span>
+              </button>
             </div>
           </div>
         </div>

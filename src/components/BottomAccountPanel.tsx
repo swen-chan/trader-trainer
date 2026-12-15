@@ -13,10 +13,13 @@ import {
   ReplaySession,
 } from '../types/trading';
 import {
-  floorBtcQty,
-  formatBtcQty,
+  floorAssetQty,
+  formatAssetPrice,
+  formatAssetQty,
+  getAssetSpec,
+} from '../data/assets';
+import {
   formatPct,
-  formatPrice,
   formatShortUTC,
   formatUSDT,
   formatUTC,
@@ -53,6 +56,8 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
   onToggleAlertArm,
 }) => {
   const { lang, tr } = useI18n();
+  const assetSpec = getAssetSpec(session.symbol);
+  const fmtPrice = (v: number) => formatAssetPrice(v, session.symbol);
   const [activeTab, setActiveTab] = useState<BottomTab>('POSITION');
 
   // TP/SL trigger modal state
@@ -99,7 +104,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
     if (!pos) return;
     const defaultTarget =
       pos.side === 'LONG' ? markPrice * 1.01 : markPrice * 0.99;
-    setLimitClosePriceStr(defaultTarget.toFixed(1));
+    setLimitClosePriceStr(defaultTarget.toFixed(assetSpec.priceDecimals));
     const rem = Math.max(0, Number((pos.size - pendingCloseSize).toFixed(6)));
     setLimitCloseSizeStr(rem > 0 ? String(rem) : '');
     setLimitClosePct(rem > 0 ? 100 : null);
@@ -118,14 +123,14 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
       setLimitCloseSizeStr(String(Number(maxClosableSize.toFixed(6))));
       return;
     }
-    const qty = floorBtcQty((maxClosableSize * pct) / 100, 4);
-    setLimitCloseSizeStr(qty > 0 ? formatBtcQty(qty, 4) : '');
+    const qty = floorAssetQty((maxClosableSize * pct) / 100, session.symbol);
+    setLimitCloseSizeStr(qty > 0 ? formatAssetQty(qty, session.symbol) : '');
   };
 
   const handleApplyPriceOffsetPct = (offsetPct: number) => {
     if (markPrice <= 0) return;
     const p = markPrice * (1 + offsetPct / 100);
-    setLimitClosePriceStr(Math.max(0.1, p).toFixed(1));
+    setLimitClosePriceStr(Math.max(0.01, p).toFixed(assetSpec.priceDecimals));
   };
 
   const handleSubmitLimitClose = (e: React.FormEvent) => {
@@ -232,10 +237,10 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                       >
                         {pos.side === 'LONG' ? tr('多', 'LONG') : tr('空', 'SHORT')} {pos.leverage}x
                       </span>{' '}
-                      <b>BTCUSDT</b>
+                      <b>{assetSpec.symbol}</b>
                     </td>
                     <td>
-                      {pos.size} BTC
+                      {pos.size} {assetSpec.baseUnit}
                       {pendingCloseSize > 0 && (
                         <small className="pending-close-hint">
                           {' '}
@@ -243,15 +248,15 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                         </small>
                       )}
                     </td>
-                    <td>{formatPrice(pos.entryPrice)}</td>
-                    <td>{formatPrice(markPrice)}</td>
+                    <td>{fmtPrice(pos.entryPrice)}</td>
+                    <td>{fmtPrice(markPrice)}</td>
                     <td className="text-warn">
                       {pos.liquidationPrice > 0
-                        ? formatPrice(pos.liquidationPrice)
+                        ? fmtPrice(pos.liquidationPrice)
                         : tr('无强平', 'None')}
                     </td>
                     <td>
-                      {formatUSDT(pos.margin)} USDT{' '}
+                      {formatUSDT(pos.margin)} {assetSpec.quoteUnit}{' '}
                       <span className="mode-sub-badge">
                         {pos.marginMode === 'CROSS'
                           ? tr('全仓', 'Cross')
@@ -265,11 +270,11 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                     </td>
                     <td>
                       <span className="text-up">
-                        {pos.takeProfit ? formatPrice(pos.takeProfit) : '--'}
+                        {pos.takeProfit ? fmtPrice(pos.takeProfit) : '--'}
                       </span>
                       {' / '}
                       <span className="text-down">
-                        {pos.stopLoss ? formatPrice(pos.stopLoss) : '--'}
+                        {pos.stopLoss ? fmtPrice(pos.stopLoss) : '--'}
                       </span>
                       <button
                         className="table-inline-btn"
@@ -313,7 +318,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                     <th>{tr('挂单时间', 'Time')}</th>
                     <th>{tr('委托类型 / 方向', 'Type / Side')}</th>
                     <th>{tr('委托价格', 'Price')}</th>
-                    <th>{tr('数量 (BTC)', 'Size (BTC)')}</th>
+                    <th>{tr(`数量 (${assetSpec.baseUnit})`, `Size (${assetSpec.baseUnit})`)}</th>
                     <th>{tr('冻结保证金', 'Reserved Margin')}</th>
                     <th>{tr('预设止盈 / 止损', 'Preset TP / SL')}</th>
                     <th>{tr('操作', 'Action')}</th>
@@ -341,20 +346,24 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                           </span>
                         )}
                       </td>
-                      <td>{formatPrice(o.price)}</td>
-                      <td>{o.size} BTC</td>
-                      <td>{formatUSDT(o.reservedMargin)} USDT</td>
+                      <td>{fmtPrice(o.price)}</td>
+                      <td>
+                        {o.size} {assetSpec.baseUnit}
+                      </td>
+                      <td>
+                        {formatUSDT(o.reservedMargin)} {assetSpec.quoteUnit}
+                      </td>
                       <td>
                         {o.reduceOnly ? (
                           '--'
                         ) : (
                           <>
                             <span className="text-up">
-                              {o.takeProfit ? formatPrice(o.takeProfit) : '--'}
+                              {o.takeProfit ? fmtPrice(o.takeProfit) : '--'}
                             </span>
                             {' / '}
                             <span className="text-down">
-                              {o.stopLoss ? formatPrice(o.stopLoss) : '--'}
+                              {o.stopLoss ? fmtPrice(o.stopLoss) : '--'}
                             </span>
                           </>
                         )}
@@ -411,9 +420,13 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                             {tradeActionLabel(t.action, t.side, lang)}
                           </span>
                         </td>
-                        <td>{formatPrice(t.price)}</td>
-                        <td>{t.size} BTC</td>
-                        <td>{formatUSDT(t.fee)} USDT</td>
+                        <td>{fmtPrice(t.price)}</td>
+                        <td>
+                          {t.size} {assetSpec.baseUnit}
+                        </td>
+                        <td>
+                          {formatUSDT(t.fee)} {assetSpec.quoteUnit}
+                        </td>
                         <td
                           className={
                             t.realizedPnl > 0
@@ -423,9 +436,11 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                                 : ''
                           }
                         >
-                          {formatUSDT(t.realizedPnl, true)} USDT
+                          {formatUSDT(t.realizedPnl, true)} {assetSpec.quoteUnit}
                         </td>
-                        <td>{formatUSDT(t.balanceAfter)} USDT</td>
+                        <td>
+                          {formatUSDT(t.balanceAfter)} {assetSpec.quoteUnit}
+                        </td>
                         <td>
                           <button
                             className="table-inline-btn"
@@ -490,10 +505,10 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                         </td>
                         <td>
                           {d.type === 'hline'
-                            ? `${formatPrice(entryP)} USDT`
+                            ? `${fmtPrice(entryP)} ${assetSpec.quoteUnit}`
                             : isRR
-                              ? `E ${formatPrice(entryP)} · TP ${formatPrice(tpP)} · SL ${formatPrice(slP)}${rrRatio > 0 ? ` (${rrRatio.toFixed(2)}R)` : ''}`
-                              : `${formatPrice(entryP)} → ${formatPrice(tpP)}`}
+                              ? `E ${fmtPrice(entryP)} · TP ${fmtPrice(tpP)} · SL ${fmtPrice(slP)}${rrRatio > 0 ? ` (${rrRatio.toFixed(2)}R)` : ''}`
+                              : `${fmtPrice(entryP)} → ${fmtPrice(tpP)}`}
                         </td>
                         <td>
                           {d.type === 'hline' ? (
@@ -589,12 +604,12 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
             <h3>
               {tr('设置触发式止盈止损', 'Edit Position TP / SL')} (
               {pos.side === 'LONG' ? tr('多仓', 'Long') : tr('空仓', 'Short')} @{' '}
-              {formatPrice(pos.entryPrice)})
+              {fmtPrice(pos.entryPrice)})
             </h3>
             <p className="mini-modal-sub">
               {tr(
-                `当前标记价格：${formatPrice(markPrice)} USDT（留空表示取消，触发后按市价平全仓）`,
-                `Mark price: ${formatPrice(markPrice)} USDT (leave blank to clear; triggers full market close)`
+                `当前标记价格：${fmtPrice(markPrice)} ${assetSpec.quoteUnit}（留空表示取消，触发后按市价平全仓）`,
+                `Mark price: ${fmtPrice(markPrice)} ${assetSpec.quoteUnit} (leave blank to clear; triggers full market close)`
               )}
             </p>
             <form noValidate onSubmit={handleSaveTpSl}>
@@ -607,8 +622,8 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                   onChange={(e) => setTpInput(e.target.value)}
                   placeholder={
                     pos.side === 'LONG'
-                      ? tr(`需高于 ${formatPrice(markPrice)}`, `Above ${formatPrice(markPrice)}`)
-                      : tr(`需低于 ${formatPrice(markPrice)}`, `Below ${formatPrice(markPrice)}`)
+                      ? tr(`需高于 ${fmtPrice(markPrice)}`, `Above ${fmtPrice(markPrice)}`)
+                      : tr(`需低于 ${fmtPrice(markPrice)}`, `Below ${fmtPrice(markPrice)}`)
                   }
                 />
               </div>
@@ -621,8 +636,8 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                   onChange={(e) => setSlInput(e.target.value)}
                   placeholder={
                     pos.side === 'LONG'
-                      ? tr(`需低于 ${formatPrice(markPrice)}`, `Below ${formatPrice(markPrice)}`)
-                      : tr(`需高于 ${formatPrice(markPrice)}`, `Above ${formatPrice(markPrice)}`)
+                      ? tr(`需低于 ${fmtPrice(markPrice)}`, `Below ${fmtPrice(markPrice)}`)
+                      : tr(`需高于 ${fmtPrice(markPrice)}`, `Above ${fmtPrice(markPrice)}`)
                   }
                 />
               </div>
@@ -652,17 +667,25 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
               · Maker 0.02%)
             </h3>
             <p className="mini-modal-sub">
-              {tr('开仓均价', 'Entry')} <b>{formatPrice(pos.entryPrice)}</b> ·{' '}
-              {tr('当前市价', 'Mark')} <b>{formatPrice(markPrice)}</b> ·{' '}
-              {tr('剩余可挂', 'Remaining')} <b>{maxClosableSize} BTC</b>
+              {tr('开仓均价', 'Entry')} <b>{fmtPrice(pos.entryPrice)}</b> ·{' '}
+              {tr('当前市价', 'Mark')} <b>{fmtPrice(markPrice)}</b> ·{' '}
+              {tr('剩余可挂', 'Remaining')} <b>{maxClosableSize} {assetSpec.baseUnit}</b>
             </p>
 
             <form noValidate onSubmit={handleSubmitLimitClose}>
               <div className="mini-field">
                 <div className="field-top">
-                  <label>{tr('限价平仓价格 (USDT)', 'Close Price (USDT)')}</label>
+                  <label>
+                    {tr(
+                      `限价平仓价格 (${assetSpec.quoteUnit})`,
+                      `Close Price (${assetSpec.quoteUnit})`
+                    )}
+                  </label>
                   <div className="quick-price-chips">
-                    <button type="button" onClick={() => setLimitClosePriceStr(markPrice.toFixed(1))}>
+                    <button
+                      type="button"
+                      onClick={() => setLimitClosePriceStr(markPrice.toFixed(assetSpec.priceDecimals))}
+                    >
                       {tr('当前价', 'Mark')}
                     </button>
                     {pos.side === 'LONG' ? (
@@ -707,8 +730,8 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
               <div className="mini-field">
                 <label>
                   {tr(
-                    '平仓数量 (BTC) — 支持分批挂多笔不同价位平仓单',
-                    'Close Size (BTC) — supports staggered limit close orders'
+                    `平仓数量 (${assetSpec.baseUnit}) — 支持分批挂多笔不同价位平仓单`,
+                    `Close Size (${assetSpec.baseUnit}) — supports staggered limit close orders`
                   )}
                 </label>
                 <input
@@ -721,7 +744,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                     setLimitClosePct(null);
                     setLimitCloseError(null);
                   }}
-                  placeholder={tr('输入平仓 BTC 数量', 'Enter BTC size')}
+                  placeholder={tr(`输入平仓 ${assetSpec.baseUnit} 数量`, `Enter ${assetSpec.baseUnit} size`)}
                 />
                 <div className="pct-slider-btns">
                   {[25, 50, 75, 100].map((pct) => (
@@ -746,7 +769,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                     )}
                   </span>
                   <strong className={limitClosePreview.net >= 0 ? 'text-up' : 'text-down'}>
-                    {formatUSDT(limitClosePreview.net, true)} USDT
+                    {formatUSDT(limitClosePreview.net, true)} {assetSpec.quoteUnit}
                   </strong>
                 </div>
               )}
