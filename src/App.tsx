@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   ArrowLeft,
+  ArrowUpDown,
   Bell,
   Calendar,
   CheckSquare,
@@ -24,11 +25,11 @@ import {
 } from 'lucide-react';
 import { BottomAccountPanel } from './components/BottomAccountPanel';
 import { BrandLogo } from './components/BrandLogo';
-import { ChartPane, DrawingToolMode } from './components/ChartPane';
+import { ChartPane, DrawingToolMode, RRPrefillParams } from './components/ChartPane';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { MacroInspectorModal } from './components/MacroInspectorModal';
 import { MobileMacroNewsBanners } from './components/MobileMacroNewsBanners';
-import { OrderPanel } from './components/OrderPanel';
+import { OrderPanel, OrderPrefillRequest } from './components/OrderPanel';
 import { SessionLauncher } from './components/SessionLauncher';
 import { SettlementModal } from './components/SettlementModal';
 import { MarketDataset, loadMarketDataset } from './data/binanceService';
@@ -52,6 +53,7 @@ import {
   placeMarketOrder,
   processMinuteBar,
   setSessionMarginMode,
+  updateLimitOrderPrice,
   updatePositionTpSl,
 } from './engine/matchingEngine';
 import {
@@ -91,7 +93,8 @@ export const App: React.FC = () => {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [speed, setSpeed] = useState<PlaybackSpeed>(15);
   const [drawingTool, setDrawingTool] = useState<DrawingToolMode>('CURSOR');
-  const [openPopover, setOpenPopover] = useState<'TF' | 'IND' | 'AUTOPAUSE' | null>(null);
+  const [openPopover, setOpenPopover] = useState<'TF' | 'IND' | 'AUTOPAUSE' | 'RR' | null>(null);
+  const [prefillOrder, setPrefillOrder] = useState<OrderPrefillRequest | null>(null);
   const [showSettlement, setShowSettlement] = useState<boolean>(false);
   const [showCalendarPrompt, setShowCalendarPrompt] = useState<boolean>(false);
   const [showStartGuide, setShowStartGuide] = useState<boolean>(false);
@@ -996,6 +999,46 @@ export const App: React.FC = () => {
           >
             <TrendingUp size={13} /> {tr('趋势线', 'Trend')}
           </button>
+          <div className="popover-anchor">
+            <button
+              className={`tool-btn ${
+                drawingTool === 'RR_LONG' || drawingTool === 'RR_SHORT' || openPopover === 'RR'
+                  ? 'active'
+                  : ''
+              }`}
+              onClick={() => setOpenPopover(openPopover === 'RR' ? null : 'RR')}
+              title={tr('绘制多/空盈亏比 (R:R) 仓位计划框', 'Draw Long / Short Risk-Reward (R:R) tool')}
+            >
+              <ArrowUpDown size={13} /> {tr('盈亏比', 'R:R')}
+            </button>
+            {openPopover === 'RR' && (
+              <div className="dropdown-popover rr-tool-popover">
+                <h4>{tr('盈亏比计划工具 (R:R)', 'Risk-Reward Position Tool')}</h4>
+                <button
+                  type="button"
+                  className={`rr-pop-option rr-long ${drawingTool === 'RR_LONG' ? 'active' : ''}`}
+                  onClick={() => {
+                    setDrawingTool('RR_LONG');
+                    setOpenPopover(null);
+                  }}
+                >
+                  <span className="rr-dot-up" />
+                  <span>{tr('多头盈亏比 (Long R:R)', 'Long Position (R:R)')}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`rr-pop-option rr-short ${drawingTool === 'RR_SHORT' ? 'active' : ''}`}
+                  onClick={() => {
+                    setDrawingTool('RR_SHORT');
+                    setOpenPopover(null);
+                  }}
+                >
+                  <span className="rr-dot-down" />
+                  <span>{tr('空头盈亏比 (Short R:R)', 'Short Position (R:R)')}</span>
+                </button>
+              </div>
+            )}
+          </div>
           {activeSession.drawings.length > 0 && (
             <button
               className="tool-btn"
@@ -1163,6 +1206,7 @@ export const App: React.FC = () => {
               preWarmBars={dataset.preWarm[activeSession.leftTimeframe]}
               minuteBars={dataset.minuteBars}
               currentClock={effectiveClock}
+              markPrice={markPrice}
               indicators={activeSession.indicators}
               position={activeSession.position}
               openOrders={activeSession.openOrders}
@@ -1190,6 +1234,47 @@ export const App: React.FC = () => {
                 )
               }
               onResetTool={() => setDrawingTool('CURSOR')}
+              onUpdateTpSl={(tp?: number, sl?: number) => {
+                const res = updatePositionTpSl(activeSession, markPrice, tp, sl);
+                if (res.error) {
+                  pushToast(res.error, 'warn');
+                  return res.error;
+                }
+                setActiveSession(res.session);
+                pushToast(tr('持仓止盈/止损已更新', 'Position TP/SL updated'), 'success');
+                return undefined;
+              }}
+              onModifyLimitOrder={(orderId: string, newPrice: number) => {
+                const res = updateLimitOrderPrice(activeSession, orderId, newPrice, markPrice);
+                if (res.error) {
+                  pushToast(res.error, 'warn');
+                  return res.error;
+                }
+                setActiveSession(res.session);
+                pushToast(
+                  tr(
+                    `限价委托已改价至 ${formatPrice(newPrice)}`,
+                    `Limit order moved to ${formatPrice(newPrice)}`
+                  ),
+                  'success'
+                );
+                return undefined;
+              }}
+              onCancelOrder={(orderId: string) => {
+                setActiveSession(cancelLimitOrder(activeSession, orderId));
+                pushToast(tr('限价委托已撤销', 'Limit order cancelled'), 'info');
+              }}
+              onPrefillOrderFromRR={(params: RRPrefillParams) => {
+                setPrefillOrder((prev) => ({ seq: (prev?.seq ?? 0) + 1, ...params }));
+                if (isMobile) setMobileSheet('TRADE');
+                pushToast(
+                  tr(
+                    '已将盈亏比点位填入下单面板（请设置仓位后下单）',
+                    'R:R levels loaded into Order Panel — set size & submit'
+                  ),
+                  'info'
+                );
+              }}
               macroEvents={macroEvents}
               calendarEnabled={activeSession.calendarEnabled}
               focusRequest={focusRequest}
@@ -1206,6 +1291,7 @@ export const App: React.FC = () => {
                 preWarmBars={dataset.preWarm[activeSession.rightTimeframe]}
                 minuteBars={dataset.minuteBars}
                 currentClock={effectiveClock}
+                markPrice={markPrice}
                 indicators={activeSession.indicators}
                 position={activeSession.position}
                 openOrders={activeSession.openOrders}
@@ -1233,6 +1319,46 @@ export const App: React.FC = () => {
                   )
                 }
                 onResetTool={() => setDrawingTool('CURSOR')}
+                onUpdateTpSl={(tp?: number, sl?: number) => {
+                  const res = updatePositionTpSl(activeSession, markPrice, tp, sl);
+                  if (res.error) {
+                    pushToast(res.error, 'warn');
+                    return res.error;
+                  }
+                  setActiveSession(res.session);
+                  pushToast(tr('持仓止盈/止损已更新', 'Position TP/SL updated'), 'success');
+                  return undefined;
+                }}
+                onModifyLimitOrder={(orderId: string, newPrice: number) => {
+                  const res = updateLimitOrderPrice(activeSession, orderId, newPrice, markPrice);
+                  if (res.error) {
+                    pushToast(res.error, 'warn');
+                    return res.error;
+                  }
+                  setActiveSession(res.session);
+                  pushToast(
+                    tr(
+                      `限价委托已改价至 ${formatPrice(newPrice)}`,
+                      `Limit order moved to ${formatPrice(newPrice)}`
+                    ),
+                    'success'
+                  );
+                  return undefined;
+                }}
+                onCancelOrder={(orderId: string) => {
+                  setActiveSession(cancelLimitOrder(activeSession, orderId));
+                  pushToast(tr('限价委托已撤销', 'Limit order cancelled'), 'info');
+                }}
+                onPrefillOrderFromRR={(params: RRPrefillParams) => {
+                  setPrefillOrder((prev) => ({ seq: (prev?.seq ?? 0) + 1, ...params }));
+                  pushToast(
+                    tr(
+                      '已将盈亏比点位填入下单面板（请设置仓位后下单）',
+                      'R:R levels loaded into Order Panel — set size & submit'
+                    ),
+                    'info'
+                  );
+                }}
                 macroEvents={macroEvents}
                 calendarEnabled={activeSession.calendarEnabled}
                 focusRequest={focusRequest}
@@ -1366,6 +1492,7 @@ export const App: React.FC = () => {
               });
             }}
             disabled={warmupClock !== null || activeSession.status === 'COMPLETED'}
+            prefillOrder={prefillOrder}
             onInspectMacro={(viewId) => setInspectedMacroAsset(viewId)}
             onChangeMarginMode={(mode: MarginMode) => {
               const res = setSessionMarginMode(activeSession, mode);
@@ -1534,6 +1661,7 @@ export const App: React.FC = () => {
                       newsPopupEnabled={newsPopupEnabled}
                       onToggleNewsPopup={() => setNewsPopupEnabled((p) => !p)}
                       disabled={warmupClock !== null || activeSession.status === 'COMPLETED'}
+                      prefillOrder={prefillOrder}
                       onInspectMacro={(viewId) => {
                         setMobileSheet('NONE');
                         setInspectedMacroAsset(viewId);

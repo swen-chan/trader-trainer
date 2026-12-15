@@ -5,6 +5,7 @@ import {
   placeMarketOrder,
   processMinuteBar,
   setSessionMarginMode,
+  updateLimitOrderPrice,
 } from '../matchingEngine';
 import { Candle, ReplaySession } from '../../types/trading';
 import { getAllMacroSnapshots, getFedStatusAtClock, getMacroCandlesAtClock } from '../../data/macroMarkets';
@@ -328,5 +329,71 @@ describe('Perpetual futures matching engine', () => {
       await leaderboardGET(new Request('http://localhost/api/leaderboard?sort=calmar'))
     ).json()) as { entries: { username: string }[] };
     expect(byCalmar.entries[0].username).toBe('CalmTrader');
+  });
+
+  it('modifies open limit order prices safely via chart drag (blocks crossing mark price & recalculates reserved margin)', () => {
+    const t0 = 1700000400;
+    let session = createMockSession(t0);
+
+    // Place opening buy limit @ 38,000 when mark is 40,000 (size 1 BTC, 10x -> reserved margin 3,800)
+    const placed = placeLimitOrder(session, {
+      side: 'LONG',
+      price: 38000,
+      markPrice: 40000,
+      size: 1,
+      leverage: 10,
+      takeProfit: 44000,
+      stopLoss: 35000,
+    });
+    expect(placed.error).toBeUndefined();
+    session = placed.session;
+    const orderId = session.openOrders[0].id;
+    expect(session.openOrders[0].reservedMargin).toBeCloseTo(3800);
+
+    // Dragging buy limit UP to 39,200 (< mark 40,000) succeeds & updates reserved margin to 3,920
+    const moved = updateLimitOrderPrice(session, orderId, 39200, 40000);
+    expect(moved.error).toBeUndefined();
+    expect(moved.session.openOrders[0].price).toBe(39200);
+    expect(moved.session.openOrders[0].reservedMargin).toBeCloseTo(3920);
+    session = moved.session;
+
+    // Dragging buy limit ABOVE mark price (40,500 >= 40,000) must be blocked
+    const crossedMark = updateLimitOrderPrice(session, orderId, 40500, 40000);
+    expect(crossedMark.error).toBeDefined();
+    expect(crossedMark.session.openOrders[0].price).toBe(39200);
+
+    // Dragging buy limit BELOW its own preset SL (34,000 <= 35,000) must be blocked
+    const belowSl = updateLimitOrderPrice(session, orderId, 34000, 40000);
+    expect(belowSl.error).toBeDefined();
+
+    // Open a LONG position & test dragging a reduce-only limit close order
+    const opened = placeMarketOrder(createMockSession(t0), {
+      side: 'LONG',
+      markPrice: 40000,
+      size: 1,
+      leverage: 10,
+    });
+    let s2 = opened.session;
+    const limClose = placeLimitOrder(s2, {
+      side: 'SHORT',
+      price: 42000,
+      markPrice: 40000,
+      size: 0.5,
+      leverage: 10,
+      reduceOnly: true,
+    });
+    expect(limClose.error).toBeUndefined();
+    s2 = limClose.session;
+    const closeId = s2.openOrders[0].id;
+
+    // Dragging sell-close limit to 43,500 (> mark 40,000) succeeds with 0 reservedMargin
+    const movedClose = updateLimitOrderPrice(s2, closeId, 43500, 40000);
+    expect(movedClose.error).toBeUndefined();
+    expect(movedClose.session.openOrders[0].price).toBe(43500);
+    expect(movedClose.session.openOrders[0].reservedMargin).toBe(0);
+
+    // Dragging sell-close limit to 39,500 (<= mark 40,000) is blocked
+    const invalidClose = updateLimitOrderPrice(movedClose.session, closeId, 39500, 40000);
+    expect(invalidClose.error).toBeDefined();
   });
 });

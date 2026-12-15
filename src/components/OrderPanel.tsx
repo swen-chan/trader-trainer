@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { HelpCircle } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { MacroModalViewId, MacroMonitorWidget } from './MacroMonitorWidget';
@@ -12,6 +12,16 @@ import {
 import { MarginMode, OrderSide, OrderType, ReplaySession } from '../types/trading';
 import { floorBtcQty, formatBtcQty, formatPrice, formatUSDT } from '../utils/format';
 
+export interface OrderPrefillRequest {
+  seq: number;
+  side: OrderSide;
+  entryPrice?: number;
+  takeProfit?: number;
+  stopLoss?: number;
+}
+
+type OrderSizeUnit = 'USDT' | 'BASE';
+
 interface OrderPanelProps {
   session: ReplaySession;
   markPrice: number;
@@ -21,6 +31,7 @@ interface OrderPanelProps {
   newsPopupEnabled: boolean;
   onToggleNewsPopup: () => void;
   disabled: boolean;
+  prefillOrder?: OrderPrefillRequest | null;
   onInspectMacro: (viewId: MacroModalViewId) => void;
   onChangeMarginMode: (mode: MarginMode) => string | undefined;
   onSubmitMarket: (params: {
@@ -79,6 +90,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   newsPopupEnabled,
   onToggleNewsPopup,
   disabled,
+  prefillOrder,
   onInspectMacro,
   onChangeMarginMode,
   onSubmitMarket,
@@ -88,7 +100,16 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   const [orderType, setOrderType] = useState<OrderType>('MARKET');
   const [leverage, setLeverage] = useState<number>(session.position?.leverage ?? 10);
   const [limitPriceStr, setLimitPriceStr] = useState<string>('');
-  const [sizeBtcStr, setSizeBtcStr] = useState<string>('');
+  const [sizeUnit, setSizeUnit] = useState<OrderSizeUnit>(() => {
+    try {
+      const saved = localStorage.getItem('trader_trainer_size_unit');
+      if (saved === 'USDT' || saved === 'BASE') return saved;
+    } catch {
+      // ignore
+    }
+    return 'USDT';
+  });
+  const [sizeInputStr, setSizeInputStr] = useState<string>('');
   const [activePct, setActivePct] = useState<number | null>(null);
   const [withTpSl, setWithTpSl] = useState<boolean>(false);
   const [tpStr, setTpStr] = useState<string>('');
@@ -96,16 +117,72 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   const [reduceOnly, setReduceOnly] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Sync from on-chart R:R tool "Fill Order" action
+  useEffect(() => {
+    if (!prefillOrder) return;
+    setReduceOnly(false);
+    setErrorMsg(null);
+    if (prefillOrder.entryPrice && prefillOrder.entryPrice > 0) {
+      const diffPct =
+        markPrice > 0 ? Math.abs(prefillOrder.entryPrice - markPrice) / markPrice : 1;
+      if (diffPct > 0.001) {
+        setOrderType('LIMIT');
+        setLimitPriceStr(prefillOrder.entryPrice.toFixed(1));
+      } else {
+        setOrderType('MARKET');
+      }
+    }
+    if (prefillOrder.takeProfit || prefillOrder.stopLoss) {
+      setWithTpSl(true);
+      setTpStr(prefillOrder.takeProfit ? prefillOrder.takeProfit.toFixed(1) : '');
+      setSlStr(prefillOrder.stopLoss ? prefillOrder.stopLoss.toFixed(1) : '');
+    }
+  }, [prefillOrder?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const marginMode: MarginMode = session.marginMode ?? 'ISOLATED';
   const availableBalance = useMemo(() => computeAvailableBalance(session), [session]);
   const execPrice =
     orderType === 'LIMIT' && parseFloat(limitPriceStr) > 0 ? parseFloat(limitPriceStr) : markPrice;
 
-  const sizeBtc = parseFloat(sizeBtcStr) > 0 ? parseFloat(sizeBtcStr) : 0;
-  const notionalUsdt = sizeBtc * execPrice;
-  const estMargin = leverage > 0 ? notionalUsdt / leverage : 0;
+  const rawInputNum = parseFloat(sizeInputStr) > 0 ? parseFloat(sizeInputStr) : 0;
+  const maxReduceOnlyBtc = useMemo(() => {
+    if (!reduceOnly || !session.position) return 0;
+    const pending = getPendingReduceOnlySize(session);
+    return Math.max(0, Number((session.position.size - pending).toFixed(6)));
+  }, [reduceOnly, session]);
+
+  const sizeBtc = useMemo(() => {
+    if (rawInputNum <= 0) return 0;
+    if (sizeUnit === 'BASE') return rawInputNum;
+    if (execPrice <= 0) return 0;
+    if (reduceOnly && activePct === 100 && maxReduceOnlyBtc > 0) {
+      return maxReduceOnlyBtc;
+    }
+    return floorBtcQty(rawInputNum / execPrice, 4);
+  }, [rawInputNum, sizeUnit, execPrice, reduceOnly, activePct, maxReduceOnlyBtc]);
+
+  const notionalUsdt = sizeUnit === 'USDT' ? rawInputNum : sizeBtc * execPrice;
+  const estMargin = leverage > 0 ? (sizeBtc * execPrice) / leverage : 0;
   const feeRate = orderType === 'LIMIT' ? MAKER_FEE_RATE : TAKER_FEE_RATE;
-  const estFee = notionalUsdt * feeRate;
+  const estFee = sizeBtc * execPrice * feeRate;
+
+  const handleToggleSizeUnit = (nextUnit: OrderSizeUnit) => {
+    if (nextUnit === sizeUnit) return;
+    setErrorMsg(null);
+    if (rawInputNum > 0 && execPrice > 0) {
+      if (nextUnit === 'USDT') {
+        setSizeInputStr((sizeBtc * execPrice).toFixed(2));
+      } else {
+        setSizeInputStr(sizeBtc > 0 ? formatBtcQty(sizeBtc, 4) : '');
+      }
+    }
+    setSizeUnit(nextUnit);
+    try {
+      localStorage.setItem('trader_trainer_size_unit', nextUnit);
+    } catch {
+      // ignore
+    }
+  };
 
   const handleSwitchMode = (mode: MarginMode) => {
     setErrorMsg(null);
@@ -121,11 +198,13 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     if (reduceOnly && session.position) {
       const pending = getPendingReduceOnlySize(session);
       const maxRem = Math.max(0, Number((session.position.size - pending).toFixed(6)));
-      if (pct >= 100) {
-        setSizeBtcStr(maxRem > 0 ? String(maxRem) : '');
+      const targetBtc = pct >= 100 ? maxRem : floorBtcQty((maxRem * pct) / 100, 4);
+      if (sizeUnit === 'USDT') {
+        setSizeInputStr(targetBtc > 0 && execPrice > 0 ? (targetBtc * execPrice).toFixed(2) : '');
       } else {
-        const s = floorBtcQty((maxRem * pct) / 100, 4);
-        setSizeBtcStr(s > 0 ? formatBtcQty(s, 4) : '');
+        setSizeInputStr(
+          targetBtc > 0 ? (pct >= 100 ? String(targetBtc) : formatBtcQty(targetBtc, 4)) : ''
+        );
       }
       return;
     }
@@ -133,7 +212,11 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     const usableForMargin = availableBalance / (1 + leverage * TAKER_FEE_RATE * 1.05);
     const targetMargin = (usableForMargin * pct) / 100;
     const btc = floorBtcQty((targetMargin * leverage) / execPrice, 4);
-    setSizeBtcStr(btc > 0 ? formatBtcQty(btc, 4) : '');
+    if (sizeUnit === 'USDT') {
+      setSizeInputStr(btc > 0 ? (btc * execPrice).toFixed(2) : '');
+    } else {
+      setSizeInputStr(btc > 0 ? formatBtcQty(btc, 4) : '');
+    }
   };
 
   const tpVal = withTpSl && parseFloat(tpStr) > 0 ? parseFloat(tpStr) : undefined;
@@ -157,7 +240,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       if (err) {
         setErrorMsg(err);
       } else {
-        setSizeBtcStr('');
+        setSizeInputStr('');
         setActivePct(null);
       }
     } else {
@@ -178,7 +261,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       if (err) {
         setErrorMsg(err);
       } else {
-        setSizeBtcStr('');
+        setSizeInputStr('');
         setActivePct(null);
       }
     }
@@ -405,26 +488,49 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         </div>
       )}
 
-      {/* Quantity Input + Percentage Buttons */}
+      {/* Quantity Input + USDT/BTC Unit Switcher + Percentage Buttons */}
       <div className="order-field">
         <div className="field-top">
-          <label>{tr('数量 (BTC)', 'Size (BTC)')}</label>
+          <div className="size-label-group">
+            <label>{sizeUnit === 'USDT' ? tr('仓位价值', 'Value') : tr('数量', 'Size')}</label>
+            <div className="size-unit-toggle" role="group" aria-label={tr('切换下单计价单位', 'Order size unit')}>
+              <button
+                type="button"
+                className={sizeUnit === 'USDT' ? 'active' : ''}
+                onClick={() => handleToggleSizeUnit('USDT')}
+              >
+                USDT
+              </button>
+              <button
+                type="button"
+                className={sizeUnit === 'BASE' ? 'active' : ''}
+                onClick={() => handleToggleSizeUnit('BASE')}
+              >
+                BTC
+              </button>
+            </div>
+          </div>
           <span className="notional-hint">
-            {tr('名义价值', 'Notional')} ≈ {formatUSDT(notionalUsdt)} USDT
+            {sizeUnit === 'USDT'
+              ? `≈ ${sizeBtc > 0 ? formatBtcQty(sizeBtc, 4) : '0.0000'} BTC`
+              : `≈ ${formatUSDT(notionalUsdt)} USDT`}
           </span>
         </div>
-        <input
-          type="number"
-          step="any"
-          min="0"
-          value={sizeBtcStr}
-          onChange={(e) => {
-            setSizeBtcStr(e.target.value);
-            setActivePct(null);
-            setErrorMsg(null);
-          }}
-          placeholder="0.0000"
-        />
+        <div className="size-input-wrap">
+          <input
+            type="number"
+            step="any"
+            min="0"
+            value={sizeInputStr}
+            onChange={(e) => {
+              setSizeInputStr(e.target.value);
+              setActivePct(null);
+              setErrorMsg(null);
+            }}
+            placeholder={sizeUnit === 'USDT' ? '1000.00' : '0.0000'}
+          />
+          <span className="size-input-suffix">{sizeUnit === 'USDT' ? 'USDT' : 'BTC'}</span>
+        </div>
         <div className="pct-slider-btns">
           {[25, 50, 75, 100].map((pct) => (
             <button

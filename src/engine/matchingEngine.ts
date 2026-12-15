@@ -547,6 +547,85 @@ export function cancelLimitOrder(prevSession: ReplaySession, orderId: string): R
   return next;
 }
 
+export function updateLimitOrderPrice(
+  prevSession: ReplaySession,
+  orderId: string,
+  newPrice: number,
+  markPrice: number
+): { session: ReplaySession; error?: string } {
+  const roundedPrice = Number(newPrice.toFixed(1));
+  if (!(roundedPrice > 0)) {
+    return {
+      session: prevSession,
+      error: msg('委托价格无效', 'Invalid limit price'),
+    };
+  }
+
+  const idx = prevSession.openOrders.findIndex((o) => o.id === orderId);
+  if (idx < 0) {
+    return {
+      session: prevSession,
+      error: msg('该限价委托不存在或已成交', 'Limit order no longer exists'),
+    };
+  }
+
+  const existing = prevSession.openOrders[idx];
+
+  // Prevent accidentally dragging a resting limit order across markPrice into immediate market fill
+  if (markPrice > 0) {
+    if (existing.side === 'LONG' && roundedPrice >= markPrice) {
+      return {
+        session: prevSession,
+        error: msg(
+          `限价买单须低于当前市价 (${markPrice.toFixed(1)})，已恢复原价`,
+          `Buy limit must stay below mark (${markPrice.toFixed(1)}) — reverted`
+        ),
+      };
+    }
+    if (existing.side === 'SHORT' && roundedPrice <= markPrice) {
+      return {
+        session: prevSession,
+        error: msg(
+          `限价卖单须高于当前市价 (${markPrice.toFixed(1)})，已恢复原价`,
+          `Sell limit must stay above mark (${markPrice.toFixed(1)}) — reverted`
+        ),
+      };
+    }
+  }
+
+  if (!existing.reduceOnly) {
+    const tpSlErr = validateTpSl(
+      existing.side,
+      roundedPrice,
+      existing.takeProfit,
+      existing.stopLoss
+    );
+    if (tpSlErr) {
+      return { session: prevSession, error: tpSlErr };
+    }
+  }
+
+  const next = structuredClone(prevSession);
+  const target = next.openOrders[idx];
+  const nextReservedMargin = target.reduceOnly
+    ? 0
+    : (target.size * roundedPrice) / target.leverage;
+  const deltaMargin = nextReservedMargin - target.reservedMargin;
+  const avail = computeAvailableBalance(next);
+  if (deltaMargin > avail + 1e-6) {
+    return {
+      session: prevSession,
+      error: msg('可用保证金不足，无法调高该挂单价格', 'Insufficient margin for higher limit price'),
+    };
+  }
+
+  target.price = roundedPrice;
+  target.reservedMargin = nextReservedMargin;
+  syncPositionAndOrders(next);
+  next.updatedAt = Date.now();
+  return { session: next };
+}
+
 export function updatePositionTpSl(
   prevSession: ReplaySession,
   markPrice: number,

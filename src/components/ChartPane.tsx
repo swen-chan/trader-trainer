@@ -27,16 +27,30 @@ import {
   IndicatorConfig,
   LimitOrder,
   MacroEvent,
+  OrderSide,
   Position,
   TIMEFRAME_LABELS,
   TIMEFRAME_SECONDS,
   Timeframe,
   TradeRecord,
 } from '../types/trading';
-import { formatPrice, tradeActionLabel } from '../utils/format';
+import { formatPrice, formatUSDT, tradeActionLabel } from '../utils/format';
 import { useI18n } from '../i18n/I18nContext';
 
-export type DrawingToolMode = 'CURSOR' | 'HLINE' | 'ALERT_LINE' | 'TRENDLINE';
+export type DrawingToolMode =
+  | 'CURSOR'
+  | 'HLINE'
+  | 'ALERT_LINE'
+  | 'TRENDLINE'
+  | 'RR_LONG'
+  | 'RR_SHORT';
+
+export interface RRPrefillParams {
+  side: OrderSide;
+  entryPrice: number;
+  takeProfit: number;
+  stopLoss: number;
+}
 
 interface ChartPaneProps {
   paneId: string;
@@ -46,6 +60,7 @@ interface ChartPaneProps {
   preWarmBars: Candle[];
   minuteBars: Candle[];
   currentClock: number;
+  markPrice: number;
   indicators: IndicatorConfig;
   position: Position | null;
   openOrders: LimitOrder[];
@@ -56,6 +71,10 @@ interface ChartPaneProps {
   onUpdateDrawing: (item: DrawingItem) => void;
   onRemoveDrawing: (id: string) => void;
   onResetTool: () => void;
+  onUpdateTpSl?: (tp?: number, sl?: number) => string | undefined;
+  onModifyLimitOrder?: (orderId: string, newPrice: number) => string | undefined;
+  onCancelOrder?: (orderId: string) => void;
+  onPrefillOrderFromRR?: (params: RRPrefillParams) => void;
   macroEvents: MacroEvent[];
   calendarEnabled: boolean;
   focusRequest?: { time: number; seq: number } | null;
@@ -86,7 +105,28 @@ type DragEditState =
       startLogical: number;
       startPrice: number;
       origPoints: [DrawingPoint, DrawingPoint];
+    }
+  | {
+      kind: 'RR_TP' | 'RR_SL' | 'RR_ENTRY' | 'RR_RIGHT';
+      drawing: DrawingItem;
+    }
+  | {
+      kind: 'RR_BODY';
+      drawing: DrawingItem;
+      startLogical: number;
+      startPrice: number;
+      origPoints: [DrawingPoint, DrawingPoint, DrawingPoint];
     };
+
+interface OrderPillDragState {
+  kind: 'TP' | 'SL' | 'LIMIT';
+  orderId?: string;
+  origPrice: number;
+  livePrice: number;
+  liveY: number;
+  startClientY: number;
+  moved: boolean;
+}
 
 function timeToLogicalIndex(candles: Candle[], tf: Timeframe, targetTime: number): number | null {
   if (candles.length === 0) return null;
@@ -127,6 +167,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
   preWarmBars,
   minuteBars,
   currentClock,
+  markPrice,
   indicators,
   position,
   openOrders,
@@ -137,6 +178,10 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
   onUpdateDrawing,
   onRemoveDrawing,
   onResetTool,
+  onUpdateTpSl,
+  onModifyLimitOrder,
+  onCancelOrder,
+  onPrefillOrderFromRR,
   macroEvents,
   calendarEnabled,
   focusRequest,
@@ -158,10 +203,13 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
   const [cursorCoord, setCursorCoord] = useState<{ x: number; y: number } | null>(null);
   const draftPressPixelRef = useRef<{ x: number; y: number } | null>(null);
 
-  // Selection & hover & drag-editing for existing support lines and trendlines
+  // Selection & hover & drag-editing for existing drawings & interactive order pills
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [dragEdit, setDragEdit] = useState<DragEditState | null>(null);
+  const [pillDrag, setPillDrag] = useState<OrderPillDragState | null>(null);
+  const pillDragRef = useRef<OrderPillDragState | null>(null);
+  pillDragRef.current = pillDrag;
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
     width: 800,
     height: 500,
@@ -310,6 +358,82 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           ...dragEdit.drawing,
           points: [p0, p1],
         });
+      } else if (dragEdit.kind === 'RR_TP' && dragEdit.drawing.points.length >= 3) {
+        const isLong = dragEdit.drawing.type === 'rr_long';
+        const entryP = dragEdit.drawing.points[0].price;
+        const clamped = isLong
+          ? Math.max(Number((entryP + 0.5).toFixed(1)), pt.price)
+          : Math.min(Number(Math.max(1, entryP - 0.5).toFixed(1)), pt.price);
+        onUpdateDrawing({
+          ...dragEdit.drawing,
+          points: [
+            dragEdit.drawing.points[0],
+            { ...dragEdit.drawing.points[1], price: clamped },
+            dragEdit.drawing.points[2],
+          ],
+        });
+      } else if (dragEdit.kind === 'RR_SL' && dragEdit.drawing.points.length >= 3) {
+        const isLong = dragEdit.drawing.type === 'rr_long';
+        const entryP = dragEdit.drawing.points[0].price;
+        const clamped = isLong
+          ? Math.min(Number(Math.max(1, entryP - 0.5).toFixed(1)), pt.price)
+          : Math.max(Number((entryP + 0.5).toFixed(1)), pt.price);
+        onUpdateDrawing({
+          ...dragEdit.drawing,
+          points: [
+            dragEdit.drawing.points[0],
+            dragEdit.drawing.points[1],
+            { ...dragEdit.drawing.points[2], price: clamped },
+          ],
+        });
+      } else if (dragEdit.kind === 'RR_ENTRY' && dragEdit.drawing.points.length >= 3) {
+        const isLong = dragEdit.drawing.type === 'rr_long';
+        const tpP = dragEdit.drawing.points[1].price;
+        const slP = dragEdit.drawing.points[2].price;
+        const lowBound = Math.min(tpP, slP) + 0.5;
+        const highBound = Math.max(tpP, slP) - 0.5;
+        const clamped =
+          highBound > lowBound
+            ? Math.max(lowBound, Math.min(highBound, pt.price))
+            : isLong
+              ? Math.max(1, pt.price)
+              : Math.max(1, pt.price);
+        onUpdateDrawing({
+          ...dragEdit.drawing,
+          points: [
+            { ...dragEdit.drawing.points[0], price: Number(clamped.toFixed(1)) },
+            dragEdit.drawing.points[1],
+            dragEdit.drawing.points[2],
+          ],
+        });
+      } else if (dragEdit.kind === 'RR_RIGHT' && dragEdit.drawing.points.length >= 3) {
+        const tfSec = TIMEFRAME_SECONDS[timeframe];
+        const minEndTime = dragEdit.drawing.points[0].time + 3 * tfSec;
+        const nextEnd = Math.max(minEndTime, pt.time);
+        onUpdateDrawing({
+          ...dragEdit.drawing,
+          points: [
+            dragEdit.drawing.points[0],
+            { ...dragEdit.drawing.points[1], time: nextEnd },
+            { ...dragEdit.drawing.points[2], time: nextEnd },
+          ],
+        });
+      } else if (dragEdit.kind === 'RR_BODY') {
+        const deltaLogical = Math.round(pt.logical - dragEdit.startLogical);
+        const deltaPrice = pt.price - dragEdit.startPrice;
+        const tfSec = TIMEFRAME_SECONDS[timeframe];
+        const shiftPt = (p: DrawingPoint): DrawingPoint => ({
+          time: p.time + deltaLogical * tfSec,
+          price: Math.max(1, Number((p.price + deltaPrice).toFixed(1))),
+        });
+        onUpdateDrawing({
+          ...dragEdit.drawing,
+          points: [
+            shiftPt(dragEdit.origPoints[0]),
+            shiftPt(dragEdit.origPoints[1]),
+            shiftPt(dragEdit.origPoints[2]),
+          ],
+        });
       }
     };
 
@@ -324,6 +448,54 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       window.removeEventListener('mouseup', onWinUp);
     };
   }, [dragEdit, onUpdateDrawing, pixelToChartPoint, timeframe]);
+
+  // Global window drag handler while dragging an on-chart TP / SL / Limit Order pill vertically
+  useEffect(() => {
+    if (!pillDrag) return;
+
+    const onWinMove = (e: MouseEvent) => {
+      const el = containerRef.current;
+      const candleSeries = candleSeriesRef.current;
+      if (!el || !candleSeries) return;
+      const rect = el.getBoundingClientRect();
+      const y = Math.max(12, Math.min(rect.height - 28, e.clientY - rect.top));
+      const p = candleSeries.coordinateToPrice(y);
+      if (p === null || p <= 0) return;
+      const roundedPrice = Number(p.toFixed(1));
+      setPillDrag((prev) => {
+        if (!prev) return null;
+        const moved = prev.moved || Math.abs(e.clientY - prev.startClientY) > 3;
+        return {
+          ...prev,
+          liveY: y,
+          livePrice: roundedPrice,
+          moved,
+        };
+      });
+    };
+
+    const onWinUp = () => {
+      const current = pillDragRef.current;
+      setPillDrag(null);
+      if (!current || !current.moved || Math.abs(current.livePrice - current.origPrice) < 0.1) {
+        return;
+      }
+      if (current.kind === 'TP' && position) {
+        onUpdateTpSl?.(current.livePrice, position.stopLoss);
+      } else if (current.kind === 'SL' && position) {
+        onUpdateTpSl?.(position.takeProfit, current.livePrice);
+      } else if (current.kind === 'LIMIT' && current.orderId) {
+        onModifyLimitOrder?.(current.orderId, current.livePrice);
+      }
+    };
+
+    window.addEventListener('mousemove', onWinMove);
+    window.addEventListener('mouseup', onWinUp);
+    return () => {
+      window.removeEventListener('mousemove', onWinMove);
+      window.removeEventListener('mouseup', onWinUp);
+    };
+  }, [pillDrag !== null, position, onUpdateTpSl, onModifyLimitOrder]);
 
   // Initialize Lightweight Chart instance once per pane
   useEffect(() => {
@@ -603,7 +775,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
         lineWidth: 2,
         lineStyle: LineStyle.Solid,
         axisLabelVisible: true,
-        title: `${isLong ? tr('多仓', 'LONG') : tr('空仓', 'SHORT')} ${position.size} BTC`,
+        title: '',
       });
 
       if (position.takeProfit && position.takeProfit > 0) {
@@ -613,7 +785,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
-          title: tr('止盈 TP', 'TP'),
+          title: '',
         });
       }
 
@@ -624,7 +796,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
-          title: tr('止损 SL', 'SL'),
+          title: '',
         });
       }
 
@@ -644,20 +816,13 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
     }
 
     for (const ord of openOrders) {
-      const actionText = ord.reduceOnly
-        ? ord.side === 'SHORT'
-          ? tr('限价平多', 'Limit Close L')
-          : tr('限价平空', 'Limit Close S')
-        : ord.side === 'LONG'
-          ? tr('限价买多', 'Limit Long')
-          : tr('限价卖空', 'Limit Short');
       addLine({
         price: ord.price,
-        color: ord.reduceOnly ? '#e2e8f0' : ord.side === 'LONG' ? '#38bdf8' : '#fb7185',
+        color: ord.reduceOnly ? '#e2e8f0' : ord.side === 'LONG' ? '#00d084' : '#f04452',
         lineWidth: 1,
         lineStyle: LineStyle.LargeDashed,
         axisLabelVisible: true,
-        title: `${actionText} ${ord.size}`,
+        title: '',
       });
     }
 
@@ -721,6 +886,39 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
         color: activeTool === 'ALERT_LINE' ? '#f59e0b' : '#a855f7',
         isAlert: activeTool === 'ALERT_LINE',
         alertTriggered: false,
+      });
+      setSelectedId(id);
+      onResetTool();
+      return;
+    }
+
+    if (activeTool === 'RR_LONG' || activeTool === 'RR_SHORT') {
+      const candleSeries = candleSeriesRef.current;
+      const topP = candleSeries?.coordinateToPrice(stageSize.height * 0.2) ?? null;
+      const botP = candleSeries?.coordinateToPrice(stageSize.height * 0.8) ?? null;
+      const visibleSpan =
+        topP && botP && topP > botP ? topP - botP : pt.price * 0.04;
+      const riskDist = Number(Math.max(pt.price * 0.002, visibleSpan * 0.14).toFixed(1));
+      const rewardDist = Number((riskDist * 2).toFixed(1));
+      const endTime = pt.time + 18 * TIMEFRAME_SECONDS[timeframe];
+      const isLong = activeTool === 'RR_LONG';
+      const tpPrice = isLong
+        ? Number((pt.price + rewardDist).toFixed(1))
+        : Number(Math.max(1, pt.price - rewardDist).toFixed(1));
+      const slPrice = isLong
+        ? Number(Math.max(1, pt.price - riskDist).toFixed(1))
+        : Number((pt.price + riskDist).toFixed(1));
+
+      const id = `drw_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      onAddDrawing({
+        id,
+        type: isLong ? 'rr_long' : 'rr_short',
+        points: [
+          { time: pt.time, price: pt.price },
+          { time: endTime, price: tpPrice },
+          { time: endTime, price: slPrice },
+        ],
+        color: isLong ? '#00d084' : '#f04452',
       });
       setSelectedId(id);
       onResetTool();
@@ -862,6 +1060,261 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawings, candles, timeframe, stageSize, overlayTick, selectedId, hoveredId]);
+
+  // Project Long/Short Risk-Reward (R:R) Position Boxes onto SVG coordinates
+  const projectedRRs = useMemo(() => {
+    const chart = chartRef.current;
+    const candleSeries = candleSeriesRef.current;
+    if (!chart || !candleSeries || candles.length === 0) return [];
+
+    const out: {
+      drawing: DrawingItem;
+      isLong: boolean;
+      x1: number;
+      x2: number;
+      yEntry: number;
+      yTp: number;
+      ySl: number;
+      entryPrice: number;
+      tpPrice: number;
+      slPrice: number;
+      rewardPct: number;
+      riskPct: number;
+      rrRatio: number;
+    }[] = [];
+
+    for (const d of drawings) {
+      if ((d.type !== 'rr_long' && d.type !== 'rr_short') || d.points.length < 3) continue;
+      const [pEntry, pTp, pSl] = d.points;
+      const l1 = timeToLogicalIndex(candles, timeframe, pEntry.time);
+      const l2 = timeToLogicalIndex(candles, timeframe, pTp.time);
+      if (l1 === null || l2 === null) continue;
+      const x1Raw = chart.timeScale().logicalToCoordinate(l1 as Logical);
+      const x2Raw = chart.timeScale().logicalToCoordinate(l2 as Logical);
+      const yEntry = candleSeries.priceToCoordinate(pEntry.price);
+      const yTp = candleSeries.priceToCoordinate(pTp.price);
+      const ySl = candleSeries.priceToCoordinate(pSl.price);
+      if (x1Raw === null || x2Raw === null || yEntry === null || yTp === null || ySl === null) {
+        continue;
+      }
+
+      const x1 = Number(x1Raw);
+      const x2 = Math.max(x1 + 52, Number(x2Raw));
+      const isLong = d.type === 'rr_long';
+      const rewardDist = isLong ? pTp.price - pEntry.price : pEntry.price - pTp.price;
+      const riskDist = isLong ? pEntry.price - pSl.price : pSl.price - pEntry.price;
+      const rewardPct = pEntry.price > 0 ? (rewardDist / pEntry.price) * 100 : 0;
+      const riskPct = pEntry.price > 0 ? (riskDist / pEntry.price) * 100 : 0;
+      const rrRatio = riskDist > 0 ? rewardDist / riskDist : 0;
+
+      out.push({
+        drawing: d,
+        isLong,
+        x1,
+        x2,
+        yEntry: Number(yEntry),
+        yTp: Number(yTp),
+        ySl: Number(ySl),
+        entryPrice: pEntry.price,
+        tpPrice: pTp.price,
+        slPrice: pSl.price,
+        rewardPct,
+        riskPct,
+        rrRatio,
+      });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawings, candles, timeframe, stageSize, overlayTick, selectedId, hoveredId]);
+
+  // Project TradingView-style On-Chart Interactive Pills (Position, TP, SL, Open Limit Orders)
+  interface ProjectedPill {
+    key: string;
+    kind: 'POS' | 'TP' | 'SL' | 'LIMIT';
+    orderId?: string;
+    y: number;
+    displayY: number;
+    laneOffsetPx: number;
+    price: number;
+    tag: string;
+    metricText: string;
+    metricTone: 'up' | 'down' | 'neutral';
+    tone: 'long' | 'short' | 'tp' | 'sl' | 'reduce';
+    draggable: boolean;
+    removable: boolean;
+    isDragging: boolean;
+  }
+
+  const projectedPills = useMemo<ProjectedPill[]>(() => {
+    const candleSeries = candleSeriesRef.current;
+    if (!candleSeries || candles.length === 0) return [];
+
+    const raw: Omit<ProjectedPill, 'displayY' | 'laneOffsetPx'>[] = [];
+    const maxY = stageSize.height - 28;
+
+    const pushIfVisible = (item: Omit<ProjectedPill, 'displayY' | 'laneOffsetPx'>) => {
+      if (item.y >= 10 && item.y <= maxY) {
+        raw.push(item);
+      }
+    };
+
+    if (position) {
+      const isLong = position.side === 'LONG';
+      const posY = candleSeries.priceToCoordinate(position.entryPrice);
+      if (posY !== null) {
+        const livePnl =
+          (isLong ? markPrice - position.entryPrice : position.entryPrice - markPrice) *
+          position.size;
+        pushIfVisible({
+          key: 'pill-pos',
+          kind: 'POS',
+          y: Number(posY),
+          price: position.entryPrice,
+          tag: `${isLong ? tr('多仓', 'LONG') : tr('空仓', 'SHORT')} ${position.leverage}x`,
+          metricText: `${position.size} · ${livePnl >= 0 ? '+' : '-'}$${formatUSDT(Math.abs(livePnl))}`,
+          metricTone: livePnl >= 0 ? 'up' : 'down',
+          tone: isLong ? 'long' : 'short',
+          draggable: false,
+          removable: false,
+          isDragging: false,
+        });
+      }
+
+      if (position.takeProfit && position.takeProfit > 0) {
+        const isDraggingThis = pillDrag?.kind === 'TP';
+        const effPrice = isDraggingThis ? pillDrag.livePrice : position.takeProfit;
+        const tpY = isDraggingThis
+          ? pillDrag.liveY
+          : candleSeries.priceToCoordinate(position.takeProfit);
+        if (tpY !== null) {
+          const estPnl =
+            (isLong ? effPrice - position.entryPrice : position.entryPrice - effPrice) *
+            position.size;
+          pushIfVisible({
+            key: 'pill-tp',
+            kind: 'TP',
+            y: Number(tpY),
+            price: effPrice,
+            tag: 'TP',
+            metricText: `${position.size} · ${estPnl >= 0 ? '+' : '-'}$${formatUSDT(Math.abs(estPnl))}`,
+            metricTone: estPnl >= 0 ? 'up' : 'down',
+            tone: 'tp',
+            draggable: Boolean(onUpdateTpSl),
+            removable: Boolean(onUpdateTpSl),
+            isDragging: isDraggingThis,
+          });
+        }
+      }
+
+      if (position.stopLoss && position.stopLoss > 0) {
+        const isDraggingThis = pillDrag?.kind === 'SL';
+        const effPrice = isDraggingThis ? pillDrag.livePrice : position.stopLoss;
+        const slY = isDraggingThis
+          ? pillDrag.liveY
+          : candleSeries.priceToCoordinate(position.stopLoss);
+        if (slY !== null) {
+          const estPnl =
+            (isLong ? effPrice - position.entryPrice : position.entryPrice - effPrice) *
+            position.size;
+          pushIfVisible({
+            key: 'pill-sl',
+            kind: 'SL',
+            y: Number(slY),
+            price: effPrice,
+            tag: 'SL',
+            metricText: `${position.size} · ${estPnl >= 0 ? '+' : '-'}$${formatUSDT(Math.abs(estPnl))}`,
+            metricTone: estPnl >= 0 ? 'up' : 'down',
+            tone: 'sl',
+            draggable: Boolean(onUpdateTpSl),
+            removable: Boolean(onUpdateTpSl),
+            isDragging: isDraggingThis,
+          });
+        }
+      }
+    }
+
+    for (const ord of openOrders) {
+      const isDraggingThis = pillDrag?.kind === 'LIMIT' && pillDrag.orderId === ord.id;
+      const effPrice = isDraggingThis ? pillDrag.livePrice : ord.price;
+      const ordY = isDraggingThis
+        ? pillDrag.liveY
+        : candleSeries.priceToCoordinate(ord.price);
+      if (ordY === null) continue;
+
+      const tag = ord.reduceOnly
+        ? ord.side === 'SHORT'
+          ? tr('限价平多', 'Limit Close L')
+          : tr('限价平空', 'Limit Close S')
+        : ord.side === 'LONG'
+          ? tr('限价买多', 'Limit Long')
+          : tr('限价卖空', 'Limit Short');
+
+      let metricText = `${ord.size} BTC`;
+      let metricTone: 'up' | 'down' | 'neutral' = 'neutral';
+      if (ord.reduceOnly && position) {
+        const estClosePnl =
+          (position.side === 'LONG'
+            ? effPrice - position.entryPrice
+            : position.entryPrice - effPrice) * ord.size;
+        metricText = `${ord.size} · ${estClosePnl >= 0 ? '+' : '-'}$${formatUSDT(Math.abs(estClosePnl))}`;
+        metricTone = estClosePnl >= 0 ? 'up' : 'down';
+      }
+
+      pushIfVisible({
+        key: `pill-ord-${ord.id}`,
+        kind: 'LIMIT',
+        orderId: ord.id,
+        y: Number(ordY),
+        price: effPrice,
+        tag,
+        metricText,
+        metricTone,
+        tone: ord.reduceOnly ? 'reduce' : ord.side === 'LONG' ? 'long' : 'short',
+        draggable: Boolean(onModifyLimitOrder),
+        removable: Boolean(onCancelOrder),
+        isDragging: isDraggingThis,
+      });
+    }
+
+    // Smart collision avoidance so close pills remain individually clickable & readable
+    raw.sort((a, b) => a.y - b.y);
+    const canStaggerHoriz = stageSize.width >= 600;
+    const laneLastY: number[] = [-999, -999];
+    const resolved: ProjectedPill[] = [];
+
+    for (const item of raw) {
+      if (item.isDragging) {
+        resolved.push({ ...item, displayY: item.y, laneOffsetPx: 0 });
+        continue;
+      }
+      if (Math.abs(item.y - laneLastY[0]) >= 25) {
+        laneLastY[0] = item.y;
+        resolved.push({ ...item, displayY: item.y, laneOffsetPx: 0 });
+      } else if (canStaggerHoriz && Math.abs(item.y - laneLastY[1]) >= 25) {
+        laneLastY[1] = item.y;
+        resolved.push({ ...item, displayY: item.y, laneOffsetPx: 235 });
+      } else {
+        const nudgedY = Math.min(maxY, laneLastY[0] + 25);
+        laneLastY[0] = nudgedY;
+        resolved.push({ ...item, displayY: nudgedY, laneOffsetPx: 0 });
+      }
+    }
+
+    return resolved;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    position,
+    openOrders,
+    markPrice,
+    pillDrag,
+    candles,
+    stageSize,
+    overlayTick,
+    tr,
+    onUpdateTpSl,
+    onModifyLimitOrder,
+    onCancelOrder,
+  ]);
 
   const draftStartCoord = useMemo(() => {
     if (!draftPoint || !chartRef.current || !candleSeriesRef.current) return null;
@@ -1219,6 +1672,408 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
             );
           })}
 
+          {/* 2.5 Interactive Risk-Reward (R:R) Position Tool Boxes */}
+          {projectedRRs.map(
+            ({
+              drawing: d,
+              isLong,
+              x1,
+              x2,
+              yEntry,
+              yTp,
+              ySl,
+              entryPrice,
+              tpPrice,
+              slPrice,
+              rewardPct,
+              riskPct,
+              rrRatio,
+            }) => {
+              const isActive = selectedId === d.id || hoveredId === d.id;
+              const boxW = Math.max(52, x2 - x1);
+              const profitTop = Math.min(yEntry, yTp);
+              const profitH = Math.max(2, Math.abs(yEntry - yTp));
+              const riskTop = Math.min(yEntry, ySl);
+              const riskH = Math.max(2, Math.abs(yEntry - ySl));
+              const topEdge = Math.min(profitTop, riskTop);
+              const toolbarX = Math.max(10, Math.min(chartAreaWidth - 216, x1));
+              const toolbarY = Math.max(14, topEdge - 28);
+
+              return (
+                <g
+                  key={d.id}
+                  onMouseEnter={() => setHoveredId(d.id)}
+                  onMouseLeave={() => setHoveredId((prev) => (prev === d.id ? null : prev))}
+                >
+                  {/* Profit Zone (Green) */}
+                  <rect
+                    x={x1}
+                    y={profitTop}
+                    width={boxW}
+                    height={profitH}
+                    fill="rgba(0, 208, 132, 0.14)"
+                    stroke={isActive ? '#00d084' : 'rgba(0, 208, 132, 0.55)'}
+                    strokeWidth={isActive ? 1.5 : 1}
+                    className="rr-body-hit"
+                    onMouseDown={(ev) => {
+                      if (activeTool !== 'CURSOR') return;
+                      ev.stopPropagation();
+                      ev.preventDefault();
+                      setSelectedId(d.id);
+                      const el = containerRef.current;
+                      if (!el) return;
+                      const rect = el.getBoundingClientRect();
+                      const pt = pixelToChartPoint(ev.clientX - rect.left, ev.clientY - rect.top);
+                      if (pt && d.points.length >= 3) {
+                        setDragEdit({
+                          kind: 'RR_BODY',
+                          drawing: d,
+                          startLogical: pt.logical,
+                          startPrice: pt.price,
+                          origPoints: [d.points[0], d.points[1], d.points[2]],
+                        });
+                      }
+                    }}
+                  />
+
+                  {/* Risk Zone (Red) */}
+                  <rect
+                    x={x1}
+                    y={riskTop}
+                    width={boxW}
+                    height={riskH}
+                    fill="rgba(240, 68, 82, 0.14)"
+                    stroke={isActive ? '#f04452' : 'rgba(240, 68, 82, 0.55)'}
+                    strokeWidth={isActive ? 1.5 : 1}
+                    className="rr-body-hit"
+                    onMouseDown={(ev) => {
+                      if (activeTool !== 'CURSOR') return;
+                      ev.stopPropagation();
+                      ev.preventDefault();
+                      setSelectedId(d.id);
+                      const el = containerRef.current;
+                      if (!el) return;
+                      const rect = el.getBoundingClientRect();
+                      const pt = pixelToChartPoint(ev.clientX - rect.left, ev.clientY - rect.top);
+                      if (pt && d.points.length >= 3) {
+                        setDragEdit({
+                          kind: 'RR_BODY',
+                          drawing: d,
+                          startLogical: pt.logical,
+                          startPrice: pt.price,
+                          origPoints: [d.points[0], d.points[1], d.points[2]],
+                        });
+                      }
+                    }}
+                  />
+
+                  {/* Bone-White Entry Dividing Line */}
+                  <line
+                    x1={x1}
+                    y1={yEntry}
+                    x2={x2}
+                    y2={yEntry}
+                    stroke="#f2f4f7"
+                    strokeWidth={1.5}
+                  />
+
+                  {/* Inline Zone Labels */}
+                  {profitH >= 18 && boxW >= 90 && (
+                    <text
+                      x={x1 + 7}
+                      y={isLong ? profitTop + 13 : profitTop + profitH - 5}
+                      fill="#00d084"
+                      fontSize={10.5}
+                      fontWeight={600}
+                      style={{ pointerEvents: 'none', userSelect: 'none' }}
+                    >
+                      TP {formatPrice(tpPrice)} (+{rewardPct.toFixed(2)}%)
+                    </text>
+                  )}
+
+                  {riskH >= 18 && boxW >= 90 && (
+                    <text
+                      x={x1 + 7}
+                      y={isLong ? riskTop + riskH - 5 : riskTop + 13}
+                      fill="#f04452"
+                      fontSize={10.5}
+                      fontWeight={600}
+                      style={{ pointerEvents: 'none', userSelect: 'none' }}
+                    >
+                      SL {formatPrice(slPrice)} (-{riskPct.toFixed(2)}%)
+                    </text>
+                  )}
+
+                  {/* Center Entry & R:R Ratio Pill */}
+                  <g
+                    transform={`translate(${x1 + Math.max(6, boxW / 2 - 54)}, ${yEntry - 10})`}
+                    style={{ pointerEvents: 'none', userSelect: 'none' }}
+                  >
+                    <rect
+                      x={0}
+                      y={0}
+                      width={108}
+                      height={20}
+                      rx={3}
+                      fill="#0e1116"
+                      stroke={isLong ? '#00d084' : '#f04452'}
+                      strokeWidth={1}
+                    />
+                    <text
+                      x={54}
+                      y={13.5}
+                      textAnchor="middle"
+                      fill="#f2f4f7"
+                      fontSize={10.5}
+                      fontWeight={600}
+                    >
+                      {isLong ? 'L' : 'S'} · R:R {rrRatio > 0 ? rrRatio.toFixed(2) : '--'}
+                    </text>
+                  </g>
+
+                  {/* Edge Drag Hit Lines: TP edge, SL edge, Entry edge, Right width edge */}
+                  <line
+                    x1={x1}
+                    y1={yTp}
+                    x2={x2}
+                    y2={yTp}
+                    stroke="transparent"
+                    strokeWidth={12}
+                    className="hline-hit-stroke"
+                    onMouseDown={(ev) => {
+                      if (activeTool !== 'CURSOR') return;
+                      ev.stopPropagation();
+                      ev.preventDefault();
+                      setSelectedId(d.id);
+                      setDragEdit({ kind: 'RR_TP', drawing: d });
+                    }}
+                  />
+                  <line
+                    x1={x1}
+                    y1={ySl}
+                    x2={x2}
+                    y2={ySl}
+                    stroke="transparent"
+                    strokeWidth={12}
+                    className="hline-hit-stroke"
+                    onMouseDown={(ev) => {
+                      if (activeTool !== 'CURSOR') return;
+                      ev.stopPropagation();
+                      ev.preventDefault();
+                      setSelectedId(d.id);
+                      setDragEdit({ kind: 'RR_SL', drawing: d });
+                    }}
+                  />
+                  <line
+                    x1={x1}
+                    y1={yEntry}
+                    x2={x2}
+                    y2={yEntry}
+                    stroke="transparent"
+                    strokeWidth={10}
+                    className="hline-hit-stroke"
+                    onMouseDown={(ev) => {
+                      if (activeTool !== 'CURSOR') return;
+                      ev.stopPropagation();
+                      ev.preventDefault();
+                      setSelectedId(d.id);
+                      setDragEdit({ kind: 'RR_ENTRY', drawing: d });
+                    }}
+                  />
+                  <line
+                    x1={x2}
+                    y1={Math.min(yTp, ySl)}
+                    x2={x2}
+                    y2={Math.max(yTp, ySl)}
+                    stroke="transparent"
+                    strokeWidth={12}
+                    className="rr-resize-x-hit"
+                    onMouseDown={(ev) => {
+                      if (activeTool !== 'CURSOR') return;
+                      ev.stopPropagation();
+                      ev.preventDefault();
+                      setSelectedId(d.id);
+                      setDragEdit({ kind: 'RR_RIGHT', drawing: d });
+                    }}
+                  />
+
+                  {/* Visible Corner/Edge Handles when Active */}
+                  {isActive && (
+                    <>
+                      <circle
+                        cx={(x1 + x2) / 2}
+                        cy={yTp}
+                        r={5}
+                        fill="#090a0c"
+                        stroke="#00d084"
+                        strokeWidth={2}
+                        className="hline-hit-stroke"
+                        onMouseDown={(ev) => {
+                          ev.stopPropagation();
+                          ev.preventDefault();
+                          setSelectedId(d.id);
+                          setDragEdit({ kind: 'RR_TP', drawing: d });
+                        }}
+                      />
+                      <circle
+                        cx={(x1 + x2) / 2}
+                        cy={ySl}
+                        r={5}
+                        fill="#090a0c"
+                        stroke="#f04452"
+                        strokeWidth={2}
+                        className="hline-hit-stroke"
+                        onMouseDown={(ev) => {
+                          ev.stopPropagation();
+                          ev.preventDefault();
+                          setSelectedId(d.id);
+                          setDragEdit({ kind: 'RR_SL', drawing: d });
+                        }}
+                      />
+                      <circle
+                        cx={x1}
+                        cy={yEntry}
+                        r={5}
+                        fill="#090a0c"
+                        stroke="#f2f4f7"
+                        strokeWidth={2}
+                        className="hline-hit-stroke"
+                        onMouseDown={(ev) => {
+                          ev.stopPropagation();
+                          ev.preventDefault();
+                          setSelectedId(d.id);
+                          setDragEdit({ kind: 'RR_ENTRY', drawing: d });
+                        }}
+                      />
+                      <circle
+                        cx={x2}
+                        cy={yEntry}
+                        r={5}
+                        fill="#090a0c"
+                        stroke="#f2f4f7"
+                        strokeWidth={2}
+                        className="rr-resize-x-hit"
+                        onMouseDown={(ev) => {
+                          ev.stopPropagation();
+                          ev.preventDefault();
+                          setSelectedId(d.id);
+                          setDragEdit({ kind: 'RR_RIGHT', drawing: d });
+                        }}
+                      />
+
+                      {/* Floating R:R Action Toolbar: Flip L/S · Fill Order · Delete */}
+                      <g
+                        className="svg-floating-toolbar"
+                        transform={`translate(${toolbarX}, ${toolbarY})`}
+                        onMouseDown={(ev) => ev.stopPropagation()}
+                      >
+                        <rect
+                          x={0}
+                          y={0}
+                          width={210}
+                          height={23}
+                          rx={3}
+                          fill="#111419"
+                          stroke="#38404b"
+                        />
+                        <text
+                          x={8}
+                          y={15}
+                          fill="#f2f4f7"
+                          fontSize={10.5}
+                          style={{ cursor: 'pointer' }}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            const rew = Math.abs(tpPrice - entryPrice);
+                            const rsk = Math.abs(slPrice - entryPrice);
+                            const nextIsLong = !isLong;
+                            onUpdateDrawing({
+                              ...d,
+                              type: nextIsLong ? 'rr_long' : 'rr_short',
+                              color: nextIsLong ? '#00d084' : '#f04452',
+                              points: [
+                                d.points[0],
+                                {
+                                  ...d.points[1],
+                                  price: nextIsLong
+                                    ? Number((entryPrice + rew).toFixed(1))
+                                    : Number(Math.max(1, entryPrice - rew).toFixed(1)),
+                                },
+                                {
+                                  ...d.points[2],
+                                  price: nextIsLong
+                                    ? Number(Math.max(1, entryPrice - rsk).toFixed(1))
+                                    : Number((entryPrice + rsk).toFixed(1)),
+                                },
+                              ],
+                            });
+                          }}
+                        >
+                          {tr('⇄ 翻转', '⇄ Flip')}
+                        </text>
+                        <line x1={62} y1={4} x2={62} y2={19} stroke="#2b313a" />
+                        <text
+                          x={70}
+                          y={15}
+                          fill="#00d084"
+                          fontSize={10.5}
+                          fontWeight={600}
+                          style={{ cursor: 'pointer' }}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            onPrefillOrderFromRR?.({
+                              side: isLong ? 'LONG' : 'SHORT',
+                              entryPrice,
+                              takeProfit: tpPrice,
+                              stopLoss: slPrice,
+                            });
+                          }}
+                        >
+                          {tr('⚡ 一键填单', '⚡ Fill Order')}
+                        </text>
+                        <line x1={144} y1={4} x2={144} y2={19} stroke="#2b313a" />
+                        <text
+                          x={152}
+                          y={15}
+                          fill="#f04452"
+                          fontSize={10.5}
+                          fontWeight={600}
+                          style={{ cursor: 'pointer' }}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            onRemoveDrawing(d.id);
+                            if (selectedId === d.id) setSelectedId(null);
+                          }}
+                        >
+                          {tr('× 删除', '× Del')}
+                        </text>
+                      </g>
+                    </>
+                  )}
+                </g>
+              );
+            }
+          )}
+
+          {/* 2.8 Live Horizontal Guide Line while dragging TP / SL / Limit Order Pill */}
+          {pillDrag && (
+            <line
+              x1={0}
+              y1={pillDrag.liveY}
+              x2={chartAreaWidth}
+              y2={pillDrag.liveY}
+              stroke={
+                pillDrag.kind === 'TP'
+                  ? '#00d084'
+                  : pillDrag.kind === 'SL'
+                    ? '#f04452'
+                    : '#f2f4f7'
+              }
+              strokeWidth={1.5}
+              strokeDasharray="6 4"
+            />
+          )}
+
           {/* 3. Live Rubber-band Preview while drawing a new Trendline */}
           {draftStartCoord && cursorCoord && (
             <g>
@@ -1252,6 +2107,73 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           )}
         </svg>
 
+        {/* TradingView-Style Interactive On-Chart Pills (Position, TP, SL, Open Limit Orders) */}
+        {projectedPills.length > 0 && (
+          <div className="chart-pills-overlay">
+            {projectedPills.map((pill) => (
+              <div
+                key={pill.key}
+                className={`chart-order-pill tone-${pill.tone} ${
+                  pill.draggable ? 'is-draggable' : ''
+                } ${pill.isDragging ? 'is-dragging' : ''}`}
+                style={{
+                  top: `${pill.displayY}px`,
+                  right: `${76 + pill.laneOffsetPx}px`,
+                }}
+                title={
+                  pill.draggable
+                    ? tr(
+                        '按住上下拖动可直接改价，点击 × 取消',
+                        'Drag vertically to modify price, click × to cancel'
+                      )
+                    : undefined
+                }
+                onMouseDown={(ev) => {
+                  if (!pill.draggable || pill.kind === 'POS') return;
+                  if (ev.button !== 0) return;
+                  ev.stopPropagation();
+                  ev.preventDefault();
+                  setPillDrag({
+                    kind: pill.kind,
+                    orderId: pill.orderId,
+                    origPrice: pill.price,
+                    livePrice: pill.price,
+                    liveY: pill.y,
+                    startClientY: ev.clientY,
+                    moved: false,
+                  });
+                }}
+              >
+                <span className="pill-seg-tag">{pill.tag}</span>
+                <span className={`pill-seg-metric tone-${pill.metricTone}`}>
+                  {pill.metricText}
+                </span>
+                <span className="pill-seg-price">{formatPrice(pill.price)}</span>
+                {pill.removable && (
+                  <button
+                    type="button"
+                    className="pill-seg-close"
+                    aria-label={tr('取消或清除', 'Cancel or clear')}
+                    onMouseDown={(ev) => ev.stopPropagation()}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      if (pill.kind === 'TP' && position) {
+                        onUpdateTpSl?.(undefined, position.stopLoss);
+                      } else if (pill.kind === 'SL' && position) {
+                        onUpdateTpSl?.(position.takeProfit, undefined);
+                      } else if (pill.kind === 'LIMIT' && pill.orderId) {
+                        onCancelOrder?.(pill.orderId);
+                      }
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
         {activeTool !== 'CURSOR' && (
           <div className="drawing-hint-pill">
             {activeTool === 'HLINE' &&
@@ -1274,6 +2196,16 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
                     '点第 1 个点后拉动找第 2 个点（支持「点一下→拉动→再点」或「按住直接拖拽」）',
                     'Click first point and move to second point (click-move-click or press-drag)'
                   ))}
+            {activeTool === 'RR_LONG' &&
+              tr(
+                '点击图表放置「多头盈亏比」计划框（放置后可拖动 TP/入场/SL 边线或一键填单）',
+                'Click chart to place Long R:R tool (drag TP/Entry/SL edges or click Fill Order)'
+              )}
+            {activeTool === 'RR_SHORT' &&
+              tr(
+                '点击图表放置「空头盈亏比」计划框（放置后可拖动 TP/入场/SL 边线或一键填单）',
+                'Click chart to place Short R:R tool (drag TP/Entry/SL edges or click Fill Order)'
+              )}
             <button onClick={onResetTool}>{tr('取消 (Esc)', 'Cancel (Esc)')}</button>
           </div>
         )}

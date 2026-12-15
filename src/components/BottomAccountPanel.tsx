@@ -449,8 +449,8 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
             {session.drawings.length === 0 ? (
               <div className="table-empty">
                 {tr(
-                  '当前未添加画线（可使用顶栏「水平支撑线 / 价格预警线 / 趋势线」工具在图上标注）',
-                  'No drawings yet — use S/R Line, Alert Line, or Trendline tools from the toolbar'
+                  '当前未添加画线（可使用顶栏「支撑线 / 预警线 / 趋势线 / 盈亏比」工具在图上标注）',
+                  'No drawings yet — use S/R Line, Alert Line, Trendline, or R:R tools from the toolbar'
                 )}
               </div>
             ) : (
@@ -464,49 +464,65 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                   </tr>
                 </thead>
                 <tbody>
-                  {session.drawings.map((d: DrawingItem) => (
-                    <tr key={d.id}>
-                      <td>
-                        {d.type === 'hline'
-                          ? d.isAlert
-                            ? tr('价格预警线', 'Price Alert')
-                            : tr('水平支撑 / 阻力线', 'S/R Line')
-                          : tr('跨周期趋势线', 'Trendline')}
-                      </td>
-                      <td>
-                        {d.type === 'hline'
-                          ? `${formatPrice(d.points[0]?.price ?? 0)} USDT`
-                          : `${formatPrice(d.points[0]?.price ?? 0)} → ${formatPrice(
-                              d.points[1]?.price ?? 0
-                            )}`}
-                      </td>
-                      <td>
-                        {d.type === 'hline' ? (
+                  {session.drawings.map((d: DrawingItem) => {
+                    const isRR = d.type === 'rr_long' || d.type === 'rr_short';
+                    const entryP = d.points[0]?.price ?? 0;
+                    const tpP = d.points[1]?.price ?? 0;
+                    const slP = d.points[2]?.price ?? 0;
+                    const riskD =
+                      d.type === 'rr_long' ? entryP - slP : slP - entryP;
+                    const rewD =
+                      d.type === 'rr_long' ? tpP - entryP : entryP - tpP;
+                    const rrRatio = riskD > 0 ? rewD / riskD : 0;
+
+                    return (
+                      <tr key={d.id}>
+                        <td>
+                          {d.type === 'hline'
+                            ? d.isAlert
+                              ? tr('价格预警线', 'Price Alert')
+                              : tr('水平支撑 / 阻力线', 'S/R Line')
+                            : d.type === 'rr_long'
+                              ? tr('多头盈亏比 (Long R:R)', 'Long R:R')
+                              : d.type === 'rr_short'
+                                ? tr('空头盈亏比 (Short R:R)', 'Short R:R')
+                                : tr('跨周期趋势线', 'Trendline')}
+                        </td>
+                        <td>
+                          {d.type === 'hline'
+                            ? `${formatPrice(entryP)} USDT`
+                            : isRR
+                              ? `E ${formatPrice(entryP)} · TP ${formatPrice(tpP)} · SL ${formatPrice(slP)}${rrRatio > 0 ? ` (${rrRatio.toFixed(2)}R)` : ''}`
+                              : `${formatPrice(entryP)} → ${formatPrice(tpP)}`}
+                        </td>
+                        <td>
+                          {d.type === 'hline' ? (
+                            <button
+                              className="table-inline-btn"
+                              onClick={() => onToggleAlertArm(d.id)}
+                            >
+                              <Bell size={11} />{' '}
+                              {d.isAlert
+                                ? d.alertTriggered
+                                  ? tr('已触发 (点击重新激活)', 'Triggered (Re-arm)')
+                                  : tr('监控中 (触及暂停)', 'Armed (Auto-Pause)')
+                                : tr('设为价格预警', 'Set as Alert')}
+                            </button>
+                          ) : (
+                            '--'
+                          )}
+                        </td>
+                        <td>
                           <button
-                            className="table-inline-btn"
-                            onClick={() => onToggleAlertArm(d.id)}
+                            className="table-inline-btn danger"
+                            onClick={() => onRemoveDrawing(d.id)}
                           >
-                            <Bell size={11} />{' '}
-                            {d.isAlert
-                              ? d.alertTriggered
-                                ? tr('已触发 (点击重新激活)', 'Triggered (Re-arm)')
-                                : tr('监控中 (触及暂停)', 'Armed (Auto-Pause)')
-                              : tr('设为价格预警', 'Set as Alert')}
+                            <Trash2 size={12} /> {tr('删除', 'Delete')}
                           </button>
-                        ) : (
-                          '--'
-                        )}
-                      </td>
-                      <td>
-                        <button
-                          className="table-inline-btn danger"
-                          onClick={() => onRemoveDrawing(d.id)}
-                        >
-                          <Trash2 size={12} /> {tr('删除', 'Delete')}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
