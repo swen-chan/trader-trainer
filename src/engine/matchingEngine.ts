@@ -27,7 +27,7 @@ export interface WeekendCloseInfo {
 }
 
 /**
- * Scans forward from `currentBarIdx` (up to 90 trading bars) to detect an upcoming
+ * Scans forward from `currentBarIdx` (up to 1,500 trading bars ≈ 25h) to detect an upcoming
  * weekend/holiday market closure (`nextBar.time - curBar.time >= 12h`).
  */
 export function findUpcomingWeekendClose(
@@ -36,7 +36,7 @@ export function findUpcomingWeekendClose(
 ): WeekendCloseInfo | null {
   if (currentBarIdx < 0 || currentBarIdx >= minuteBars.length - 1) return null;
   const baseTime = minuteBars[currentBarIdx].time;
-  const maxIdx = Math.min(minuteBars.length - 2, currentBarIdx + 90);
+  const maxIdx = Math.min(minuteBars.length - 2, currentBarIdx + 1500);
   for (let i = currentBarIdx; i <= maxIdx; i++) {
     const gap = minuteBars[i + 1].time - minuteBars[i].time;
     if (gap >= WEEKEND_GAP_SECONDS) {
@@ -49,6 +49,21 @@ export function findUpcomingWeekendClose(
     }
   }
   return null;
+}
+
+/**
+ * Returns true as soon as the market enters Friday trading (UTC Friday, <= 24h before close)
+ * or within 18h of a multi-day holiday close, giving traders ample reaction time even at 1s=1h speed.
+ */
+export function isFridayPreWeekendWindow(
+  barTimeSec: number,
+  upcoming: WeekendCloseInfo
+): boolean {
+  if (upcoming.secondsUntilClose <= 0 || upcoming.secondsUntilClose > 24 * 3600) {
+    return false;
+  }
+  const utcDay = new Date(barTimeSec * 1000).getUTCDay();
+  return utcDay === 5 || upcoming.secondsUntilClose <= 18 * 3600;
 }
 
 function msg(zh: string, en: string): string {

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   ArrowUpDown,
   Bell,
@@ -52,6 +53,7 @@ import {
   computeAccountEquity,
   computeUnrealizedPnl,
   findUpcomingWeekendClose,
+  isFridayPreWeekendWindow,
   placeLimitOrder,
   placeMarketOrder,
   processMinuteBar,
@@ -82,7 +84,7 @@ interface ToastNotice {
 }
 
 export const App: React.FC = () => {
-  const { lang, tr } = useI18n();
+  const { lang, setLang, tr } = useI18n();
   const [savedSessions, setSavedSessions] = useState<ReplaySession[]>([]);
   const [activeSession, setActiveSession] = useState<ReplaySession | null>(null);
   const [dataset, setDataset] = useState<MarketDataset | null>(null);
@@ -103,6 +105,13 @@ export const App: React.FC = () => {
     closeTime: number;
     closePrice: number;
     nextOpenTime: number;
+    gapHours: number;
+  } | null>(null);
+  const [fridayAlarm, setFridayAlarm] = useState<{
+    currentTime: number;
+    closeTime: number;
+    nextOpenTime: number;
+    hoursRemaining: number;
     gapHours: number;
   } | null>(null);
   const warnedWeekendClosesRef = useRef<Set<number>>(new Set());
@@ -434,6 +443,7 @@ export const App: React.FC = () => {
     setActiveSession(newSession);
     setIsPlaying(false);
     setWeekendPause(null);
+    setFridayAlarm(null);
     warnedWeekendClosesRef.current = new Set();
     setShowSettlement(false);
     setIsLoading(false);
@@ -470,6 +480,7 @@ export const App: React.FC = () => {
     setWarmupClock(null);
     setIsPlaying(false);
     setWeekendPause(null);
+    setFridayAlarm(null);
     warnedWeekendClosesRef.current = new Set();
     setShowSettlement(upgraded.status === 'COMPLETED');
     setIsLoading(false);
@@ -496,6 +507,13 @@ export const App: React.FC = () => {
         closeTime: number;
         closePrice: number;
         nextOpenTime: number;
+        gapHours: number;
+      } | null = null;
+      let hitFridayAlarm: {
+        currentTime: number;
+        closeTime: number;
+        nextOpenTime: number;
+        hoursRemaining: number;
         gapHours: number;
       } | null = null;
 
@@ -548,18 +566,20 @@ export const App: React.FC = () => {
               break;
             }
             if (
-              upcoming.secondsUntilClose > 0 &&
-              upcoming.secondsUntilClose <= 3600 &&
+              isFridayPreWeekendWindow(bar.time, upcoming) &&
+              upcoming.nextOpenBar.time < next.endTime &&
               !warnedWeekendClosesRef.current.has(upcoming.closeBar.time)
             ) {
               warnedWeekendClosesRef.current.add(upcoming.closeBar.time);
-              pushToast(
-                tr(
-                  '距离周末休市不足 1 小时！如持仓过周末，周一跳空越过止损价将直接按正式开盘价成交。',
-                  'Less than 1h to weekend close! Positions held over the weekend will fill at Monday’s open price if a gap crosses your SL.'
-                ),
-                'warn'
-              );
+              hitFridayAlarm = {
+                currentTime: bar.time,
+                closeTime: upcoming.closeBar.time + 60,
+                nextOpenTime: upcoming.nextOpenBar.time,
+                hoursRemaining: Math.max(1, Math.round(upcoming.secondsUntilClose / 3600)),
+                gapHours: upcoming.gapHours,
+              };
+              shouldPauseNow = true;
+              break;
             }
           }
 
@@ -586,7 +606,11 @@ export const App: React.FC = () => {
       setActiveSession(next);
 
       if (hitWeekendPause) {
+        setFridayAlarm(null);
         setWeekendPause(hitWeekendPause);
+        setIsPlaying(false);
+      } else if (hitFridayAlarm) {
+        setFridayAlarm(hitFridayAlarm);
         setIsPlaying(false);
       } else if (shouldPauseNow) {
         setIsPlaying(false);
@@ -594,6 +618,7 @@ export const App: React.FC = () => {
       if (next.status === 'COMPLETED') {
         setIsPlaying(false);
         setWeekendPause(null);
+        setFridayAlarm(null);
         setShowSettlement(true);
       }
     },
@@ -655,6 +680,7 @@ export const App: React.FC = () => {
       !isPlaying ||
       warmupClock !== null ||
       weekendPause !== null ||
+      fridayAlarm !== null ||
       !activeSession ||
       activeSession.status === 'COMPLETED'
     ) {
@@ -669,17 +695,25 @@ export const App: React.FC = () => {
     }, intervalMs);
 
     return () => clearInterval(timer);
-  }, [isPlaying, speed, warmupClock, weekendPause, activeSession?.status, advanceMinutes]);
+  }, [isPlaying, speed, warmupClock, weekendPause, fridayAlarm, activeSession?.status, advanceMinutes]);
 
   const handleStepNextBar = useCallback(() => {
     const cur = sessionRef.current;
-    if (!cur || warmupClock !== null || weekendPause !== null || cur.status === 'COMPLETED') return;
+    if (
+      !cur ||
+      warmupClock !== null ||
+      weekendPause !== null ||
+      fridayAlarm !== null ||
+      cur.status === 'COMPLETED'
+    ) {
+      return;
+    }
     setIsPlaying(false);
     const tf = cur.leftTimeframe;
     const nextBarEnd = getBucketTime(cur.currentClock, tf) + TIMEFRAME_SECONDS[tf];
     const mins = Math.max(1, Math.min(10080, Math.round((nextBarEnd - cur.currentClock) / 60)));
     advanceMinutes(mins);
-  }, [warmupClock, weekendPause, advanceMinutes]);
+  }, [warmupClock, weekendPause, fridayAlarm, advanceMinutes]);
 
   useEffect(() => {
     if (!activeSession) return;
@@ -689,7 +723,7 @@ export const App: React.FC = () => {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        if (showCalendarPrompt || weekendPause !== null) return;
+        if (showCalendarPrompt || weekendPause !== null || fridayAlarm !== null) return;
         if (showStartGuide) {
           if (dontShowGuideAgain) {
             try {
@@ -712,18 +746,19 @@ export const App: React.FC = () => {
           setIsPlaying((p) => !p);
         }
       } else if (e.code === 'ArrowRight') {
-        if (showCalendarPrompt || showStartGuide || weekendPause !== null) return;
+        if (showCalendarPrompt || showStartGuide || weekendPause !== null || fridayAlarm !== null) return;
         e.preventDefault();
         handleStepNextBar();
       } else if (e.code === 'Escape') {
         setDrawingTool('CURSOR');
         setOpenPopover(null);
         if (showStartGuide) setShowStartGuide(false);
+        if (fridayAlarm) setFridayAlarm(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeSession, warmupClock, weekendPause, showCalendarPrompt, showStartGuide, dontShowGuideAgain, handleStepNextBar]);
+  }, [activeSession, warmupClock, weekendPause, fridayAlarm, showCalendarPrompt, showStartGuide, dontShowGuideAgain, handleStepNextBar]);
 
   const handleBackToLauncher = async () => {
     setIsPlaying(false);
@@ -735,6 +770,7 @@ export const App: React.FC = () => {
     setActiveSession(null);
     setDataset(null);
     setWeekendPause(null);
+    setFridayAlarm(null);
     setShowSettlement(false);
     setShowCalendarPrompt(false);
     setShowStartGuide(false);
@@ -808,7 +844,16 @@ export const App: React.FC = () => {
 
           <BrandLogo size={20} showWordmark={false} />
 
-          <div className="symbol-clock-box">
+          <div
+            className="symbol-clock-box"
+            title={
+              dataset.source === 'BINANCE'
+                ? tr('Binance 1m 实盘源', 'Binance 1m Feed')
+                : dataset.source === 'DUKASCOPY'
+                  ? tr('Dukascopy 1m 机构源', 'Dukascopy 1m Feed')
+                  : tr('本地高拟真源', 'Local Calibrated')
+            }
+          >
             <div className="symbol-row">
               <strong>{activeAssetSpec.symbol}</strong>
               <span className="perp-tag">
@@ -942,18 +987,18 @@ export const App: React.FC = () => {
         {/* Chart Layout, Custom EMA/MA Settings, Drawings & Calendar */}
         <div className="chart-tools-bar">
           <button
-            className={`tool-btn ${activeSession.layoutMode === 'SINGLE' ? 'active' : ''}`}
+            className={`tool-btn icon-only-tool ${activeSession.layoutMode === 'SINGLE' ? 'active' : ''}`}
             onClick={() => setActiveSession({ ...activeSession, layoutMode: 'SINGLE' })}
             title={tr('单图模式', 'Single chart')}
           >
-            <Square size={13} /> {tr('单图', 'Single')}
+            <Square size={13} />
           </button>
           <button
-            className={`tool-btn ${activeSession.layoutMode === 'DUAL' ? 'active' : ''}`}
+            className={`tool-btn icon-only-tool ${activeSession.layoutMode === 'DUAL' ? 'active' : ''}`}
             onClick={() => setActiveSession({ ...activeSession, layoutMode: 'DUAL' })}
             title={tr('左右双周期同屏', 'Dual split-screen')}
           >
-            <Columns size={13} /> {tr('双图', 'Dual')}
+            <Columns size={13} />
           </button>
 
           <div className="popover-anchor">
@@ -1250,6 +1295,29 @@ export const App: React.FC = () => {
             <strong className={totalReturnPct >= 0 ? 'text-up' : 'text-down'}>
               {formatPct(totalReturnPct)}
             </strong>
+          </div>
+
+          <div
+            className="terminal-lang-switch"
+            role="group"
+            aria-label={tr('切换语言', 'Switch language')}
+          >
+            <button
+              type="button"
+              className={lang === 'zh' ? 'active' : ''}
+              onClick={() => setLang('zh')}
+              title="切换中文"
+            >
+              中
+            </button>
+            <button
+              type="button"
+              className={lang === 'en' ? 'active' : ''}
+              onClick={() => setLang('en')}
+              title="Switch to English"
+            >
+              EN
+            </button>
           </div>
 
           {activeSession.status === 'COMPLETED' ? (
@@ -2196,6 +2264,90 @@ export const App: React.FC = () => {
                   <Play size={13} /> {tr('立即开始行情 (Space)', 'Start Replay (Space)')}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Centered Friday Session Alarm Modal (triggers at Friday market open so traders have ample reaction time even at 1s=1h!) */}
+      {fridayAlarm && (
+        <div className="modal-backdrop">
+          <div className="friday-alarm-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="friday-alarm-header">
+              <div className="friday-alarm-icon-ring">
+                <AlertTriangle size={22} />
+              </div>
+              <div>
+                <div className="friday-alarm-eyebrow">
+                  {tr('FRIDAY SESSION ALARM / 周五休市预警', 'FRIDAY SESSION ALARM')}
+                </div>
+                <h3>
+                  {tr(
+                    `已进入周五交易日 · 约 ${fridayAlarm.hoursRemaining} 小时后周末休市`,
+                    `Friday Session Started · Weekend Close in ~${fridayAlarm.hoursRemaining}h`
+                  )}
+                </h3>
+              </div>
+            </div>
+
+            <div className="friday-alarm-callout">
+              {tr(
+                '请注意控制仓位与止损！周末休市期间无法平仓、挂单或改价；若选择持仓过周末，周一开盘跳空越过止损价时将直接按正式开盘价成交。',
+                'Manage your exposure before Friday close! Orders and stops are locked over the weekend; if Monday opens gapped past your SL, your stop fills at Monday’s actual open price.'
+              )}
+            </div>
+
+            <div className="weekend-info-grid">
+              <div>
+                <span>{tr('预计收盘休市时间', 'Est. Weekend Close')}</span>
+                <strong>{formatUTC(fridayAlarm.closeTime)}</strong>
+              </div>
+              <div>
+                <span>{tr('当前持仓状态', 'Current Exposure')}</span>
+                {activeSession.position ? (
+                  <strong
+                    className={
+                      activeSession.position.side === 'LONG' ? 'text-up' : 'text-down'
+                    }
+                  >
+                    {activeSession.position.side === 'LONG'
+                      ? tr('多单', 'LONG')
+                      : tr('空单', 'SHORT')}{' '}
+                    {activeSession.position.size} {activeAssetSpec.baseUnit} · SL{' '}
+                    {activeSession.position.stopLoss
+                      ? fmtActivePrice(activeSession.position.stopLoss)
+                      : tr('未设', 'None')}
+                  </strong>
+                ) : (
+                  <strong>{tr('当前空仓', 'Flat (No Position)')}</strong>
+                )}
+              </div>
+            </div>
+
+            <div className="friday-alarm-actions">
+              <button
+                type="button"
+                className="friday-alarm-pause-btn"
+                onClick={() => {
+                  setFridayAlarm(null);
+                  setIsPlaying(false);
+                }}
+              >
+                {tr('暂停并检查仓位', 'Stay Paused & Manage')}
+              </button>
+              <button
+                type="button"
+                className="swiss-primary-cta friday-alarm-resume-btn"
+                onClick={() => {
+                  setFridayAlarm(null);
+                  if (activeSession.status !== 'COMPLETED') {
+                    setIsPlaying(true);
+                  }
+                }}
+              >
+                <Play size={13} />
+                <span>{tr('已知晓，继续播放', 'Acknowledge & Resume')}</span>
+              </button>
             </div>
           </div>
         </div>

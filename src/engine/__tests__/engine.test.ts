@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildTimeframeSeries, getBucketTime } from '../aggregator';
 import {
   findUpcomingWeekendClose,
+  isFridayPreWeekendWindow,
   placeLimitOrder,
   placeMarketOrder,
   processMinuteBar,
@@ -430,29 +431,43 @@ describe('Perpetual futures matching engine', () => {
     expect(triggers.some((tr) => tr.type === 'SL_HIT' && tr.shouldPause)).toBe(true);
   });
 
-  it('detects weekend close (>=12h gap) while silently ignoring 1h weekday daily rollover', () => {
-    const fri = Date.UTC(2024, 4, 17, 19, 30, 0) / 1000; // Friday 19:30 UTC
-    const bars: Candle[] = [
-      // Thursday 20:59 -> 22:00 (1h daily rollover = 3660s, must NOT trigger weekend close)
-      { time: fri - 86400, open: 2400, high: 2401, low: 2399, close: 2400, volume: 10 },
-      { time: fri - 86400 + 3660, open: 2400, high: 2401, low: 2399, close: 2400, volume: 10 },
-      // Friday 20:15 UTC (44m before 20:59 close -> inside 1h warning window)
-      { time: fri + 45 * 60, open: 2410, high: 2412, low: 2409, close: 2411, volume: 15 },
-      // Friday 20:59 UTC (exact final bar before 49h weekend close)
-      { time: fri + 89 * 60, open: 2411, high: 2412, low: 2410, close: 2412, volume: 20 },
-      // Sunday 22:00 UTC reopen (gap = 49h + 1m)
-      { time: fri + 89 * 60 + 49 * 3600 + 60, open: 2425, high: 2428, low: 2424, close: 2426, volume: 45 },
-    ];
+  it('detects weekend close (>=12h gap) and triggers Friday-open alarm while ignoring 1h weekday rollover', () => {
+    const thuStart = Date.UTC(2024, 4, 16, 20, 55, 0) / 1000;
+    const thuPostRollover = Date.UTC(2024, 4, 16, 22, 0, 0) / 1000;
+    const friOpen = Date.UTC(2024, 4, 17, 0, 0, 0) / 1000;
+    const friClose = Date.UTC(2024, 4, 17, 20, 59, 0) / 1000;
+    const sunReopen = Date.UTC(2024, 4, 19, 22, 0, 0) / 1000;
 
-    // At Thursday rollover (idx 0): gap to idx 1 is ~1h, upcoming weekend is only 3 bars ahead
-    const atFriWarn = findUpcomingWeekendClose(bars, 2);
-    expect(atFriWarn).not.toBeNull();
-    expect(atFriWarn!.secondsUntilClose).toBe(44 * 60); // <= 3600 -> triggers 1h warning
-    expect(atFriWarn!.gapHours).toBe(49);
+    // Build realistic contiguous 1m stream with Thu 21:00–22:00 1h rollover & 49h weekend close
+    const bars: Candle[] = [];
+    for (let t = thuStart; t < thuStart + 5 * 60; t += 60) {
+      bars.push({ time: t, open: 2395, high: 2396, low: 2394, close: 2395, volume: 10 });
+    }
+    for (let t = thuPostRollover; t <= friClose; t += 60) {
+      bars.push({ time: t, open: 2410, high: 2412, low: 2409, close: 2411, volume: 15 });
+    }
+    bars.push({ time: sunReopen, open: 2425, high: 2428, low: 2424, close: 2426, volume: 45 });
 
-    const atFriClose = findUpcomingWeekendClose(bars, 3);
+    const thuPostIdx = bars.findIndex((b) => b.time === thuPostRollover);
+    const friOpenIdx = bars.findIndex((b) => b.time === friOpen);
+    const friCloseIdx = bars.findIndex((b) => b.time === friClose);
+
+    // Thursday 22:00 UTC (after 1h rollover, >18h before Fri close): must NOT trigger Friday alarm
+    const atThu = findUpcomingWeekendClose(bars, thuPostIdx);
+    expect(atThu).not.toBeNull();
+    expect(atThu!.gapHours).toBe(49);
+    expect(isFridayPreWeekendWindow(bars[thuPostIdx].time, atThu!)).toBe(false);
+
+    // Friday 00:00 UTC open (~21h before close): MUST trigger Friday alarm immediately!
+    const atFriOpen = findUpcomingWeekendClose(bars, friOpenIdx);
+    expect(atFriOpen).not.toBeNull();
+    expect(isFridayPreWeekendWindow(bars[friOpenIdx].time, atFriOpen!)).toBe(true);
+    expect(atFriOpen!.gapHours).toBe(49);
+
+    // Friday 20:59 UTC final bar: triggers blocking weekend close modal
+    const atFriClose = findUpcomingWeekendClose(bars, friCloseIdx);
     expect(atFriClose).not.toBeNull();
-    expect(atFriClose!.secondsUntilClose).toBe(0); // exact Friday close bar -> triggers modal
+    expect(atFriClose!.secondsUntilClose).toBe(0);
     expect(atFriClose!.nextOpenBar.open).toBe(2425);
   });
 
