@@ -214,24 +214,22 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     window.setTimeout(() => setSavedCardOk(false), 2000);
   };
 
-  const handleShareToX = async () => {
+  const xShareUrl = useMemo(
+    () => `https://x.com/intent/post?text=${encodeURIComponent(shareCopy)}`,
+    [shareCopy]
+  );
+
+  const handleShareToXClick = () => {
     trackEvent({
       eventType: 'share_click',
       symbol: session.symbol,
       sessionId: session.id,
       metaFlag: 'twitter',
     });
-    // Open X compose synchronously in click handler to avoid popup blockers
-    const url = `https://x.com/intent/post?text=${encodeURIComponent(shareCopy)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
-
+    setXShareHint(true);
+    window.setTimeout(() => setXShareHint(false), 5500);
     if (cardAsset) {
-      const copied = await copyImageBlobToClipboard(cardAsset.blob);
-      if (!copied) {
-        downloadShareBlob(cardAsset.blob, cardAsset.filename);
-      }
-      setXShareHint(true);
-      window.setTimeout(() => setXShareHint(false), 5500);
+      void copyImageBlobToClipboard(cardAsset.blob);
     }
   };
 
@@ -497,17 +495,18 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                 </span>
               </button>
 
-              <button
-                type="button"
+              <a
+                href={xShareUrl}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="settlement-cta-x"
-                onClick={handleShareToX}
-                disabled={!cardAsset}
+                onClick={handleShareToXClick}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
                 </svg>
                 <span>{tr('分享到 X', 'Share on X')}</span>
-              </button>
+              </a>
 
               <button
                 type="button"

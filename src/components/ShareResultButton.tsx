@@ -253,10 +253,24 @@ export const ShareResultButton: React.FC<ShareResultButtonProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="share-platform-list">
-              <button
-                type="button"
+              <a
+                href={`https://x.com/intent/post?text=${encodeURIComponent(shareCopy)}`}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="share-platform-item"
-                onClick={() => handleSharePlatform('twitter')}
+                style={{ textDecoration: 'none' }}
+                onClick={() => {
+                  trackEvent({
+                    eventType: 'share_click',
+                    symbol: session.symbol,
+                    sessionId: session.id,
+                    metaFlag: 'twitter',
+                  });
+                  setOpen(false);
+                  void ensureShareImageReady().then((blob) => {
+                    if (blob) void copyImageBlobToClipboard(blob);
+                  });
+                }}
               >
                 <span className="share-platform-icon" aria-hidden="true">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
@@ -265,7 +279,7 @@ export const ShareResultButton: React.FC<ShareResultButtonProps> = ({
                 </span>
                 <span className="share-platform-label">{tr('X (推特)', 'X (Twitter)')}</span>
                 <ExternalLink size={11} className="share-ext-icon" />
-              </button>
+              </a>
 
               <button
                 type="button"

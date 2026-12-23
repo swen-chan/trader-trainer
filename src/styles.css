@@ -8420,6 +8420,8 @@ input {
   background: #141821;
   color: #f2f4f7;
   border: 1px solid #3c4556;
+  text-decoration: none;
+  box-sizing: border-box;
 }
 
 .settlement-cta-x:hover:not(:disabled) {
