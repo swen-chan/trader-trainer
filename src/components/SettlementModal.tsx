@@ -596,10 +596,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
           {/* Subtle Transparent Live-Trading Partner Strip */}
           <div className="settlement-partner-strip">
             <span className="partner-strip-label">
-              {tr(
-                '实盘演练 · 通过合作链接注册支持免费运营',
-                'Ready to trade live? Support free Trader Trainer via partner links'
-              )}
+              {tr('实盘演练', 'Live Trading')}
             </span>
             <div className="partner-strip-links">
               {AFFILIATE_PARTNERS.map((partner) => (

@@ -17,7 +17,7 @@ export const AFFILIATE_PARTNERS: AffiliatePartner[] = [
     code: '506347018',
     urlZh: 'https://www.bsmkweb.net/register?ref=506347018',
     urlEn: 'https://www.binance.com/register?ref=506347018',
-    ctaZh: 'Binance 实盘',
+    ctaZh: '在 Binance 上实战',
     ctaEn: 'Trade on Binance',
   },
   {
@@ -26,7 +26,7 @@ export const AFFILIATE_PARTNERS: AffiliatePartner[] = [
     code: 'NSYOQ3JP',
     urlZh: 'https://www.mitkzrhvxpw.net/join/NSYOQ3JP',
     urlEn: 'https://www.okx.com/join/NSYOQ3JP',
-    ctaZh: 'OKX 实盘',
+    ctaZh: '在 OKX 上实战',
     ctaEn: 'Trade on OKX',
   },
 ];
