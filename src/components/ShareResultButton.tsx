@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Share2 } from 'lucide-react';
+import { getAssetSpec } from '../data/assets';
 import { SessionAnalytics } from '../engine/analytics';
 import { useI18n } from '../i18n/I18nContext';
 import { ReplaySession } from '../types/trading';
@@ -76,8 +77,9 @@ export const ShareResultButton: React.FC<ShareResultButtonProps> = ({
 
   const shareFilename = useMemo(() => {
     const pctTag = `${stats.returnPct >= 0 ? 'plus' : 'minus'}${Math.abs(stats.returnPct).toFixed(1)}pct`;
-    return `trader-trainer-btc-${pctTag}.png`;
-  }, [stats.returnPct]);
+    const symSlug = getAssetSpec(session.symbol).symbol.toLowerCase();
+    return `trader-trainer-${symSlug}-${pctTag}.png`;
+  }, [stats.returnPct, session.symbol]);
 
   const canNativeShare =
     typeof navigator !== 'undefined' && typeof navigator.share === 'function';

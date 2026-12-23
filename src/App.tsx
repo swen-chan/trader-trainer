@@ -2800,6 +2800,12 @@ export const App: React.FC = () => {
               'success'
             );
           }}
+          onSaveReviewNote={(note: string) => {
+            setActiveSession((prev) =>
+              prev ? { ...prev, reviewNote: note, updatedAt: Date.now() } : prev
+            );
+            pushToast(tr('复盘笔记已保存至本地存档', 'Review note saved to archive'), 'success');
+          }}
           onJumpToTrade={(time: number) =>
             setFocusRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }))
           }

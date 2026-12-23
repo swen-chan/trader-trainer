@@ -222,6 +222,8 @@ export interface ReplaySession {
   autoPause: AutoPauseConfig;
   calendarEnabled: boolean;
   notifiedMacroIds: string[];
+  /** Optional post-session trader journal / review note */
+  reviewNote?: string;
   createdAt: number;
   updatedAt: number;
 }

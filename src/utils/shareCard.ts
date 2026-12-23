@@ -241,20 +241,20 @@ export async function generateShareCardBlob(input: ShareCardInput): Promise<Blob
   ctx.strokeRect(24.5, 24.5, W - 49, H - 49);
 
   // 2. Top Header Bar
-  const headerY = 56;
-  drawBrandMark(ctx, 56, headerY - 4, 42);
+  const headerY = 46;
+  drawBrandMark(ctx, 56, headerY - 4, 40);
 
   ctx.fillStyle = '#F2F4F7';
-  ctx.font = `700 22px ${fontDisplay}`;
-  ctx.fillText('TRADER TRAINER', 112, headerY + 14);
+  ctx.font = `700 21px ${fontDisplay}`;
+  ctx.fillText('TRADER TRAINER', 110, headerY + 13);
 
   const cardSpec = getAssetSpec(session.symbol);
   ctx.fillStyle = '#7F8896';
-  ctx.font = `500 11.5px ${fontMono}`;
+  ctx.font = `500 11px ${fontMono}`;
   ctx.fillText(
     `${cardSpec.symbol} ${cardSpec.badgeEn} · HISTORICAL REPLAY TERMINAL`,
-    112,
-    headerY + 33
+    110,
+    headerY + 31
   );
 
   // Right header tags
@@ -266,96 +266,149 @@ export async function generateShareCardBlob(input: ShareCardInput): Promise<Blob
     ? `CAMPAIGN · ${durationDays}D`
     : `RANDOM REPLAY · ${durationDays}D`;
 
-  ctx.font = `600 12px ${fontMono}`;
+  ctx.font = `600 11.5px ${fontMono}`;
   const modeW = ctx.measureText(modeLabel).width + 24;
   const rightEdge = W - 56;
-  drawRoundedRect(ctx, rightEdge - modeW, headerY + 2, modeW, 28, 3);
+  drawRoundedRect(ctx, rightEdge - modeW, headerY + 2, modeW, 26, 3);
   ctx.fillStyle = '#12151B';
   ctx.fill();
   ctx.strokeStyle = '#2A303B';
   ctx.stroke();
   ctx.fillStyle = '#D5DCE6';
-  ctx.fillText(modeLabel, rightEdge - modeW + 12, headerY + 20);
+  ctx.fillText(modeLabel, rightEdge - modeW + 12, headerY + 19);
 
   if (username && username.trim()) {
     const handleText = `@${username.trim()}`;
-    ctx.font = `600 12px ${fontMono}`;
+    ctx.font = `600 11.5px ${fontMono}`;
     const handleW = ctx.measureText(handleText).width + 22;
     const handleX = rightEdge - modeW - 10 - handleW;
-    drawRoundedRect(ctx, handleX, headerY + 2, handleW, 28, 3);
+    drawRoundedRect(ctx, handleX, headerY + 2, handleW, 26, 3);
     ctx.fillStyle = '#F2F4F7';
     ctx.fill();
     ctx.fillStyle = '#090A0C';
-    ctx.fillText(handleText, handleX + 11, headerY + 20);
+    ctx.fillText(handleText, handleX + 11, headerY + 19);
   }
 
   // Header divider line
   ctx.strokeStyle = '#1C2028';
   ctx.beginPath();
-  ctx.moveTo(56, 118.5);
-  ctx.lineTo(W - 56, 118.5);
+  ctx.moveTo(56, 102.5);
+  ctx.lineTo(W - 56, 102.5);
   ctx.stroke();
 
-  // 3. Hero Section (Left: Big Return % & Session Info; Right: Equity Curve)
-  const heroTop = 152;
+  // 2.5 Prominent Event / Session Hook Banner
+  const bannerY = 116;
+  const bannerH = 44;
+  const bannerW = W - 112;
+  drawRoundedRect(ctx, 56, bannerY, bannerW, bannerH, 3);
+  ctx.fillStyle = '#0E1117';
+  ctx.fill();
+  ctx.strokeStyle = '#222834';
+  ctx.stroke();
+
+  // Left polarity accent bar
+  ctx.fillStyle = accentColor;
+  ctx.fillRect(56, bannerY, 3.5, bannerH);
+
+  const hookBadge = session.scenarioId
+    ? isEn
+      ? 'HISTORIC EVENT'
+      : '历史战役'
+    : isEn
+      ? 'REPLAY SESSION'
+      : '随机实战';
+  ctx.font = `700 11px ${fontMono}`;
+  const hookBadgeW = ctx.measureText(hookBadge).width + 16;
+  drawRoundedRect(ctx, 72, bannerY + 11, hookBadgeW, 22, 2);
+  ctx.fillStyle = isPositive ? 'rgba(0, 208, 132, 0.14)' : 'rgba(255, 77, 94, 0.14)';
+  ctx.fill();
+  ctx.fillStyle = accentColor;
+  ctx.fillText(hookBadge, 80, bannerY + 26);
+
+  const windowStr = `${formatUTC(session.startTime).slice(0, 10)} → ${formatUTC(session.currentClock).slice(0, 10)} UTC`;
+  ctx.font = `500 11.5px ${fontMono}`;
+  const windowW = ctx.measureText(windowStr).width;
+  ctx.fillStyle = '#7F8896';
+  ctx.fillText(windowStr, W - 56 - 16 - windowW, bannerY + 27);
+
+  const titleStartX = 72 + hookBadgeW + 14;
+  const titleMaxW = Math.max(200, W - 56 - 16 - windowW - 20 - titleStartX);
+  ctx.fillStyle = '#F2F4F7';
+  ctx.font = `700 17.5px ${fontSans}`;
+  ctx.fillText(truncateText(ctx, sessionTitle, titleMaxW), titleStartX, bannerY + 28);
+
+  // 3. Hero Section (Left: Big Return % & PnL; Right: Equity Curve)
+  const heroTop = 180;
   ctx.fillStyle = '#7F8896';
   ctx.font = `600 12px ${fontMono}`;
-  ctx.fillText(isEn ? 'TOTAL RETURN' : 'TOTAL RETURN / 收益率', 56, heroTop + 12);
+  ctx.fillText(isEn ? 'TOTAL RETURN' : 'TOTAL RETURN / 收益率', 56, heroTop + 14);
 
   // Rank pill beside eyebrow if ranked
   if (rank && totalRanked) {
     const rankStr = `RANK #${rank} / ${totalRanked}`;
     ctx.font = `700 11.5px ${fontMono}`;
     const rw = ctx.measureText(rankStr).width + 18;
-    drawRoundedRect(ctx, 250, heroTop - 4, rw, 22, 2);
+    drawRoundedRect(ctx, 250, heroTop - 2, rw, 22, 2);
     ctx.fillStyle = '#F2F4F7';
     ctx.fill();
     ctx.strokeStyle = '#F2F4F7';
     ctx.stroke();
     ctx.fillStyle = '#090A0C';
-    ctx.fillText(rankStr, 259, heroTop + 11);
+    ctx.fillText(rankStr, 259, heroTop + 13);
   }
 
   // Massive Return %
   ctx.fillStyle = accentColor;
-  ctx.font = `700 84px ${fontMono}`;
-  ctx.fillText(formatPct(stats.returnPct), 52, heroTop + 106);
+  ctx.font = `700 82px ${fontMono}`;
+  ctx.fillText(formatPct(stats.returnPct), 52, heroTop + 104);
 
   // Net PnL & Final Equity
   ctx.fillStyle = '#E5E9F0';
   ctx.font = `600 18px ${fontMono}`;
   ctx.fillText(
-    `NET PNL ${formatUSDT(stats.netPnl, true)} USDT`,
+    `NET PNL ${formatUSDT(stats.netPnl, true)} ${cardSpec.quoteUnit}`,
     56,
     heroTop + 148
   );
 
   ctx.fillStyle = '#8A93A2';
-  ctx.font = `500 14px ${fontMono}`;
+  ctx.font = `500 13.5px ${fontMono}`;
   ctx.fillText(
-    `FINAL EQUITY ${formatUSDT(stats.finalEquity)} USDT  ·  INIT ${formatUSDT(session.initialCapital)} USDT`,
+    `FINAL EQUITY ${formatUSDT(stats.finalEquity)} ${cardSpec.quoteUnit}  ·  INIT ${formatUSDT(session.initialCapital)}`,
     56,
     heroTop + 178
   );
 
-  // Session Name & Clock
-  ctx.fillStyle = '#D5DCE6';
-  ctx.font = `600 16px ${fontSans}`;
-  ctx.fillText(truncateText(ctx, sessionTitle, 520), 56, heroTop + 224);
+  const verdictLine =
+    stats.totalExecutions === 0
+      ? isEn
+        ? 'OBSERVATION RUN · NO EXECUTIONS'
+        : '观望演练 · 本局未开仓'
+      : stats.returnPct >= 20
+        ? isEn
+          ? 'HIGH-CONVICTION EXECUTION · OUTPERFORMED VOLATILITY'
+          : '高盈亏比爆发 · 成功驾驭极端波动'
+        : stats.returnPct >= 0
+          ? isEn
+            ? 'DISCIPLINED RISK CONTROL · SURVIVED & PROFITED'
+            : '风控稳健 · 在真实历史行情中实现正向收益'
+          : stats.finalEquity <= session.initialCapital * 0.1
+            ? isEn
+              ? 'LIQUIDATION STRESS TEST · LESSON LOGGED'
+              : '极端波动警示 · 仓位风控复盘样本'
+            : isEn
+              ? 'DRAWDOWN DRILL · REVIEW & CALIBRATE EDGE'
+              : '逆风抗压演练 · 复盘止损与节奏纪律';
 
   ctx.fillStyle = '#6D7685';
-  ctx.font = `500 12px ${fontMono}`;
-  ctx.fillText(
-    `WINDOW ${formatUTC(session.startTime)}  ->  ${formatUTC(session.currentClock)} UTC`,
-    56,
-    heroTop + 248
-  );
+  ctx.font = `500 12.5px ${fontSans}`;
+  ctx.fillText(truncateText(ctx, verdictLine, 540), 56, heroTop + 214);
 
   // Right: Equity Curve Panel
   const chartX = 636;
-  const chartY = 148;
+  const chartY = 178;
   const chartW = W - 56 - chartX;
-  const chartH = 264;
+  const chartH = 246;
 
   drawRoundedRect(ctx, chartX, chartY, chartW, chartH, 3);
   ctx.fillStyle = '#0E1015';

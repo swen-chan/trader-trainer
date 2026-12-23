@@ -1,5 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Award, Check, Crosshair, Download, Edit3, Image as ImageIcon, RotateCcw, Trophy, Upload, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Award,
+  Check,
+  Copy,
+  Crosshair,
+  Download,
+  Edit3,
+  FileText,
+  RotateCcw,
+  Trophy,
+  Upload,
+  X,
+} from 'lucide-react';
 import { computeSessionAnalytics } from '../engine/analytics';
 import {
   loadSavedUsername,
@@ -14,7 +27,12 @@ import {
   formatUTC,
   tradeActionLabel,
 } from '../utils/format';
-import { downloadShareBlob, generateShareCardBlob } from '../utils/shareCard';
+import {
+  buildShareCopy,
+  copyImageBlobToClipboard,
+  downloadShareBlob,
+  generateShareCardBlob,
+} from '../utils/shareCard';
 import {
   buildStatementFilename,
   buildTradeStatementCsv,
@@ -22,7 +40,6 @@ import {
 } from '../utils/tradeExport';
 import { localizeSessionName } from '../utils/sessionName';
 import { useI18n } from '../i18n/I18nContext';
-import { ShareResultButton } from './ShareResultButton';
 
 interface SettlementModalProps {
   session: ReplaySession;
@@ -30,9 +47,12 @@ interface SettlementModalProps {
   onCloseModal: () => void;
   onBackToLauncher: () => void;
   onRenameSession: (newName: string) => void;
+  onSaveReviewNote?: (note: string) => void;
   onOpenLeaderboard: () => void;
   onJumpToTrade: (time: number) => void;
 }
+
+type SettlementViewMode = 'CARD' | 'REVIEW';
 
 export const SettlementModal: React.FC<SettlementModalProps> = ({
   session,
@@ -40,6 +60,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   onCloseModal,
   onBackToLauncher,
   onRenameSession,
+  onSaveReviewNote,
   onOpenLeaderboard,
   onJumpToTrade,
 }) => {
@@ -48,25 +69,159 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     () => localizeSessionName(session.name, lang, session.scenarioId),
     [session.name, lang, session.scenarioId]
   );
+
+  // Default to immediate Battle Card dopamine stage; deep review/notes are 1 click away
+  const [viewMode, setViewMode] = useState<SettlementViewMode>('CARD');
   const [nameInput, setNameInput] = useState<string>(localizedDefaultName);
   const [justSaved, setJustSaved] = useState<boolean>(false);
+  const [noteInput, setNoteInput] = useState<string>(session.reviewNote ?? '');
+  const [noteSaved, setNoteSaved] = useState<boolean>(false);
 
   // Leaderboard submission state
   const [username, setUsername] = useState<string>(() => loadSavedUsername());
   const [submittingLb, setSubmittingLb] = useState<boolean>(false);
   const [lbError, setLbError] = useState<string | null>(null);
   const [lbResult, setLbResult] = useState<{ rank: number; totalCount: number } | null>(null);
-  const [generatingCard, setGeneratingCard] = useState<boolean>(false);
-  const [cardPreview, setCardPreview] = useState<{ blob: Blob; url: string; filename: string } | null>(null);
+
+  // Auto-generated Battle Card state
+  const [generatingCard, setGeneratingCard] = useState<boolean>(true);
+  const [cardAsset, setCardAsset] = useState<{ blob: Blob; url: string; filename: string } | null>(
+    null
+  );
+  const [copyStatus, setCopyStatus] = useState<'IDLE' | 'COPIED' | 'DOWNLOADED'>('IDLE');
+  const [xShareHint, setXShareHint] = useState<boolean>(false);
   const [savedCardOk, setSavedCardOk] = useState<boolean>(false);
   const [exportedCsvOk, setExportedCsvOk] = useState<boolean>(false);
+
   const assetSpec = getAssetSpec(session.symbol);
+  const stats = useMemo(
+    () => computeSessionAnalytics(session, markPrice),
+    [session, markPrice]
+  );
+
+  const effectiveTitle = nameInput.trim() || localizedDefaultName;
+  const effectiveUsername = username.trim() || undefined;
+
+  // Auto-render crisp 1200x675 PNG battle card immediately on mount & when title/rank changes
+  useEffect(() => {
+    let cancelled = false;
+    let createdUrl: string | null = null;
+    setGeneratingCard(true);
+
+    void generateShareCardBlob({
+      session,
+      stats,
+      sessionTitle: effectiveTitle,
+      username: effectiveUsername,
+      rank: lbResult?.rank,
+      totalRanked: lbResult?.totalCount,
+      lang,
+    })
+      .then((blob) => {
+        if (cancelled) return;
+        const pctTag = `${stats.returnPct >= 0 ? 'plus' : 'minus'}${Math.abs(stats.returnPct).toFixed(1)}pct`;
+        const symSlug = getAssetSpec(session.symbol).symbol.toLowerCase();
+        const filename = `trader-trainer-${symSlug}-${pctTag}.png`;
+        createdUrl = URL.createObjectURL(blob);
+        setCardAsset((prev) => {
+          if (prev) URL.revokeObjectURL(prev.url);
+          return { blob, url: createdUrl!, filename };
+        });
+      })
+      .catch(() => {
+        // ignore canvas fallback errors
+      })
+      .finally(() => {
+        if (!cancelled) setGeneratingCard(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    session,
+    stats,
+    effectiveTitle,
+    effectiveUsername,
+    lbResult?.rank,
+    lbResult?.totalCount,
+    lang,
+  ]);
 
   useEffect(() => {
     return () => {
-      if (cardPreview) URL.revokeObjectURL(cardPreview.url);
+      setCardAsset((prev) => {
+        if (prev) URL.revokeObjectURL(prev.url);
+        return null;
+      });
     };
-  }, [cardPreview]);
+  }, []);
+
+  const shareCopy = useMemo(
+    () =>
+      buildShareCopy({
+        session,
+        stats,
+        sessionTitle: effectiveTitle,
+        username: effectiveUsername,
+        rank: lbResult?.rank,
+        totalRanked: lbResult?.totalCount,
+        lang,
+      }),
+    [session, stats, effectiveTitle, effectiveUsername, lbResult?.rank, lbResult?.totalCount, lang]
+  );
+
+  const handleCopyCardImage = async () => {
+    if (!cardAsset) return;
+    trackEvent({
+      eventType: 'share_click',
+      symbol: session.symbol,
+      sessionId: session.id,
+      metaFlag: 'copy_image',
+    });
+    const copied = await copyImageBlobToClipboard(cardAsset.blob);
+    if (copied) {
+      setCopyStatus('COPIED');
+    } else {
+      downloadShareBlob(cardAsset.blob, cardAsset.filename);
+      setCopyStatus('DOWNLOADED');
+    }
+    window.setTimeout(() => setCopyStatus('IDLE'), 2200);
+  };
+
+  const handleDownloadCard = () => {
+    if (!cardAsset) return;
+    trackEvent({
+      eventType: 'share_click',
+      symbol: session.symbol,
+      sessionId: session.id,
+      metaFlag: 'download_card',
+    });
+    downloadShareBlob(cardAsset.blob, cardAsset.filename);
+    setSavedCardOk(true);
+    window.setTimeout(() => setSavedCardOk(false), 2000);
+  };
+
+  const handleShareToX = async () => {
+    trackEvent({
+      eventType: 'share_click',
+      symbol: session.symbol,
+      sessionId: session.id,
+      metaFlag: 'twitter',
+    });
+    // Open X compose synchronously in click handler to avoid popup blockers
+    const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareCopy)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+
+    if (cardAsset) {
+      const copied = await copyImageBlobToClipboard(cardAsset.blob);
+      if (!copied) {
+        downloadShareBlob(cardAsset.blob, cardAsset.filename);
+      }
+      setXShareHint(true);
+      window.setTimeout(() => setXShareHint(false), 5500);
+    }
+  };
 
   const handleSaveName = (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,58 +230,19 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     setJustSaved(true);
     setTimeout(() => setJustSaved(false), 2000);
   };
-  const stats = useMemo(
-    () => computeSessionAnalytics(session, markPrice),
-    [session, markPrice]
-  );
 
-  const handleOpenCardPreview = async () => {
-    if (generatingCard) return;
-    setGeneratingCard(true);
-    setSavedCardOk(false);
-    try {
-      const blob = await generateShareCardBlob({
-        session,
-        stats,
-        sessionTitle: nameInput.trim() || localizedDefaultName,
-        username: username.trim() || undefined,
-        rank: lbResult?.rank,
-        totalRanked: lbResult?.totalCount,
-        lang,
-      });
-      const pctTag = `${stats.returnPct >= 0 ? 'plus' : 'minus'}${Math.abs(stats.returnPct).toFixed(1)}pct`;
-      const symSlug = getAssetSpec(session.symbol).symbol.toLowerCase();
-      const filename = `trader-trainer-${symSlug}-${pctTag}.png`;
-      const url = URL.createObjectURL(blob);
-      setCardPreview((prev) => {
-        if (prev) URL.revokeObjectURL(prev.url);
-        return { blob, url, filename };
-      });
-    } finally {
-      setGeneratingCard(false);
-    }
-  };
-
-  const handleCloseCardPreview = () => {
-    setCardPreview((prev) => {
-      if (prev) URL.revokeObjectURL(prev.url);
-      return null;
-    });
-    setSavedCardOk(false);
-  };
-
-  const handleDownloadPreviewCard = () => {
-    if (!cardPreview) return;
-    downloadShareBlob(cardPreview.blob, cardPreview.filename);
-    setSavedCardOk(true);
-    setTimeout(() => setSavedCardOk(false), 2000);
+  const handleSaveNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSaveReviewNote?.(noteInput.trim());
+    setNoteSaved(true);
+    setTimeout(() => setNoteSaved(false), 2000);
   };
 
   const handleExportCsv = () => {
     const csv = buildTradeStatementCsv({
       session,
       stats,
-      sessionTitle: nameInput.trim() || localizedDefaultName,
+      sessionTitle: effectiveTitle,
       lang,
     });
     const filename = buildStatementFilename(session, stats);
@@ -156,7 +272,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
       symbol: getAssetSpec(session.symbol).symbol,
       mode: session.scenarioId ? 'SCENARIO' : 'RANDOM',
       scenarioId: session.scenarioId,
-      sessionLabel: nameInput.trim() || localizedDefaultName,
+      sessionLabel: effectiveTitle,
       durationDays,
       returnPct: stats.returnPct,
       netPnl: stats.netPnl,
@@ -179,7 +295,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     });
   };
 
-  // Build clean SVG path for equity curve
+  // Build clean SVG path for equity curve in deep review view
   const chartGeom = useMemo(() => {
     const pts = session.equityHistory;
     const width = 680;
@@ -187,7 +303,14 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     const padX = 16;
     const padY = 18;
     if (pts.length < 2) {
-      return { width, height, path: '', baselineY: height / 2, minEq: session.initialCapital, maxEq: session.initialCapital };
+      return {
+        width,
+        height,
+        path: '',
+        baselineY: height / 2,
+        minEq: session.initialCapital,
+        maxEq: session.initialCapital,
+      };
     }
     let minEq = session.initialCapital;
     let maxEq = session.initialCapital;
@@ -206,44 +329,188 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     return { width, height, path, baselineY, minEq, maxEq };
   }, [session.equityHistory, session.initialCapital]);
 
+  const isPositive = stats.returnPct >= 0;
+
+  /* ==================== STAGE 1: BATTLE CARD HERO MODAL ==================== */
+  if (viewMode === 'CARD') {
+    return (
+      <div className="modal-backdrop" onClick={onCloseModal}>
+        <div
+          className={`settlement-card-stage ${isPositive ? 'is-profit' : 'is-loss'}`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="settlement-card-topbar">
+            <div className="settlement-card-eyebrow">
+              <span className={`card-status-dot ${isPositive ? 'up' : 'down'}`} />
+              <span>
+                {tr('本局训练已结算 · 战绩卡', 'SESSION SETTLED · BATTLE CARD')}
+              </span>
+              {lbResult && (
+                <span className="card-rank-chip">
+                  RANK #{lbResult.rank} / {lbResult.totalCount}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="icon-close-btn"
+              onClick={onCloseModal}
+              title={tr('关闭弹窗回看图表', 'Close & review chart')}
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          {/* Centerpiece High-Res Battle Card */}
+          <div className="settlement-card-canvas-wrap">
+            {cardAsset ? (
+              <img
+                src={cardAsset.url}
+                alt={tr('Trader Trainer 战绩卡', 'Trader Trainer Battle Card')}
+                className="settlement-card-img"
+              />
+            ) : (
+              <div className="settlement-card-skeleton">
+                <span>
+                  {generatingCard
+                    ? tr('正在渲染战绩卡...', 'Rendering battle card...')
+                    : tr('战绩卡生成失败', 'Failed to render card')}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {xShareHint && (
+            <div className="settlement-share-toast">
+              <Check size={13} />
+              <span>
+                {tr(
+                  '战绩图已复制到剪贴板 — 在刚刚打开的 X 发帖框内按 ⌘V / Ctrl+V 即可直接贴图',
+                  'Battle card copied — press ⌘V / Ctrl+V inside the X compose window to attach it'
+                )}
+              </span>
+            </div>
+          )}
+
+          {/* Primary Actions: Copy Image, Share on X, Play Again */}
+          <div className="settlement-primary-actions">
+            <div className="settlement-share-group">
+              <button
+                type="button"
+                className={`settlement-cta-copy ${copyStatus !== 'IDLE' ? 'is-ok' : ''}`}
+                onClick={handleCopyCardImage}
+                disabled={!cardAsset}
+              >
+                {copyStatus !== 'IDLE' ? <Check size={15} /> : <Copy size={15} />}
+                <span>
+                  {copyStatus === 'COPIED'
+                    ? tr('已复制图片', 'Image Copied')
+                    : copyStatus === 'DOWNLOADED'
+                      ? tr('已保存 PNG', 'Saved PNG')
+                      : tr('复制战绩图', 'Copy Image')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="settlement-cta-x"
+                onClick={handleShareToX}
+                disabled={!cardAsset}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                </svg>
+                <span>{tr('分享到 X', 'Share on X')}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`settlement-icon-dl ${savedCardOk ? 'is-ok' : ''}`}
+                onClick={handleDownloadCard}
+                disabled={!cardAsset}
+                title={tr('下载战绩图 PNG 到本地', 'Download battle card PNG')}
+              >
+                {savedCardOk ? <Check size={15} /> : <Download size={15} />}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="settlement-cta-again"
+              onClick={onBackToLauncher}
+            >
+              <RotateCcw size={15} />
+              <span>{tr('再来一局', 'New Session')}</span>
+            </button>
+          </div>
+
+          {/* Secondary Actions: De-emphasized deep review / notes / CSV / chart */}
+          <div className="settlement-secondary-bar">
+            <button
+              type="button"
+              className="settlement-subtle-btn is-review"
+              onClick={() => setViewMode('REVIEW')}
+            >
+              <FileText size={13} />
+              <span>
+                {tr('写复盘笔记 · 排行与明细', 'Write Note · Rank & Details')}
+              </span>
+              {noteInput.trim().length > 0 && <span className="subtle-dot" />}
+            </button>
+
+            <div className="settlement-secondary-right">
+              {session.trades.length > 0 && (
+                <button
+                  type="button"
+                  className={`settlement-subtle-btn ${exportedCsvOk ? 'is-ok' : ''}`}
+                  onClick={handleExportCsv}
+                >
+                  {exportedCsvOk ? <Check size={13} /> : <Download size={13} />}
+                  <span>
+                    {exportedCsvOk
+                      ? tr('已导出交割单', 'Exported')
+                      : tr('导出交割单', 'Export CSV')}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="settlement-subtle-btn"
+                onClick={onCloseModal}
+              >
+                <span>{tr('回看图表', 'Review Chart')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ==================== STAGE 2: DEEP REVIEW, NOTES & LEADERBOARD ==================== */
   return (
     <div className="modal-backdrop" onClick={onCloseModal}>
       <div className="settlement-modal" onClick={(e) => e.stopPropagation()}>
         <div className="settlement-header">
           <div className="settlement-title">
-            <Award size={20} />
+            <button
+              type="button"
+              className="settlement-back-card-btn"
+              onClick={() => setViewMode('CARD')}
+              title={tr('返回战绩卡视图', 'Back to Battle Card')}
+            >
+              <ArrowLeft size={14} />
+              <span>{tr('战绩卡', 'Card')}</span>
+            </button>
+            <Award size={19} />
             <div>
-              <h2>{tr('本局训练复盘结算报告', 'Session Settlement Report')}</h2>
+              <h2>{tr('深度复盘笔记与成交明细', 'Deep Review, Notes & Executions')}</h2>
               <span>
-                {localizedDefaultName} · {tr('结算时钟', 'Settled')} {formatUTC(session.currentClock)}
+                {effectiveTitle} · {tr('结算时钟', 'Settled')} {formatUTC(session.currentClock)}
               </span>
             </div>
           </div>
           <div className="settlement-header-actions">
-            <button
-              type="button"
-              className="save-card-btn"
-              onClick={handleOpenCardPreview}
-              disabled={generatingCard}
-              title={tr('生成本局高清战绩图', 'Generate battle card PNG')}
-            >
-              <ImageIcon size={13} />
-              <span>
-                {generatingCard
-                  ? tr('生成中...', 'Generating...')
-                  : tr('生成战绩图', 'Generate Card')}
-              </span>
-            </button>
-            <ShareResultButton
-              session={session}
-              stats={stats}
-              sessionTitle={nameInput.trim() || localizedDefaultName}
-              username={username.trim() || undefined}
-              rank={lbResult?.rank}
-              totalRanked={lbResult?.totalCount}
-              variant="modal"
-              title={tr('分享战绩', 'Share')}
-            />
             <button
               className="icon-close-btn"
               onClick={onCloseModal}
@@ -253,6 +520,38 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Post-Session Review Note (Journal) */}
+        <form className="settlement-note-box" onSubmit={handleSaveNote}>
+          <div className="settlement-note-header">
+            <label htmlFor="settlement-review-note">
+              <FileText size={13} />
+              <span>{tr('本局复盘笔记（自动存入本地存档）', 'Session Review Note (Saved locally)')}</span>
+            </label>
+            <button type="submit" className={noteSaved ? 'saved' : ''}>
+              {noteSaved ? (
+                <>
+                  <Check size={12} /> {tr('已保存笔记', 'Saved')}
+                </>
+              ) : (
+                tr('保存笔记', 'Save Note')
+              )}
+            </button>
+          </div>
+          <textarea
+            id="settlement-review-note"
+            rows={3}
+            value={noteInput}
+            onChange={(e) => {
+              setNoteInput(e.target.value);
+              setNoteSaved(false);
+            }}
+            placeholder={tr(
+              '记录这局最值得记住的一笔操作：哪里执行了纪律？哪里冲动追单或扛单了？',
+              'Log your key takeaway: where did you stick to your plan, and where did emotion slip in?'
+            )}
+          />
+        </form>
 
         {/* Post-Session Custom Archive Naming */}
         <form className="settlement-rename-bar" onSubmit={handleSaveName}>
@@ -295,8 +594,8 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                       'No trades executed — execute at least 1 trade to rank'
                     )
                   : tr(
-                      '自定义你的交易员昵称，与全网玩家比拼收益率与低回撤稳健度',
-                      'Enter a custom trader handle to compete on return & Calmar ratio'
+                      '上榜后返回「战绩卡」，卡片将自动印上你的全网排名徽章',
+                      'Rank badge will automatically appear on your Battle Card once submitted'
                     )}
               </small>
             </div>
@@ -339,8 +638,8 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
           {lbResult && (
             <div className="lb-inline-success">
               {tr(
-                `已上榜 · 当前全网收益排名 #${lbResult.rank}（共 ${lbResult.totalCount} 条成绩）`,
-                `Ranked #${lbResult.rank} globally out of ${lbResult.totalCount} entries`
+                `已上榜 · 当前全网收益排名 #${lbResult.rank}（共 ${lbResult.totalCount} 条成绩）— 返回战绩卡即可带排名分享`,
+                `Ranked #${lbResult.rank} globally out of ${lbResult.totalCount} — switch back to Battle Card to share with your rank`
               )}
             </div>
           )}
@@ -458,7 +757,10 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                   type="button"
                   className={`statement-export-btn ${exportedCsvOk ? 'is-ok' : ''}`}
                   onClick={handleExportCsv}
-                  title={tr('导出交割单（Excel / Numbers 可直接打开）', 'Export statement (opens directly in Excel / Numbers)')}
+                  title={tr(
+                    '导出交割单（Excel / Numbers 可直接打开）',
+                    'Export statement (opens directly in Excel / Numbers)'
+                  )}
                 >
                   {exportedCsvOk ? <Check size={12} /> : <Download size={12} />}
                   <span>
@@ -533,74 +835,18 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
         </div>
 
         <div className="settlement-footer">
+          <button className="secondary-btn" onClick={() => setViewMode('CARD')}>
+            <ArrowLeft size={14} style={{ marginRight: 5, verticalAlign: -2 }} />
+            {tr('返回战绩卡', 'Back to Battle Card')}
+          </button>
           <button className="secondary-btn" onClick={onCloseModal}>
-            {tr('回到图表查看买卖点标记', 'Back to Chart Review')}
+            {tr('回到图表查看买卖点', 'Review Chart')}
           </button>
           <button className="primary-btn" onClick={onBackToLauncher}>
-            <RotateCcw size={15} /> {tr('返回首页开启新一局训练', 'New Session')}
+            <RotateCcw size={15} /> {tr('再来一局', 'New Session')}
           </button>
         </div>
       </div>
-
-      {/* Battle Card Preview Modal: View generated PNG -> Save Locally OR Share */}
-      {cardPreview && (
-        <div
-          className="card-preview-backdrop"
-          onClick={(e) => {
-            e.stopPropagation();
-            handleCloseCardPreview();
-          }}
-        >
-          <div className="card-preview-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="card-preview-header">
-              <strong>{tr('战绩图预览', 'Battle Card Preview')}</strong>
-              <button
-                type="button"
-                className="icon-close-btn"
-                onClick={handleCloseCardPreview}
-                title={tr('关闭预览', 'Close preview')}
-              >
-                <X size={17} />
-              </button>
-            </div>
-
-            <div className="card-preview-frame">
-              <img
-                src={cardPreview.url}
-                alt={tr('Trader Trainer 战绩卡', 'Trader Trainer Battle Card')}
-                className="card-preview-img"
-              />
-            </div>
-
-            <div className="card-preview-actions">
-              <button
-                type="button"
-                className={`primary-btn ${savedCardOk ? 'card-saved-ok' : ''}`}
-                onClick={handleDownloadPreviewCard}
-              >
-                {savedCardOk ? <Check size={14} /> : <Download size={14} />}
-                <span>
-                  {savedCardOk
-                    ? tr('已保存到本地', 'Saved')
-                    : tr('保存到本地', 'Save Image')}
-                </span>
-              </button>
-
-              <ShareResultButton
-                session={session}
-                stats={stats}
-                sessionTitle={nameInput.trim() || localizedDefaultName}
-                username={username.trim() || undefined}
-                rank={lbResult?.rank}
-                totalRanked={lbResult?.totalCount}
-                variant="button"
-                label={tr('分享', 'Share')}
-                title={tr('分享到社交平台', 'Share to social platforms')}
-              />
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
