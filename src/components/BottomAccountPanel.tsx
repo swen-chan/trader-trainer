@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bell, Crosshair, Edit3, Lock, Tag, Trash2 } from 'lucide-react';
+import { Bell, ChevronDown, ChevronUp, Crosshair, Edit3, Lock, Tag, Trash2 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import {
   MAKER_FEE_RATE,
@@ -33,6 +33,9 @@ interface BottomAccountPanelProps {
   session: ReplaySession;
   markPrice: number;
   macroEvents: MacroEvent[];
+  heightPx?: number;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
   onClosePositionPct: (pct: number, side: OrderSide) => void;
   onPlaceLimitClose: (price: number, size: number, side: OrderSide) => string | undefined;
   onUpdateTpSl: (tp?: number, sl?: number, side?: OrderSide) => string | undefined;
@@ -49,6 +52,9 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
   session,
   markPrice,
   macroEvents,
+  heightPx,
+  isCollapsed = false,
+  onToggleCollapse,
   onClosePositionPct,
   onPlaceLimitClose,
   onUpdateTpSl,
@@ -174,51 +180,83 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
     return { net: gross - fee, fee };
   }, [limitClosePos, limitClosePriceStr, limitCloseSizeStr]);
 
+  const handleSelectTab = (tab: BottomTab) => {
+    setActiveTab(tab);
+    if (isCollapsed && onToggleCollapse) {
+      onToggleCollapse();
+    }
+  };
+
   return (
-    <section className="bottom-account-panel">
+    <section
+      className={`bottom-account-panel ${isCollapsed ? 'is-collapsed' : ''}`}
+      style={
+        heightPx !== undefined
+          ? { height: isCollapsed ? 38 : heightPx }
+          : undefined
+      }
+    >
       <div className="bottom-tabs-bar">
         <div className="bottom-tabs-left">
           <button
             className={activeTab === 'POSITION' ? 'active' : ''}
-            onClick={() => setActiveTab('POSITION')}
+            onClick={() => handleSelectTab('POSITION')}
           >
             {tr('当前持仓', 'Positions')} ({activePositions.length})
           </button>
           <button
             className={activeTab === 'ORDERS' ? 'active' : ''}
-            onClick={() => setActiveTab('ORDERS')}
+            onClick={() => handleSelectTab('ORDERS')}
           >
             {tr('当前委托', 'Open Orders')} ({session.openOrders.length})
           </button>
           <button
             className={activeTab === 'HISTORY' ? 'active' : ''}
-            onClick={() => setActiveTab('HISTORY')}
+            onClick={() => handleSelectTab('HISTORY')}
           >
             {tr('历史成交', 'Trade History')} ({session.trades.length})
           </button>
           <button
             className={activeTab === 'DRAWINGS' ? 'active' : ''}
-            onClick={() => setActiveTab('DRAWINGS')}
+            onClick={() => handleSelectTab('DRAWINGS')}
           >
             {tr('画线与预警', 'Drawings')} ({session.drawings.length})
           </button>
           {session.calendarEnabled && (
             <button
               className={activeTab === 'CALENDAR' ? 'active' : ''}
-              onClick={() => setActiveTab('CALENDAR')}
+              onClick={() => handleSelectTab('CALENDAR')}
             >
               {tr('财经日历', 'Calendar')} ({macroEvents.length})
             </button>
           )}
         </div>
 
-        {activeTab === 'ORDERS' && session.openOrders.length > 0 && (
-          <button className="cancel-all-btn" onClick={onCancelAllOrders}>
-            {tr('全部撤单', 'Cancel All')}
-          </button>
-        )}
+        <div className="bottom-tabs-right">
+          {!isCollapsed && activeTab === 'ORDERS' && session.openOrders.length > 0 && (
+            <button className="cancel-all-btn" onClick={onCancelAllOrders}>
+              {tr('全部撤单', 'Cancel All')}
+            </button>
+          )}
+          {onToggleCollapse && (
+            <button
+              type="button"
+              className="bottom-collapse-btn"
+              onClick={onToggleCollapse}
+              title={
+                isCollapsed
+                  ? tr('展开底部持仓与明细面板', 'Expand account panel')
+                  : tr('收起底部面板以最大化 K 线图', 'Collapse panel to maximize chart')
+              }
+              aria-label={isCollapsed ? 'Expand panel' : 'Collapse panel'}
+            >
+              {isCollapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+          )}
+        </div>
       </div>
 
+      {!isCollapsed && (
       <div className="bottom-tab-body">
         {/* TAB 1: CURRENT POSITIONS (supports Hedge Mode: 1 Long + 1 Short) */}
         {activeTab === 'POSITION' && (
@@ -619,6 +657,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
           </>
         )}
       </div>
+      )}
 
       {/* Edit TP / SL Modal */}
       {editingSide && editingPos && (

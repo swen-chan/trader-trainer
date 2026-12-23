@@ -192,6 +192,23 @@ export const App: React.FC = () => {
     return defaultRightWidth;
   });
   const [isResizingSidebar, setIsResizingSidebar] = useState<boolean>(false);
+  const [bottomPanelHeight, setBottomPanelHeight] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('trader_trainer_bottom_height_v1'));
+      if (Number.isFinite(saved) && saved >= 96 && saved <= 520) return saved;
+    } catch {
+      // ignore
+    }
+    return 205;
+  });
+  const [bottomPanelCollapsed, setBottomPanelCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('trader_trainer_bottom_collapsed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [isResizingBottom, setIsResizingBottom] = useState<boolean>(false);
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 900px)').matches : false
   );
@@ -264,6 +281,48 @@ export const App: React.FC = () => {
       // ignore
     }
   }, [rightPanelWidth]);
+
+  // Drag-resize handler for bottom Positions/Orders/Calendar panel
+  useEffect(() => {
+    if (!isResizingBottom) return;
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'ns-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = (e: MouseEvent) => {
+      const maxAllowed = Math.min(540, Math.floor(window.innerHeight * 0.56));
+      const rawH = window.innerHeight - e.clientY;
+      if (rawH < 72) {
+        setBottomPanelCollapsed(true);
+      } else {
+        setBottomPanelCollapsed(false);
+        setBottomPanelHeight(Math.max(96, Math.min(maxAllowed, Math.round(rawH))));
+      }
+    };
+
+    const onUp = () => {
+      setIsResizingBottom(false);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [isResizingBottom]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('trader_trainer_bottom_height_v1', String(bottomPanelHeight));
+      localStorage.setItem('trader_trainer_bottom_collapsed_v1', bottomPanelCollapsed ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [bottomPanelHeight, bottomPanelCollapsed]);
 
   // Auto-persist active session changes to IndexedDB
   useEffect(() => {
@@ -1870,11 +1929,32 @@ export const App: React.FC = () => {
           </div>
 
           {!isMobile && (
-            <BottomAccountPanel
-              session={activeSession}
-              markPrice={markPrice}
-              macroEvents={macroEvents}
-              onClosePositionPct={(pct: number, side: OrderSide) => {
+            <>
+              <div
+                className={`bottom-panel-resizer ${isResizingBottom ? 'dragging' : ''}`}
+                title={tr(
+                  '上下拖动调节底部面板高度（双击恢复默认）',
+                  'Drag to resize bottom panel (double-click to reset)'
+                )}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setIsResizingBottom(true);
+                }}
+                onDoubleClick={() => {
+                  setBottomPanelCollapsed(false);
+                  setBottomPanelHeight(205);
+                }}
+              >
+                <span className="h-resizer-grip" />
+              </div>
+              <BottomAccountPanel
+                session={activeSession}
+                markPrice={markPrice}
+                macroEvents={macroEvents}
+                heightPx={bottomPanelHeight}
+                isCollapsed={bottomPanelCollapsed}
+                onToggleCollapse={() => setBottomPanelCollapsed((c) => !c)}
+                onClosePositionPct={(pct: number, side: OrderSide) => {
                 const targetPos = getPositionBySide(activeSession, side);
                 if (!targetPos) return;
                 const opp: OrderSide = targetPos.side === 'LONG' ? 'SHORT' : 'LONG';
@@ -1965,6 +2045,7 @@ export const App: React.FC = () => {
                 })
               }
             />
+            </>
           )}
         </div>
 

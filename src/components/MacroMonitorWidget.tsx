@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, Globe } from 'lucide-react';
+import { ChevronDown, ChevronUp, ExternalLink, Globe } from 'lucide-react';
 import { MarketSymbol } from '../types/trading';
 import { MacroAssetId, MacroSnapshot, getAllMacroSnapshots } from '../data/macroMarkets';
 import { useI18n } from '../i18n/I18nContext';
@@ -47,6 +47,68 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
   onInspectView,
 }) => {
   const { lang, tr } = useI18n();
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('trader_trainer_macro_collapsed_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [listMaxHeight, setListMaxHeight] = useState<number | null>(() => {
+    try {
+      const saved = Number(localStorage.getItem('trader_trainer_macro_height_v1'));
+      if (Number.isFinite(saved) && saved >= 72 && saved <= 360) return saved;
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+  const [isDraggingHeight, setIsDraggingHeight] = useState<boolean>(false);
+  const dragStartRef = useRef<{ startY: number; startH: number }>({ startY: 0, startH: 180 });
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('trader_trainer_macro_collapsed_v1', collapsed ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, [collapsed]);
+
+  useEffect(() => {
+    if (!isDraggingHeight) return;
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'ns-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = (e: MouseEvent) => {
+      const delta = dragStartRef.current.startY - e.clientY;
+      const next = Math.max(72, Math.min(360, Math.round(dragStartRef.current.startH + delta)));
+      setListMaxHeight(next);
+    };
+    const onUp = () => {
+      setIsDraggingHeight(false);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [isDraggingHeight]);
+
+  useEffect(() => {
+    if (listMaxHeight === null) return;
+    try {
+      localStorage.setItem('trader_trainer_macro_height_v1', String(listMaxHeight));
+    } catch {
+      // ignore
+    }
+  }, [listMaxHeight]);
+
   // Calm 30-minute cadence so NASDAQ / S&P 500 stay visually steady
   const clockBucket = Math.floor(currentClock / 1800) * 1800 || currentClock;
 
@@ -102,12 +164,43 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
   }, [snapshots]);
 
   return (
-    <div className="macro-widget-box">
+    <div className={`macro-widget-box ${collapsed ? 'is-collapsed' : ''}`}>
+      {!collapsed && (
+        <div
+          className={`macro-resizer-bar ${isDraggingHeight ? 'dragging' : ''}`}
+          title={tr('上下拖动调节宏观面板高度（双击恢复默认）', 'Drag to resize macro panel (double-click to reset)')}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            dragStartRef.current = {
+              startY: e.clientY,
+              startH: listRef.current?.clientHeight ?? listMaxHeight ?? 180,
+            };
+            setIsDraggingHeight(true);
+          }}
+          onDoubleClick={() => {
+            setListMaxHeight(null);
+            try {
+              localStorage.removeItem('trader_trainer_macro_height_v1');
+            } catch {
+              // ignore
+            }
+          }}
+        >
+          <span className="h-resizer-grip" />
+        </div>
+      )}
+
       <div className="macro-widget-header">
-        <div className="macro-widget-title">
+        <button
+          type="button"
+          className="macro-widget-title-btn"
+          onClick={() => setCollapsed((c) => !c)}
+          title={collapsed ? tr('展开宏观与美股环境', 'Expand macro monitor') : tr('收起宏观与美股环境', 'Collapse macro monitor')}
+        >
           <Globe size={13} />
           <span>{tr('宏观与美股环境', 'Macro & US Equities')}</span>
-        </div>
+          {collapsed ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+        </button>
         <button
           type="button"
           className="macro-expand-btn"
@@ -119,7 +212,35 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
         </button>
       </div>
 
-      <div className="macro-rows-list">
+      {collapsed ? (
+        <button
+          type="button"
+          className="macro-collapsed-summary"
+          onClick={() => setCollapsed(false)}
+        >
+          {snapshots.map((item) => (
+            <span key={item.id} className="macro-mini-chip">
+              <b>{item.code}</b>
+              <span
+                className={
+                  item.isRate
+                    ? 'text-muted'
+                    : item.changePct >= 0
+                      ? 'text-up'
+                      : 'text-down'
+                }
+              >
+                {item.isRate ? item.valueText : item.subText}
+              </span>
+            </span>
+          ))}
+        </button>
+      ) : (
+        <div
+          ref={listRef}
+          className="macro-rows-list"
+          style={listMaxHeight !== null ? { maxHeight: `${listMaxHeight}px`, overflowY: 'auto' } : undefined}
+        >
         {snapshots.map((item) => {
           const spark = buildSparklinePath(item.sparkline);
           const strokeColor = item.isRate
@@ -181,7 +302,8 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
             </button>
           );
         })}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

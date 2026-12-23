@@ -118,68 +118,72 @@ export function buildDynamicShareUrl(input: ShareCardInput): string {
 
 export function buildShareCopy(input: ShareCardInput): string {
   const { session, stats, sessionTitle, rank, totalRanked, lang = 'zh' } = input;
-  const durationDays = Math.max(
-    1,
-    Math.round((session.endTime - session.startTime) / 86400)
-  );
   const payoffText = Number.isFinite(stats.payoffRatio)
     ? `${stats.payoffRatio.toFixed(2)}:1`
     : '∞';
 
   const spec = getAssetSpec(session.symbol);
   const cardShareUrl = buildDynamicShareUrl(input);
+
+  // Avoid repeating symbol prefix if sessionTitle already begins with it (e.g. "CN50 · ...")
+  const cleanTitle = sessionTitle.trim();
+  const titleWithSymbol = cleanTitle.toUpperCase().startsWith(spec.symbol)
+    ? cleanTitle
+    : `${spec.symbol} · ${cleanTitle}`;
+
   if (lang === 'en') {
-    const modeTag = session.isBlindReveal
-      ? 'Revealed Replay'
-      : session.scenarioId
-        ? 'Historic Campaign'
-        : `${durationDays}D Random Replay`;
-    const rankSegment =
-      rank && totalRanked ? ` · Global Rank #${rank}/${totalRanked}` : '';
+    const headline = session.isBlindReveal
+      ? `🎯 Historical Reveal on ${PRODUCT_NAME}`
+      : `🎯 Market Replay on ${PRODUCT_NAME}`;
     const hashtag =
       spec.symbol === 'XAUUSD'
         ? '#TraderTrainer #XAUUSD #Gold'
         : spec.symbol === 'US100'
           ? '#TraderTrainer #US100 #Nasdaq'
           : spec.symbol === 'US500'
-            ? '#TraderTrainer #US500 #SPX #SPY'
+            ? '#TraderTrainer #US500 #SPX'
             : spec.symbol === 'CN50'
               ? '#TraderTrainer #CN50 #ChinaA50'
               : '#TraderTrainer #BTC #CryptoTrading';
-    return [
-      `Just finished a ${spec.symbol} replay session on ${PRODUCT_NAME} — "${sessionTitle}" (${modeTag})${rankSegment}`,
-      `Return ${formatPct(stats.returnPct)} (${formatUSDT(stats.netPnl, true)} ${spec.quoteUnit}) | Max DD -${stats.maxDrawdownPct.toFixed(2)}% | Win Rate ${stats.winRatePct.toFixed(1)}% | Payoff ${payoffText}`,
-      ``,
-      `${hashtag}`,
-      cardShareUrl,
-    ].join('\n');
+    const lines = [
+      headline,
+      titleWithSymbol,
+      '',
+      `📊 Return: ${formatPct(stats.returnPct)} (${formatUSDT(stats.netPnl, true)} ${spec.quoteUnit})`,
+      `🛡️ Max DD: -${stats.maxDrawdownPct.toFixed(2)}% · Win Rate ${stats.winRatePct.toFixed(1)}% · Payoff ${payoffText}`,
+    ];
+    if (rank && totalRanked) {
+      lines.push(`🏆 Global Rank: #${rank} / ${totalRanked}`);
+    }
+    lines.push('', hashtag, cardShareUrl);
+    return lines.join('\n');
   }
 
-  const modeTag = session.isBlindReveal
-    ? '高波动实战揭晓'
-    : session.scenarioId
-      ? '历史极端战役'
-      : `随机行情 ${durationDays} 天`;
-  const rankSegment =
-    rank && totalRanked ? ` · 全网收益排名 #${rank}/${totalRanked}` : '';
+  const headlineZh = session.isBlindReveal
+    ? `🎯 ${PRODUCT_NAME} 历史剧本揭晓`
+    : `🎯 刚在 ${PRODUCT_NAME} 完成一局历史实战`;
   const hashtagZh =
     spec.symbol === 'XAUUSD'
-      ? '#TraderTrainer #XAUUSD #现货黄金 #交易复盘'
+      ? '#TraderTrainer #XAUUSD #现货黄金'
       : spec.symbol === 'US100'
-        ? '#TraderTrainer #US100 #纳斯达克 #交易复盘'
+        ? '#TraderTrainer #US100 #纳斯达克'
         : spec.symbol === 'US500'
-          ? '#TraderTrainer #US500 #标普500 #SPY #交易复盘'
+          ? '#TraderTrainer #US500 #标普500'
           : spec.symbol === 'CN50'
-            ? '#TraderTrainer #CN50 #A50 #A股 #交易复盘'
-            : '#TraderTrainer #BTC #CryptoTrading #交易复盘';
+            ? '#TraderTrainer #CN50 #A50 #A股'
+            : '#TraderTrainer #BTC #CryptoTrading';
 
   const lines = [
-    `刚在 ${PRODUCT_NAME} 完成一局 ${spec.symbol}（${spec.nameZh}）历史实战「${sessionTitle}」(${modeTag})${rankSegment}`,
-    `总收益率 ${formatPct(stats.returnPct)}（净盈亏 ${formatUSDT(stats.netPnl, true)} ${spec.quoteUnit}）| 最大回撤 -${stats.maxDrawdownPct.toFixed(2)}% | 胜率 ${stats.winRatePct.toFixed(1)}% | 盈亏比 ${payoffText}`,
-    ``,
-    hashtagZh,
-    cardShareUrl,
+    headlineZh,
+    titleWithSymbol,
+    '',
+    `📊 收益率：${formatPct(stats.returnPct)}（${formatUSDT(stats.netPnl, true)} ${spec.quoteUnit}）`,
+    `🛡️ 最大回撤：-${stats.maxDrawdownPct.toFixed(2)}% · 胜率 ${stats.winRatePct.toFixed(1)}% · 盈亏比 ${payoffText}`,
   ];
+  if (rank && totalRanked) {
+    lines.push(`🏆 全网排名：#${rank} / ${totalRanked}`);
+  }
+  lines.push('', hashtagZh, cardShareUrl);
 
   return lines.join('\n');
 }
