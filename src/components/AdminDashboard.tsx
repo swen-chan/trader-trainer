@@ -261,6 +261,17 @@ export const AdminDashboard: React.FC = () => {
       base: Math.max(1, s.settledSessions),
       sub: `${tr('上榜', 'LB')} ${s.leaderboardSubmits} · ${tr('导出', 'CSV')} ${s.statementExports} · ${tr('分享', 'Share')} ${s.shareClicks}`,
     },
+    {
+      label: tr('合作返佣点击 (Affiliate)', 'Partner Clicks (Affiliate)'),
+      value: s.affiliateClicks ?? 0,
+      base: Math.max(1, s.settledSessions),
+      sub:
+        Object.keys(s.affiliateByPartner ?? {}).length > 0
+          ? Object.entries(s.affiliateByPartner ?? {})
+              .map(([k, v]) => `${k.toUpperCase()} ${v}`)
+              .join(' · ')
+          : tr('Binance / OKX 实盘入口点击', 'Binance / OKX settlement links'),
+    },
   ];
 
   return (

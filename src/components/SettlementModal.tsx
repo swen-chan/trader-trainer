@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUpRight,
   Award,
   Check,
   Copy,
@@ -22,6 +23,7 @@ import {
   submitLeaderboardScore,
 } from '../data/leaderboardService';
 import { formatAssetPrice, getAssetSpec } from '../data/assets';
+import { AFFILIATE_PARTNERS, getAffiliateUrl } from '../data/affiliates';
 import { getScenarioById } from '../data/scenarios';
 import { trackEvent } from '../data/telemetryService';
 import { ReplaySession } from '../types/trading';
@@ -544,6 +546,39 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                 <Home size={13} />
                 <span>{tr('首页', 'Home')}</span>
               </button>
+            </div>
+          </div>
+
+          {/* Subtle Transparent Live-Trading Partner Strip */}
+          <div className="settlement-partner-strip">
+            <span className="partner-strip-label">
+              {tr(
+                '实盘演练 · 通过合作链接注册支持免费运营',
+                'Ready to trade live? Support free Trader Trainer via partner links'
+              )}
+            </span>
+            <div className="partner-strip-links">
+              {AFFILIATE_PARTNERS.map((partner) => (
+                <a
+                  key={partner.id}
+                  href={getAffiliateUrl(partner, lang)}
+                  target="_blank"
+                  rel="noopener noreferrer sponsored"
+                  className={`partner-link-pill partner-${partner.id}`}
+                  title={`${partner.name} · Ref ${partner.code}`}
+                  onClick={() => {
+                    trackEvent({
+                      eventType: 'affiliate_click',
+                      symbol: session.symbol,
+                      sessionId: session.id,
+                      metaFlag: partner.id,
+                    });
+                  }}
+                >
+                  <span>{lang === 'en' ? partner.ctaEn : partner.ctaZh}</span>
+                  <ArrowUpRight size={12} />
+                </a>
+              ))}
             </div>
           </div>
         </div>

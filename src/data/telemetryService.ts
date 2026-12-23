@@ -12,7 +12,8 @@ export type TelemetryEventType =
   | 'session_settled'
   | 'leaderboard_submit'
   | 'statement_export'
-  | 'share_click';
+  | 'share_click'
+  | 'affiliate_click';
 
 export interface TelemetryEventPayload {
   eventType: TelemetryEventType;
@@ -52,6 +53,8 @@ export interface AdminTelemetryResponse {
     leaderboardSubmits: number;
     statementExports: number;
     shareClicks: number;
+    affiliateClicks?: number;
+    affiliateByPartner?: Record<string, number>;
     d1RetentionPct: number | null;
     d1CohortSize: number;
     d7RetentionPct: number | null;

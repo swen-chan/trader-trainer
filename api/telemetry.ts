@@ -12,7 +12,8 @@ export type TelemetryEventType =
   | 'session_settled'
   | 'leaderboard_submit'
   | 'statement_export'
-  | 'share_click';
+  | 'share_click'
+  | 'affiliate_click';
 
 export interface TelemetryEventInput {
   visitorId: string;
@@ -63,6 +64,7 @@ const ALLOWED_EVENTS = new Set<string>([
   'leaderboard_submit',
   'statement_export',
   'share_click',
+  'affiliate_click',
 ]);
 
 const ALLOWED_SYMBOLS = new Set<string>(['BTCUSDT', 'XAUUSD', 'US100', 'US500', 'CN50']);
@@ -349,6 +351,8 @@ function aggregateDashboard(
   let resumedSessions = 0;
   let statementExports = 0;
   let shareClicks = 0;
+  let affiliateClicks = 0;
+  const affiliateByPartner: Record<string, number> = {};
 
   // Breakdowns inside window
   const symbolStats = new Map<
@@ -499,6 +503,10 @@ function aggregateDashboard(
       statementExports++;
     } else if (ev.eventType === 'share_click') {
       shareClicks++;
+    } else if (ev.eventType === 'affiliate_click') {
+      affiliateClicks++;
+      const pKey = (ev.metaFlag || 'other').toLowerCase();
+      affiliateByPartner[pKey] = (affiliateByPartner[pKey] || 0) + 1;
     }
   }
 
@@ -616,6 +624,8 @@ function aggregateDashboard(
       leaderboardSubmits: leaderboardSessionIds.size,
       statementExports,
       shareClicks,
+      affiliateClicks,
+      affiliateByPartner,
       d1RetentionPct: d1CohortSize > 0 ? Number(((d1Retained / d1CohortSize) * 100).toFixed(1)) : null,
       d1CohortSize,
       d7RetentionPct: d7CohortSize > 0 ? Number(((d7Retained / d7CohortSize) * 100).toFixed(1)) : null,

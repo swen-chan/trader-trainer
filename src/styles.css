@@ -8836,3 +8836,60 @@ input {
     margin-left: 0;
   }
 }
+
+/* Subtle Settlement Partner Strip */
+.settlement-partner-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid #1b2029;
+}
+
+.partner-strip-label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.partner-strip-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.partner-link-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 3px;
+  border: 1px solid #2b3240;
+  background: #11151d;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.partner-link-pill:hover {
+  color: var(--text-primary);
+  background: #171c26;
+  border-color: #525d72;
+}
+
+.partner-link-pill.partner-binance:hover {
+  border-color: rgba(240, 185, 11, 0.55);
+  color: #f3c649;
+}
+
+.partner-link-pill.partner-okx:hover {
+  border-color: rgba(242, 244, 247, 0.55);
+  color: #ffffff;
+}
