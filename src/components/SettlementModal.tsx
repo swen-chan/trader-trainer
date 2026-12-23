@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -14,12 +14,11 @@ import {
   RotateCcw,
   Sparkles,
   Trophy,
-  Upload,
   X,
 } from 'lucide-react';
 import { computeSessionAnalytics } from '../engine/analytics';
 import {
-  loadSavedUsername,
+  getOrCreateDefaultUsername,
   submitLeaderboardScore,
 } from '../data/leaderboardService';
 import { formatAssetPrice, getAssetSpec } from '../data/assets';
@@ -87,11 +86,10 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   const [noteInput, setNoteInput] = useState<string>(session.reviewNote ?? '');
   const [noteSaved, setNoteSaved] = useState<boolean>(false);
 
-  // Leaderboard submission state
-  const [username, setUsername] = useState<string>(() => loadSavedUsername());
-  const [submittingLb, setSubmittingLb] = useState<boolean>(false);
-  const [lbError, setLbError] = useState<string | null>(null);
+  // Auto-assigned trader handle & automatic leaderboard sync state
+  const [username] = useState<string>(() => getOrCreateDefaultUsername());
   const [lbResult, setLbResult] = useState<{ rank: number; totalCount: number } | null>(null);
+  const autoSubmittedSessionRef = useRef<string | null>(null);
 
   // Auto-generated Battle Card state
   const [generatingCard, setGeneratingCard] = useState<boolean>(true);
@@ -237,12 +235,88 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     }
   };
 
+  const durationDays = Math.max(
+    1,
+    Math.round((session.endTime - session.startTime) / 86400)
+  );
+
+  // Automatically upload settled session with >=1 trade to the global leaderboard
+  useEffect(() => {
+    if (stats.totalExecutions < 1) return;
+    if (autoSubmittedSessionRef.current === session.id) return;
+    autoSubmittedSessionRef.current = session.id;
+    let cancelled = false;
+
+    void submitLeaderboardScore({
+      id: session.id,
+      username,
+      symbol: getAssetSpec(session.symbol).symbol,
+      mode: session.scenarioId ? 'SCENARIO' : 'RANDOM',
+      scenarioId: session.scenarioId,
+      sessionLabel: localizedDefaultName,
+      durationDays,
+      returnPct: stats.returnPct,
+      netPnl: stats.netPnl,
+      maxDrawdownPct: stats.maxDrawdownPct,
+      winRatePct: stats.winRatePct,
+      payoffRatio: Number.isFinite(stats.payoffRatio) ? stats.payoffRatio : 0,
+      closedTradeCount: stats.closedTradeCount,
+      totalExecutions: stats.totalExecutions,
+    }).then((res) => {
+      if (cancelled || !res.ok) return;
+      setLbResult({ rank: res.rank ?? 1, totalCount: res.totalCount ?? 1 });
+      trackEvent({
+        eventType: 'leaderboard_submit',
+        symbol: session.symbol,
+        sessionId: session.id,
+        metaFlag: 'auto',
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    session.id,
+    session.symbol,
+    session.scenarioId,
+    username,
+    localizedDefaultName,
+    durationDays,
+    stats,
+  ]);
+
   const handleSaveName = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!nameInput.trim()) return;
-    onRenameSession(nameInput.trim());
+    const trimmed = nameInput.trim();
+    if (!trimmed) return;
+    onRenameSession(trimmed);
     setJustSaved(true);
     setTimeout(() => setJustSaved(false), 2000);
+
+    // Keep leaderboard label synced silently if user renames this archive
+    if (stats.totalExecutions >= 1) {
+      void submitLeaderboardScore({
+        id: session.id,
+        username,
+        symbol: getAssetSpec(session.symbol).symbol,
+        mode: session.scenarioId ? 'SCENARIO' : 'RANDOM',
+        scenarioId: session.scenarioId,
+        sessionLabel: trimmed,
+        durationDays,
+        returnPct: stats.returnPct,
+        netPnl: stats.netPnl,
+        maxDrawdownPct: stats.maxDrawdownPct,
+        winRatePct: stats.winRatePct,
+        payoffRatio: Number.isFinite(stats.payoffRatio) ? stats.payoffRatio : 0,
+        closedTradeCount: stats.closedTradeCount,
+        totalExecutions: stats.totalExecutions,
+      }).then((res) => {
+        if (res.ok) {
+          setLbResult({ rank: res.rank ?? 1, totalCount: res.totalCount ?? 1 });
+        }
+      });
+    }
   };
 
   const handleSaveNote = (e: React.FormEvent) => {
@@ -269,44 +343,6 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     });
     setExportedCsvOk(true);
     window.setTimeout(() => setExportedCsvOk(false), 1800);
-  };
-
-  const durationDays = Math.max(
-    1,
-    Math.round((session.endTime - session.startTime) / 86400)
-  );
-
-  const handleSubmitLeaderboard = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLbError(null);
-    setSubmittingLb(true);
-    const res = await submitLeaderboardScore({
-      id: session.id,
-      username,
-      symbol: getAssetSpec(session.symbol).symbol,
-      mode: session.scenarioId ? 'SCENARIO' : 'RANDOM',
-      scenarioId: session.scenarioId,
-      sessionLabel: effectiveTitle,
-      durationDays,
-      returnPct: stats.returnPct,
-      netPnl: stats.netPnl,
-      maxDrawdownPct: stats.maxDrawdownPct,
-      winRatePct: stats.winRatePct,
-      payoffRatio: Number.isFinite(stats.payoffRatio) ? stats.payoffRatio : 0,
-      closedTradeCount: stats.closedTradeCount,
-      totalExecutions: stats.totalExecutions,
-    });
-    setSubmittingLb(false);
-    if (!res.ok) {
-      setLbError(res.error || tr('提交失败，请稍后重试', 'Submission failed, please retry'));
-      return;
-    }
-    setLbResult({ rank: res.rank ?? 1, totalCount: res.totalCount ?? 1 });
-    trackEvent({
-      eventType: 'leaderboard_submit',
-      symbol: session.symbol,
-      sessionId: session.id,
-    });
   };
 
   // Build clean SVG path for equity curve in deep review view
@@ -362,9 +398,17 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                   : tr('本局训练已结算 · 战绩卡', 'SESSION SETTLED · BATTLE CARD')}
               </span>
               {lbResult && (
-                <span className="card-rank-chip">
-                  RANK #{lbResult.rank} / {lbResult.totalCount}
-                </span>
+                <button
+                  type="button"
+                  className="card-rank-chip"
+                  onClick={onOpenLeaderboard}
+                  title={tr('已自动上榜 · 点击查看全网排行榜', 'Auto-ranked · Click to view leaderboard')}
+                >
+                  <Trophy size={10} />
+                  <span>
+                    RANK #{lbResult.rank} / {lbResult.totalCount}
+                  </span>
+                </button>
               )}
             </div>
             <button
@@ -499,7 +543,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             >
               <FileText size={13} />
               <span>
-                {tr('写复盘笔记 · 排行与明细', 'Write Note · Rank & Details')}
+                {tr('复盘笔记与成交明细', 'Notes & Trade Details')}
               </span>
               {noteInput.trim().length > 0 && <span className="subtle-dot" />}
             </button>
@@ -575,6 +619,19 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                     });
                   }}
                 >
+                  {partner.id === 'binance' ? (
+                    <svg className="partner-brand-mark" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12 2.5 6.85 7.65l1.95 1.95L12 6.4l3.2 3.2 1.95-1.95L12 2.5Zm-7.55 7.55L2.5 12l1.95 1.95L6.4 12l-1.95-1.95ZM12 9.25 9.25 12 12 14.75 14.75 12 12 9.25Zm7.55.8L17.6 12l1.95 1.95L21.5 12l-1.95-1.95ZM8.8 14.4 6.85 16.35 12 21.5l5.15-5.15-1.95-1.95L12 17.6l-3.2-3.2Z" />
+                    </svg>
+                  ) : (
+                    <svg className="partner-brand-mark" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <rect x="2" y="2" width="6.2" height="6.2" rx="1" />
+                      <rect x="15.8" y="2" width="6.2" height="6.2" rx="1" />
+                      <rect x="8.9" y="8.9" width="6.2" height="6.2" rx="1" />
+                      <rect x="2" y="15.8" width="6.2" height="6.2" rx="1" />
+                      <rect x="15.8" y="15.8" width="6.2" height="6.2" rx="1" />
+                    </svg>
+                  )}
                   <span>{lang === 'en' ? partner.ctaEn : partner.ctaZh}</span>
                   <ArrowUpRight size={12} />
                 </a>
@@ -652,10 +709,10 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
           />
         </form>
 
-        {/* Post-Session Custom Archive Naming */}
+        {/* Post-Session Custom Archive Naming (Optional) */}
         <form className="settlement-rename-bar" onSubmit={handleSaveName}>
           <label>
-            <Edit3 size={13} /> {tr('复盘存档命名：', 'Archive Name:')}
+            <Edit3 size={13} /> {tr('存档名称（可选）：', 'Archive Name (Optional):')}
           </label>
           <input
             type="text"
@@ -665,8 +722,8 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
               setJustSaved(false);
             }}
             placeholder={tr(
-              '为本次复盘起个名字（如：突破追高复盘 / 顺势纪律局）',
-              'Name this session (e.g. Breakout Discipline / Range Fade)'
+              '不修改则默认保留本局事件名与时间线',
+              'Leave unchanged to keep default session name & timeline'
             )}
           />
           <button type="submit" className={justSaved ? 'saved' : ''}>
@@ -678,71 +735,17 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
               tr('保存名称', 'Save Name')
             )}
           </button>
-        </form>
-
-        {/* Submit to Online Leaderboard Card */}
-        <div className="lb-submit-card">
-          <div className="lb-submit-left">
-            <Trophy size={17} />
-            <div>
-              <strong>{tr('提交本局战绩至全网排行榜', 'Submit Score to Global Leaderboard')}</strong>
-              <small>
-                {stats.totalExecutions === 0
-                  ? tr(
-                      '本局尚无成交记录，至少成交 1 笔后可参与排名',
-                      'No trades executed — execute at least 1 trade to rank'
-                    )
-                  : tr(
-                      '上榜后返回「战绩卡」，卡片将自动印上你的全网排名徽章',
-                      'Rank badge will automatically appear on your Battle Card once submitted'
-                    )}
-              </small>
-            </div>
-          </div>
-
-          <form className="lb-submit-form" onSubmit={handleSubmitLeaderboard}>
-            <input
-              type="text"
-              maxLength={20}
-              value={username}
-              onChange={(e) => {
-                setUsername(e.target.value);
-                setLbError(null);
-              }}
-              placeholder={tr('输入自定义用户名 (2~20字)', 'Trader handle (2–20 chars)')}
-              disabled={stats.totalExecutions === 0 || submittingLb}
-            />
-            <button
-              type="submit"
-              className="lb-submit-btn"
-              disabled={stats.totalExecutions === 0 || submittingLb}
-            >
-              <Upload size={13} />{' '}
-              {submittingLb
-                ? tr('提交中...', 'Submitting...')
-                : lbResult
-                  ? tr('更新上榜', 'Update')
-                  : tr('提交上榜', 'Submit')}
-            </button>
+          {lbResult && (
             <button
               type="button"
               className="lb-view-btn"
               onClick={onOpenLeaderboard}
             >
-              {tr('查看榜单', 'Leaderboard')}
+              <Trophy size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
+              {tr(`榜单 #${lbResult.rank}`, `Rank #${lbResult.rank}`)}
             </button>
-          </form>
-
-          {lbError && <div className="lb-inline-error">{lbError}</div>}
-          {lbResult && (
-            <div className="lb-inline-success">
-              {tr(
-                `已上榜 · 当前全网收益排名 #${lbResult.rank}（共 ${lbResult.totalCount} 条成绩）— 返回战绩卡即可带排名分享`,
-                `Ranked #${lbResult.rank} globally out of ${lbResult.totalCount} — switch back to Battle Card to share with your rank`
-              )}
-            </div>
           )}
-        </div>
+        </form>
 
         {/* Core KPI Grid */}
         <div className="kpi-grid">

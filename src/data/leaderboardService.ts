@@ -75,6 +75,15 @@ export function saveUsername(name: string): void {
   }
 }
 
+export function getOrCreateDefaultUsername(): string {
+  const saved = loadSavedUsername().replace(/[<>&"'`]/g, '').trim();
+  if (saved.length >= 2) return saved.slice(0, 20);
+  const tag = Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, 'X');
+  const generated = `Trader#${tag}`;
+  saveUsername(generated);
+  return generated;
+}
+
 function readLocalEntries(): LeaderboardEntry[] {
   try {
     const raw = localStorage.getItem(LOCAL_LB_KEY);

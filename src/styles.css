@@ -8302,13 +8302,25 @@ input {
 }
 
 .card-rank-chip {
-  padding: 2px 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
   border-radius: 2px;
+  border: none;
   background: #f2f4f7;
   color: #090a0c;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: filter 0.12s ease, transform 0.12s ease;
+}
+
+.card-rank-chip:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
 }
 
 .settlement-card-canvas-wrap {
@@ -8837,59 +8849,76 @@ input {
   }
 }
 
-/* Subtle Settlement Partner Strip */
+/* Subtle Settlement Partner Strip (Harmonious Brand Accents) */
 .settlement-partner-strip {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 9px 12px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid #1b2029;
+  padding: 10px 13px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid #202631;
 }
 
 .partner-strip-label {
   font-size: 11.5px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .partner-strip-links {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   flex-wrap: wrap;
 }
 
 .partner-link-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
   border-radius: 3px;
-  border: 1px solid #2b3240;
-  background: #11151d;
-  color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   text-decoration: none;
-  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+  transition: transform 0.12s ease, border-color 0.14s ease, color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
 }
 
-.partner-link-pill:hover {
-  color: var(--text-primary);
-  background: #171c26;
-  border-color: #525d72;
+.partner-brand-mark {
+  flex-shrink: 0;
 }
 
-.partner-link-pill.partner-binance:hover {
-  border-color: rgba(240, 185, 11, 0.55);
+/* Binance: Refined Obsidian Amber-Gold (#F0B90B) */
+.partner-link-pill.partner-binance {
+  background: rgba(240, 185, 11, 0.13);
+  border: 1px solid rgba(240, 185, 11, 0.44);
   color: #f3c649;
 }
 
+.partner-link-pill.partner-binance:hover {
+  background: rgba(240, 185, 11, 0.22);
+  border-color: #f0b90b;
+  color: #ffd75e;
+  box-shadow: 0 0 14px rgba(240, 185, 11, 0.16);
+  transform: translateY(-1px);
+}
+
+/* OKX: Refined Obsidian Monochrome Stark White (#FFFFFF) + Subtle Lime Accent on Hover */
+.partner-link-pill.partner-okx {
+  background: rgba(242, 244, 247, 0.09);
+  border: 1px solid rgba(242, 244, 247, 0.36);
+  color: #f2f4f7;
+}
+
 .partner-link-pill.partner-okx:hover {
-  border-color: rgba(242, 244, 247, 0.55);
+  background: rgba(242, 244, 247, 0.17);
+  border-color: #ffffff;
   color: #ffffff;
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.12);
+  transform: translateY(-1px);
 }
