@@ -164,6 +164,17 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   const prefetchedKeyRef = useRef<Set<string>>(new Set());
   const savedUsername = useMemo(() => loadSavedUsername(), []);
   const activeSpec = ASSET_SPECS[selectedSymbol];
+  const queuedDurationDays = useMemo(() => {
+    const preset =
+      queuedQuickScenario && (queuedQuickScenario.symbol ?? 'BTCUSDT') === selectedSymbol
+        ? queuedQuickScenario
+        : symbolScenarios[0];
+    if (!preset) return 7;
+    const startMs = Date.parse(`${preset.startDate}T00:00:00Z`);
+    const endMs = Date.parse(`${preset.endDate}T00:00:00Z`);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return 7;
+    return Math.max(1, Math.round((endMs - startMs) / 86400000) + 1);
+  }, [queuedQuickScenario, selectedSymbol, symbolScenarios]);
 
   const handleSelectSymbol = (sym: MarketSymbol) => {
     setSelectedSymbol(sym);
@@ -393,15 +404,20 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 )}
               </div>
               <h2>
-                {tr(
-                  `快速开局 · ${activeSpec.symbol} 高波动实战`,
-                  `Quick Play · ${activeSpec.symbol} High-Volatility Drill`
-                )}
+                <span>
+                  {tr(
+                    `快速开局 · ${activeSpec.symbol} 实战`,
+                    `Quick Play · ${activeSpec.symbol}`
+                  )}
+                </span>
+                <span className="quickplay-span-chip">
+                  {tr(`本局 ${queuedDurationDays} 天`, `${queuedDurationDays}D SPAN`)}
+                </span>
               </h2>
               <p>
                 {tr(
-                  '随机抽取一段真实高波动历史大行情，告别死鱼横盘。盘中隐藏具体日期与事件名，保留真实报价与盘感，结算瞬间揭晓历史剧本，随时可重刷练熟。',
-                  'Jump straight into a curated high-volatility historical window — no flat sideways chop. Calendar dates & event names stay hidden until settlement reveal, with full real prices and instant replay.'
+                  '随机抽取一段真实高波动历史大行情，盘中隐藏具体日期与事件名。结算揭晓历史剧本，随时可重刷练习。',
+                  'Draws a real high-volatility historical window with dates & event title hidden until settlement. Reveal the scenario at the end and replay anytime.'
                 )}
               </p>
               <div className="quickplay-specs">

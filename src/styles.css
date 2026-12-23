@@ -8668,12 +8668,31 @@ input {
 }
 
 .quickplay-copy h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
   font-family: var(--font-display);
   font-size: 20px;
   font-weight: 700;
   color: var(--text-primary);
   letter-spacing: -0.015em;
   margin: 0;
+}
+
+.quickplay-span-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 2px;
+  background: rgba(242, 244, 247, 0.07);
+  border: 1px solid #2e3645;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--text-secondary);
 }
 
 .quickplay-copy p {
