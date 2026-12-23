@@ -168,7 +168,7 @@ export const ShareResultButton: React.FC<ShareResultButtonProps> = ({
     });
     // Open target platform synchronously in click handler to avoid popup blockers
     if (platform === 'twitter') {
-      const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareCopy)}`;
+      const url = `https://x.com/intent/post?text=${encodeURIComponent(shareCopy)}`;
       window.open(url, '_blank', 'noopener,noreferrer');
     } else {
       window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');

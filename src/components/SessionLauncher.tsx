@@ -468,8 +468,8 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
               <SlidersHorizontal size={13} />
               <span>
                 {tr(
-                  `自选经典战役 (${symbolScenarios.length}) · 自定义年份跨度与持仓模式`,
-                  `Pick Historic Campaign (${symbolScenarios.length}) · Custom Span & Position Mode`
+                  '自定义行情、年份跨度与持仓模式',
+                  'Custom Market, Span & Position Mode'
                 )}
               </span>
             </span>

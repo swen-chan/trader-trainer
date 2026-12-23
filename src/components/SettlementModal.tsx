@@ -222,7 +222,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
       metaFlag: 'twitter',
     });
     // Open X compose synchronously in click handler to avoid popup blockers
-    const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(shareCopy)}`;
+    const url = `https://x.com/intent/post?text=${encodeURIComponent(shareCopy)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
 
     if (cardAsset) {
