@@ -2,6 +2,32 @@
 
 All notable changes to **Trader Trainer** will be documented in this file.
 
+## [0.5.0] - 2026-12-23
+
+**1-Click Quick Play, Instant Battle Card Settlement, Dynamic X Cards & Resizable Workspace** — Faster jump-in replay with hidden-event reveals and instant replay loops, battle-card-first settlement with automatic global ranking and live X card previews, top horizontal market news ticker, resizable account & macro panels, and paginated global leaderboard.
+
+### Added
+- **1-Click Quick Play & Historical Reveal**:
+  - Streamlined the launcher to a 1-click **Quick Play** entry per asset that draws from our expanded **30-event high-volatility campaign pool**, keeping dates and event titles hidden during live play and revealing the historical event upon settlement.
+  - Added one-click **Next Round** and **Replay Same** actions at settlement so traders can jump into a fresh drill or practice the same window again immediately.
+  - Kept custom campaign selection, random year/span controls, and position mode neatly tucked in a collapsible custom drawer.
+- **Battle-Card-First Settlement & Dynamic X Share Cards**:
+  - Settlement now opens directly into the centerpiece high-res **Battle Card** (with event headline, return %, equity curve, discipline KPIs, and rank badge), backed by one-click **Copy Image**, **Share on X**, and **Next Round**.
+  - Added server-rendered dynamic **X / Open Graph Battle Cards** (`/share` + `/api/og-card`) and a brand homepage card so sharing on X automatically renders a full battle card preview with clean formatted copy and zero popup blocking.
+  - Added **Session Review Notes** inside the optional deep review panel alongside custom archive naming, execution locate, and CSV statement export.
+- **Top Horizontal Market News Ticker**:
+  - Replaced bottom-right news popups with a sleek horizontal scrolling **Market News** bar directly above the candlestick chart, featuring hover-pause, manual pause/resume, relative-day masking during Quick Play, and one-click access to the full wire.
+- **Resizable & Collapsible Workspace Panels**:
+  - Added drag-to-resize handles and one-click collapse toggles for both the bottom **Positions / Orders / History / Calendar** panel and the top-right **Macro & US Equities** bar (defaulting to a compact 1-line summary above the order ticket).
+- **Paginated Global Leaderboard & Auto-Ranking**:
+  - Settled sessions with at least 1 execution now automatically sync to the Global Leaderboard without manual form friction.
+  - Expanded leaderboard capacity to **2,000 entries** with clean pagination (`Prev / Next`).
+
+### Improved
+- **Clearer Trading & Live-Execution Polish**:
+  - Clarified Order Panel position mode labels to **Long & Short** / **One-Way Only** (`允许双向交易` / `仅允许单向持仓`).
+  - Added direct **Live Trading** shortcuts (Binance / OKX) at the bottom of the settlement card.
+
 ## [0.4.2] - 2026-12-21
 
 **Precision Charting Feel, Continuous Playback Slider, `1m` Scalping & Post-Settlement Statements** — TradingView-grade OHLC Magnet Mode, `Shift` 0°/45°/90° angle locking & Measure Ruler, continuous 4-stop playback speed slider (`1s=1m` – `1s=1h`), `1m` candlestick timeframe, synced main/sub-pane crosshair time axis, one-click post-settlement CSV/Excel statement export, and official migration to `tradertrainer.app`.
