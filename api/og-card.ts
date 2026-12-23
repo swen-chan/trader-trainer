@@ -63,6 +63,143 @@ function parseEquityCurve(raw: string | null): number[] {
 
 export async function GET(request: Request): Promise<Response> {
   const { searchParams } = new URL(request.url);
+  const h = React.createElement;
+
+  // Brand homepage OG card (?mode=home) so sharing https://tradertrainer.app shows a crisp logo card
+  if (searchParams.get('mode') === 'home') {
+    const homeTree = h(
+      'div',
+      {
+        style: {
+          width: '1200px',
+          height: '630px',
+          display: 'flex',
+          background: '#090A0C',
+          color: '#F2F4F7',
+          padding: '32px 44px',
+          fontFamily: 'sans-serif',
+        },
+      },
+      h(
+        'div',
+        {
+          style: {
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            border: '1px solid #222730',
+            padding: '44px 52px',
+            background:
+              'radial-gradient(circle at 18% 24%, rgba(0,208,132,0.12), #090A0C 56%)',
+          },
+        },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: '18px' } },
+            h(
+              'svg',
+              { width: 58, height: 58, viewBox: '0 0 64 64' },
+              h('path', {
+                d: 'M 11 32 A 21 21 0 1 0 32 11',
+                fill: 'none',
+                stroke: '#F2F4F7',
+                strokeWidth: '4',
+                strokeLinecap: 'square',
+              }),
+              h('polyline', {
+                points: '38,5 31,11 38,17',
+                fill: 'none',
+                stroke: '#F2F4F7',
+                strokeWidth: '4',
+                strokeLinecap: 'square',
+              }),
+              h('rect', { x: 22, y: 27, width: 7, height: 12, fill: '#F2F4F7' }),
+              h('rect', { x: 34, y: 23, width: 7, height: 13, fill: '#00D084' })
+            ),
+            h(
+              'div',
+              { style: { display: 'flex', flexDirection: 'column', gap: '4px' } },
+              h('div', { style: { fontSize: '30px', fontWeight: 700, letterSpacing: '0.03em' } }, 'TRADER TRAINER'),
+              h('div', { style: { fontSize: '14px', color: '#00D084', letterSpacing: '0.1em', fontWeight: 700 } }, 'MARKET REPLAY WORKBENCH · 2019 — 2026')
+            )
+          ),
+          h(
+            'div',
+            {
+              style: {
+                padding: '7px 14px',
+                borderRadius: '3px',
+                border: '1px solid #2A303B',
+                background: '#12151B',
+                color: '#D5DCE6',
+                fontSize: '14px',
+                fontWeight: 700,
+              },
+            },
+            '1M ENGINE · ZERO LOOKAHEAD'
+          )
+        ),
+        h(
+          'div',
+          { style: { display: 'flex', flexDirection: 'column', gap: '18px' } },
+          h(
+            'div',
+            { style: { fontSize: '56px', fontWeight: 700, lineHeight: 1.12, letterSpacing: '-0.02em' } },
+            'Step back into real historical markets. Forge steel discipline.'
+          ),
+          h(
+            'div',
+            { style: { fontSize: '22px', color: '#8A93A2', lineHeight: 1.45 } },
+            'Multi-timeframe bar replay from 1-minute historical feeds · 30 iconic market campaigns · Hedge & One-Way margin execution'
+          )
+        ),
+        h(
+          'div',
+          {
+            style: {
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              paddingTop: '20px',
+              borderTop: '1px solid #1C2028',
+            },
+          },
+          h(
+            'div',
+            { style: { display: 'flex', gap: '10px' } },
+            ...['BTCUSDT', 'XAUUSD', 'US100', 'US500', 'CN50'].map((s) =>
+              h(
+                'div',
+                {
+                  key: s,
+                  style: {
+                    padding: '6px 12px',
+                    borderRadius: '3px',
+                    background: '#11151D',
+                    border: '1px solid #242B37',
+                    fontSize: '14px',
+                    fontWeight: 700,
+                    color: '#D5DCE6',
+                  },
+                },
+                s
+              )
+            )
+          ),
+          h('div', { style: { fontSize: '22px', fontWeight: 700, color: '#00D084' } }, 'tradertrainer.app')
+        )
+      )
+    );
+
+    const homeResp = new ImageResponse(homeTree, { width: 1200, height: 630 });
+    homeResp.headers.set('Cache-Control', 'public, max-age=86400');
+    return homeResp;
+  }
 
   const symRaw = (searchParams.get('sym') || 'BTCUSDT').toUpperCase();
   const sym = ['BTCUSDT', 'XAUUSD', 'US100', 'US500', 'CN50'].includes(symRaw)
@@ -139,8 +276,6 @@ export async function GET(request: Request): Promise<Response> {
     .join(' ');
   const lastX = eqPoints.length >= 2 ? toX(eqPoints.length - 1, eqPoints.length) : padX;
   const lastY = eqPoints.length >= 2 ? toY(eqPoints[eqPoints.length - 1]) : baselineY;
-
-  const h = React.createElement;
 
   const modePillText =
     mode === 'REVEAL'

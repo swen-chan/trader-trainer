@@ -17,4 +17,17 @@ describe('api/og-card Node.js PNG renderer', () => {
     expect(buf[3]).toBe(0x47);
     expect(buf.length).toBeGreaterThan(5000);
   });
+
+  it('renders a valid 1200x630 PNG brand card for ?mode=home', async () => {
+    const req = new Request('https://tradertrainer.app/api/og-card?mode=home');
+    const res = await GET(req);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('image/png');
+    const buf = new Uint8Array(await res.arrayBuffer());
+    expect(buf[0]).toBe(0x89);
+    expect(buf[1]).toBe(0x50);
+    expect(buf[2]).toBe(0x4e);
+    expect(buf[3]).toBe(0x47);
+    expect(buf.length).toBeGreaterThan(5000);
+  });
 });

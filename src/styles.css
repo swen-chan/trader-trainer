@@ -9314,3 +9314,17 @@ input {
   color: var(--text-secondary);
   font-weight: 600;
 }
+
+.macro-widget-box.macro-top-dock {
+  margin-top: 0;
+  padding-top: 0;
+  padding-bottom: 8px;
+  border-top: none;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.macro-resizer-bar.macro-resizer-bottom {
+  margin-top: 4px;
+  margin-bottom: -6px;
+}

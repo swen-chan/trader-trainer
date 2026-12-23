@@ -49,9 +49,11 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
   const { lang, tr } = useI18n();
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('trader_trainer_macro_collapsed_v1') === '1';
+      const stored = localStorage.getItem('trader_trainer_macro_top_collapsed_v1');
+      if (stored === '0') return false;
+      return true; // Default compact collapsed bar at top-right so order controls stay prime
     } catch {
-      return false;
+      return true;
     }
   });
   const [listMaxHeight, setListMaxHeight] = useState<number | null>(() => {
@@ -69,7 +71,7 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
 
   useEffect(() => {
     try {
-      localStorage.setItem('trader_trainer_macro_collapsed_v1', collapsed ? '1' : '0');
+      localStorage.setItem('trader_trainer_macro_top_collapsed_v1', collapsed ? '1' : '0');
     } catch {
       // ignore
     }
@@ -83,7 +85,8 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
     document.body.style.userSelect = 'none';
 
     const onMove = (e: MouseEvent) => {
-      const delta = dragStartRef.current.startY - e.clientY;
+      // Located at top of sidebar: dragging downward increases height
+      const delta = e.clientY - dragStartRef.current.startY;
       const next = Math.max(72, Math.min(360, Math.round(dragStartRef.current.startH + delta)));
       setListMaxHeight(next);
     };
@@ -164,42 +167,17 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
   }, [snapshots]);
 
   return (
-    <div className={`macro-widget-box ${collapsed ? 'is-collapsed' : ''}`}>
-      {!collapsed && (
-        <div
-          className={`macro-resizer-bar ${isDraggingHeight ? 'dragging' : ''}`}
-          title={tr('上下拖动调节宏观面板高度（双击恢复默认）', 'Drag to resize macro panel (double-click to reset)')}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            dragStartRef.current = {
-              startY: e.clientY,
-              startH: listRef.current?.clientHeight ?? listMaxHeight ?? 180,
-            };
-            setIsDraggingHeight(true);
-          }}
-          onDoubleClick={() => {
-            setListMaxHeight(null);
-            try {
-              localStorage.removeItem('trader_trainer_macro_height_v1');
-            } catch {
-              // ignore
-            }
-          }}
-        >
-          <span className="h-resizer-grip" />
-        </div>
-      )}
-
+    <div className={`macro-widget-box macro-top-dock ${collapsed ? 'is-collapsed' : ''}`}>
       <div className="macro-widget-header">
         <button
           type="button"
           className="macro-widget-title-btn"
           onClick={() => setCollapsed((c) => !c)}
-          title={collapsed ? tr('展开宏观与美股环境', 'Expand macro monitor') : tr('收起宏观与美股环境', 'Collapse macro monitor')}
+          title={collapsed ? tr('展开宏观与美股完整列表', 'Expand full macro monitor') : tr('收起宏观与美股环境', 'Collapse macro monitor')}
         >
           <Globe size={13} />
           <span>{tr('宏观与美股环境', 'Macro & US Equities')}</span>
-          {collapsed ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          {collapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
         </button>
         <button
           type="button"
@@ -217,6 +195,7 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
           type="button"
           className="macro-collapsed-summary"
           onClick={() => setCollapsed(false)}
+          title={tr('点击展开完整 4 项宏观行情与迷你走势', 'Click to expand all 4 macro indicators')}
         >
           {snapshots.map((item) => (
             <span key={item.id} className="macro-mini-chip">
@@ -236,11 +215,12 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
           ))}
         </button>
       ) : (
-        <div
-          ref={listRef}
-          className="macro-rows-list"
-          style={listMaxHeight !== null ? { maxHeight: `${listMaxHeight}px`, overflowY: 'auto' } : undefined}
-        >
+        <>
+          <div
+            ref={listRef}
+            className="macro-rows-list"
+            style={listMaxHeight !== null ? { maxHeight: `${listMaxHeight}px`, overflowY: 'auto' } : undefined}
+          >
         {snapshots.map((item) => {
           const spark = buildSparklinePath(item.sparkline);
           const strokeColor = item.isRate
@@ -302,7 +282,30 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
             </button>
           );
         })}
-        </div>
+          </div>
+          <div
+            className={`macro-resizer-bar macro-resizer-bottom ${isDraggingHeight ? 'dragging' : ''}`}
+            title={tr('上下拖动调节宏观面板高度（双击恢复默认）', 'Drag to resize macro panel (double-click to reset)')}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              dragStartRef.current = {
+                startY: e.clientY,
+                startH: listRef.current?.clientHeight ?? listMaxHeight ?? 180,
+              };
+              setIsDraggingHeight(true);
+            }}
+            onDoubleClick={() => {
+              setListMaxHeight(null);
+              try {
+                localStorage.removeItem('trader_trainer_macro_height_v1');
+              } catch {
+                // ignore
+              }
+            }}
+          >
+            <span className="h-resizer-grip" />
+          </div>
+        </>
       )}
     </div>
   );

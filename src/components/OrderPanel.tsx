@@ -346,6 +346,15 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       className={`order-panel ${isMobileSheet ? 'mobile-sheet-panel' : ''}`}
       style={isMobileSheet ? { width: '100%' } : { width: `${widthPx}px` }}
     >
+      {/* Top-Right Compact Collapsible Macro Environment (desktop dock only) */}
+      {!isMobileSheet && (
+        <MacroMonitorWidget
+          currentClock={currentClock}
+          symbol={assetSpec.symbol}
+          onInspectView={onInspectMacro}
+        />
+      )}
+
       <div className="order-panel-header">
         <div className="margin-mode-switcher">
           <button
@@ -834,15 +843,6 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           </b>
         </div>
       </div>
-
-      {/* Bottom-Right Macro Environment & Live Breaking Wire (desktop dock only; mobile uses top banners) */}
-      {!isMobileSheet && (
-        <MacroMonitorWidget
-          currentClock={currentClock}
-          symbol={assetSpec.symbol}
-          onInspectView={onInspectMacro}
-        />
-      )}
     </aside>
   );
 };
