@@ -7535,12 +7535,13 @@ input {
 .pos-mode-pill {
   display: inline-flex;
   align-items: center;
-  height: 18px;
-  padding: 0 6px;
+  height: 19px;
+  padding: 0 7px;
   border-radius: 3px;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
   border: 1px solid rgba(148, 163, 184, 0.25);
   color: #94a3b8;
   background: rgba(148, 163, 184, 0.08);
@@ -9000,4 +9001,192 @@ input {
   color: var(--text-secondary);
   min-width: 52px;
   text-align: center;
+}
+
+/* ================= DESKTOP HORIZONTAL NEWS TICKER BAR ================= */
+.desktop-news-ticker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  background: #0b0d12;
+  border-bottom: 1px solid var(--border-subtle);
+  overflow: hidden;
+  user-select: none;
+}
+
+.dnt-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.dnt-label {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.dnt-pause-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 3px;
+  border: 1px solid #262d3a;
+  background: #12161f;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.dnt-pause-btn:hover {
+  border-color: #4f596c;
+  color: var(--text-primary);
+  background: #181d28;
+}
+
+.dnt-viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 18px,
+    #000 calc(100% - 22px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    #000 18px,
+    #000 calc(100% - 22px),
+    transparent 100%
+  );
+}
+
+.dnt-empty {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  padding-left: 10px;
+}
+
+.dnt-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  animation-name: dntMarqueeScroll;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.desktop-news-ticker.is-paused .dnt-track,
+.dnt-viewport:hover .dnt-track {
+  animation-play-state: paused;
+}
+
+@keyframes dntMarqueeScroll {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.dnt-group {
+  display: flex;
+  align-items: center;
+}
+
+.dnt-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.dnt-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.dnt-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+}
+
+.dnt-headline {
+  color: #e5e9f0;
+  font-weight: 500;
+}
+
+.dnt-item.is-urgent .dnt-headline {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.dnt-meta {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.dnt-divider {
+  width: 1px;
+  height: 13px;
+  background: #222834;
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+
+.dnt-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.dnt-all-btn:hover {
+  color: var(--text-primary);
+  background: #141923;
+  border-color: #2b3240;
 }

@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, BellOff, ExternalLink, Globe, Radio } from 'lucide-react';
+import { ExternalLink, Globe } from 'lucide-react';
 import { MarketSymbol } from '../types/trading';
 import { MacroAssetId, MacroSnapshot, getAllMacroSnapshots } from '../data/macroMarkets';
-import { NewsFlashItem, buildLiveNewsFeed } from '../data/newsWire';
 import { useI18n } from '../i18n/I18nContext';
 
 export type MacroModalViewId = MacroAssetId | 'NEWS';
@@ -10,8 +9,6 @@ export type MacroModalViewId = MacroAssetId | 'NEWS';
 interface MacroMonitorWidgetProps {
   currentClock: number;
   symbol?: MarketSymbol;
-  newsPopupEnabled: boolean;
-  onToggleNewsPopup: () => void;
   onInspectView: (viewId: MacroModalViewId) => void;
 }
 
@@ -40,13 +37,6 @@ function buildSparklinePath(values: number[], width = 50, height = 17): { path: 
   };
 }
 
-function formatHmUTC(ts: number): string {
-  const d = new Date(ts * 1000);
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mm = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
-}
-
 function parseNumeric(text: string): number {
   const n = parseFloat(text.replace(/[^0-9.-]/g, ''));
   return Number.isFinite(n) ? n : 0;
@@ -54,9 +44,6 @@ function parseNumeric(text: string): number {
 
 export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
   currentClock,
-  symbol,
-  newsPopupEnabled,
-  onToggleNewsPopup,
   onInspectView,
 }) => {
   const { lang, tr } = useI18n();
@@ -66,11 +53,6 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
   const snapshots: MacroSnapshot[] = useMemo(
     () => getAllMacroSnapshots(clockBucket, lang),
     [clockBucket, lang]
-  );
-
-  const newsItems: NewsFlashItem[] = useMemo(
-    () => buildLiveNewsFeed(clockBucket, 10, lang, symbol),
-    [clockBucket, lang, symbol]
   );
 
   // Only pulse FED Rate on actual rate decisions, and DXY on significant moves (>= 0.35% since last anchor).
@@ -199,63 +181,6 @@ export const MacroMonitorWidget: React.FC<MacroMonitorWidgetProps> = ({
             </button>
           );
         })}
-      </div>
-
-      {/* Rolling Real-Time Exogenous News Wire */}
-      <div className="live-news-ticker-box">
-        <div className="live-news-header">
-          <div className="live-news-title">
-            <span className="live-pulse-dot" />
-            <Radio size={12} />
-            <span>{tr('突发快讯流', 'Breaking Wire')}</span>
-          </div>
-          <div className="live-news-header-actions">
-            <button
-              type="button"
-              className={`news-popup-toggle ${newsPopupEnabled ? 'on' : ''}`}
-              onClick={onToggleNewsPopup}
-              title={
-                newsPopupEnabled
-                  ? tr('已开启快讯逐条弹出提示（点击静音）', 'Popups enabled (click to mute)')
-                  : tr('已静音弹窗（点击开启）', 'Popups muted (click to enable)')
-              }
-            >
-              {newsPopupEnabled ? <Bell size={11} /> : <BellOff size={11} />}
-              <span>{newsPopupEnabled ? tr('弹窗开', 'Alerts On') : tr('静音', 'Muted')}</span>
-            </button>
-            <button
-              type="button"
-              className="macro-expand-btn"
-              onClick={() => onInspectView('NEWS')}
-            >
-              {tr('全部', 'All')} ({newsItems.length})
-            </button>
-          </div>
-        </div>
-
-        <div className="live-news-scroll" onClick={() => onInspectView('NEWS')}>
-          {newsItems.length === 0 ? (
-            <div className="news-empty-line">
-              {tr('等待最新市场重磅消息...', 'Waiting for breaking headlines...')}
-            </div>
-          ) : (
-            newsItems.slice(0, 3).map((nw, idx) => (
-              <div
-                key={nw.id}
-                className={`news-flash-row ${idx === 0 ? 'latest' : ''} ${
-                  nw.urgent ? 'urgent' : ''
-                }`}
-              >
-                <div className="news-row-top-meta">
-                  <span className="news-time">{formatHmUTC(nw.time)}</span>
-                  <span className={`news-tag tag-${nw.tagKey}`}>{nw.tag}</span>
-                  <strong className="news-row-headline">{nw.title}</strong>
-                </div>
-                <span className="news-text">{nw.text}</span>
-              </div>
-            ))
-          )}
-        </div>
       </div>
     </div>
   );

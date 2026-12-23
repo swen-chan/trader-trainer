@@ -43,7 +43,11 @@ export interface ShareCardInput {
 function getShareOrigin(): string {
   if (typeof window !== 'undefined' && window.location.protocol.startsWith('http')) {
     const host = window.location.hostname.toLowerCase();
-    if (host !== 'localhost' && host !== '127.0.0.1') {
+    if (
+      host !== 'localhost' &&
+      host !== '127.0.0.1' &&
+      !host.endsWith('.vercel.app')
+    ) {
       return window.location.origin;
     }
   }

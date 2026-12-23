@@ -37,8 +37,6 @@ interface OrderPanelProps {
   currentClock: number;
   widthPx: number;
   isMobileSheet?: boolean;
-  newsPopupEnabled: boolean;
-  onToggleNewsPopup: () => void;
   disabled: boolean;
   prefillOrder?: OrderPrefillRequest | null;
   onInspectMacro: (viewId: MacroModalViewId) => void;
@@ -98,8 +96,6 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   currentClock,
   widthPx,
   isMobileSheet = false,
-  newsPopupEnabled,
-  onToggleNewsPopup,
   disabled,
   prefillOrder,
   onInspectMacro,
@@ -401,7 +397,9 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                   )
             }
           >
-            {positionMode === 'ONE_WAY' ? tr('单向', '1-Way') : tr('双向', 'Hedge')}
+            {positionMode === 'ONE_WAY'
+              ? tr('仅允许单向持仓', 'One-Way Only')
+              : tr('允许双向交易', 'Long & Short')}
           </span>
         </div>
         <span className="fee-hint-tag">0.02% / 0.05%</span>
@@ -842,8 +840,6 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         <MacroMonitorWidget
           currentClock={currentClock}
           symbol={assetSpec.symbol}
-          newsPopupEnabled={newsPopupEnabled}
-          onToggleNewsPopup={onToggleNewsPopup}
           onInspectView={onInspectMacro}
         />
       )}
