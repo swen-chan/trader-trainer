@@ -1075,7 +1075,7 @@ export const App: React.FC = () => {
               </span>
               {maskBlindDates ? (
                 <span className="source-tag blind-reveal-tag">
-                  {tr('盲测待揭晓', 'REVEAL ON SETTLE')}
+                  {tr('事件待揭晓', 'EVENT HIDDEN')}
                 </span>
               ) : (
                 <span className="source-tag">
