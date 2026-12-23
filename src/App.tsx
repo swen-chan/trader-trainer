@@ -38,6 +38,12 @@ import { SettlementModal } from './components/SettlementModal';
 import { MarketDataset, loadMarketDataset } from './data/binanceService';
 import { initTelemetry, trackEvent } from './data/telemetryService';
 import { formatAssetPrice, getAssetSpec, normalizeSymbol } from './data/assets';
+import {
+  formatRelativeDayClock,
+  loadQuickPlayHistory,
+  pickQuickPlayScenario,
+  recordQuickPlayHistory,
+} from './data/scenarios';
 import { buildTradeTrajectories } from './engine/tradeTrajectories';
 import { MagnetMode, resolveEffectiveMagnetMode } from './utils/chartInteraction';
 import {
@@ -408,6 +414,8 @@ export const App: React.FC = () => {
     symbol: MarketSymbol;
     name: string;
     scenarioId?: string;
+    isBlindReveal?: boolean;
+    skipCalendarPrompt?: boolean;
     startDate: string;
     endDate: string;
     initialCapital: number;
@@ -461,6 +469,7 @@ export const App: React.FC = () => {
       id: `ses_${Date.now().toString(36)}`,
       name: cfg.name,
       scenarioId: cfg.scenarioId,
+      isBlindReveal: cfg.isBlindReveal,
       symbol: sym,
       dataSource: ds.source,
       startTime: effectiveStartSec,
@@ -520,7 +529,53 @@ export const App: React.FC = () => {
     setIsLoading(false);
     setWarmupClock(ds.flythroughStartClock);
     pendingStartGuideRef.current = true;
-    setShowCalendarPrompt(true);
+    setShowCalendarPrompt(!cfg.skipCalendarPrompt);
+  };
+
+  const handleReplaySameSession = async () => {
+    if (!activeSession) return;
+    const sym = normalizeSymbol(activeSession.symbol);
+    const startYmd = new Date(activeSession.startTime * 1000).toISOString().slice(0, 10);
+    const endYmd = new Date(Math.max(activeSession.startTime, activeSession.endTime - 60) * 1000)
+      .toISOString()
+      .slice(0, 10);
+    await handleStartNewSession({
+      symbol: sym,
+      name: activeSession.name,
+      scenarioId: activeSession.scenarioId,
+      isBlindReveal: false,
+      skipCalendarPrompt: true,
+      startDate: startYmd,
+      endDate: endYmd,
+      initialCapital: activeSession.initialCapital,
+      pinnedTimeframes: activeSession.pinnedTimeframes,
+      calendarEnabled: activeSession.calendarEnabled,
+      positionMode: activeSession.positionMode ?? 'HEDGE',
+    });
+  };
+
+  const handleNextQuickPlay = async () => {
+    if (!activeSession) return;
+    const sym = normalizeSymbol(activeSession.symbol);
+    const played = loadQuickPlayHistory(sym);
+    const mergedHistory = activeSession.scenarioId
+      ? [...played.filter((id) => id !== activeSession.scenarioId), activeSession.scenarioId]
+      : played;
+    const nextPreset = pickQuickPlayScenario(sym, mergedHistory);
+    recordQuickPlayHistory(sym, nextPreset.id);
+    await handleStartNewSession({
+      symbol: sym,
+      name: lang === 'en' ? nextPreset.titleEn ?? nextPreset.title : nextPreset.title,
+      scenarioId: nextPreset.id,
+      isBlindReveal: true,
+      skipCalendarPrompt: true,
+      startDate: nextPreset.startDate,
+      endDate: nextPreset.endDate,
+      initialCapital: activeSession.initialCapital,
+      pinnedTimeframes: activeSession.pinnedTimeframes,
+      calendarEnabled: false,
+      positionMode: activeSession.positionMode ?? 'HEDGE',
+    });
   };
 
   const handleResumeSession = async (saved: ReplaySession) => {
@@ -967,6 +1022,9 @@ export const App: React.FC = () => {
   }
 
   const activeAssetSpec = getAssetSpec(activeSession.symbol);
+  const maskBlindDates = Boolean(
+    activeSession.isBlindReveal && activeSession.status !== 'COMPLETED'
+  );
   const fmtActivePrice = (v: number) => formatAssetPrice(v, activeSession.symbol);
   const activePositions = getActivePositions(activeSession);
   const equity = computeAccountEquity(activeSession, markPrice);
@@ -1015,16 +1073,26 @@ export const App: React.FC = () => {
               <span className="perp-tag">
                 {lang === 'en' ? activeAssetSpec.badgeEn : activeAssetSpec.badgeZh}
               </span>
-              <span className="source-tag">
-                {dataset.source === 'BINANCE'
-                  ? tr('Binance 1m 实盘源', 'Binance 1m Feed')
-                  : dataset.source === 'DUKASCOPY'
-                    ? tr('Dukascopy 1m 机构源', 'Dukascopy 1m Feed')
-                    : tr('本地高拟真源', 'Local Calibrated')}
-              </span>
+              {maskBlindDates ? (
+                <span className="source-tag blind-reveal-tag">
+                  {tr('盲测待揭晓', 'REVEAL ON SETTLE')}
+                </span>
+              ) : (
+                <span className="source-tag">
+                  {dataset.source === 'BINANCE'
+                    ? tr('Binance 1m 实盘源', 'Binance 1m Feed')
+                    : dataset.source === 'DUKASCOPY'
+                      ? tr('Dukascopy 1m 机构源', 'Dukascopy 1m Feed')
+                      : tr('本地高拟真源', 'Local Calibrated')}
+                </span>
+              )}
             </div>
             <div className="clock-row">
-              <span>{formatUTC(effectiveClock)}</span>
+              <span>
+                {maskBlindDates
+                  ? formatRelativeDayClock(effectiveClock, activeSession.startTime)
+                  : formatUTC(effectiveClock)}
+              </span>
               <span
                 className="utc-info-trigger"
                 tabIndex={0}
@@ -1805,6 +1873,8 @@ export const App: React.FC = () => {
               calendarEnabled={activeSession.calendarEnabled}
               trajectoryMode={trajectoryMode}
               focusRequest={focusRequest}
+              maskDates={maskBlindDates}
+              sessionStartTime={activeSession.startTime}
             />
 
             {!isMobile && activeSession.layoutMode === 'DUAL' && (
@@ -1902,6 +1972,8 @@ export const App: React.FC = () => {
                 calendarEnabled={activeSession.calendarEnabled}
                 trajectoryMode={trajectoryMode}
                 focusRequest={focusRequest}
+                maskDates={maskBlindDates}
+                sessionStartTime={activeSession.startTime}
               />
             )}
             </div>
@@ -2788,6 +2860,12 @@ export const App: React.FC = () => {
           markPrice={markPrice}
           onCloseModal={() => setShowSettlement(false)}
           onBackToLauncher={handleBackToLauncher}
+          onReplaySame={() => {
+            void handleReplaySameSession();
+          }}
+          onNextQuickPlay={() => {
+            void handleNextQuickPlay();
+          }}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
           onRenameSession={(newName: string) => {
             const trimmed = newName.trim();

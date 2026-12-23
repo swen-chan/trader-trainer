@@ -8,7 +8,10 @@ import {
   Download,
   Edit3,
   FileText,
+  Home,
+  Repeat,
   RotateCcw,
+  Sparkles,
   Trophy,
   Upload,
   X,
@@ -19,6 +22,7 @@ import {
   submitLeaderboardScore,
 } from '../data/leaderboardService';
 import { formatAssetPrice, getAssetSpec } from '../data/assets';
+import { getScenarioById } from '../data/scenarios';
 import { trackEvent } from '../data/telemetryService';
 import { ReplaySession } from '../types/trading';
 import {
@@ -46,6 +50,8 @@ interface SettlementModalProps {
   markPrice: number;
   onCloseModal: () => void;
   onBackToLauncher: () => void;
+  onReplaySame?: () => void;
+  onNextQuickPlay?: () => void;
   onRenameSession: (newName: string) => void;
   onSaveReviewNote?: (note: string) => void;
   onOpenLeaderboard: () => void;
@@ -59,6 +65,8 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   markPrice,
   onCloseModal,
   onBackToLauncher,
+  onReplaySame,
+  onNextQuickPlay,
   onRenameSession,
   onSaveReviewNote,
   onOpenLeaderboard,
@@ -94,6 +102,10 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   const [exportedCsvOk, setExportedCsvOk] = useState<boolean>(false);
 
   const assetSpec = getAssetSpec(session.symbol);
+  const revealedScenario = useMemo(
+    () => getScenarioById(session.scenarioId),
+    [session.scenarioId]
+  );
   const stats = useMemo(
     () => computeSessionAnalytics(session, markPrice),
     [session, markPrice]
@@ -343,7 +355,9 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             <div className="settlement-card-eyebrow">
               <span className={`card-status-dot ${isPositive ? 'up' : 'down'}`} />
               <span>
-                {tr('本局训练已结算 · 战绩卡', 'SESSION SETTLED · BATTLE CARD')}
+                {session.isBlindReveal
+                  ? tr('实战已结算 · 历史剧本揭晓', 'SETTLED · HISTORICAL SCENARIO REVEALED')
+                  : tr('本局训练已结算 · 战绩卡', 'SESSION SETTLED · BATTLE CARD')}
               </span>
               {lbResult && (
                 <span className="card-rank-chip">
@@ -360,6 +374,32 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
               <X size={18} />
             </button>
           </div>
+
+          {/* Mystery Reveal Banner for Quick Play sessions */}
+          {session.isBlindReveal && revealedScenario && (
+            <div className="settlement-reveal-banner">
+              <div className="reveal-banner-top">
+                <span className="reveal-pill">
+                  <Sparkles size={12} />
+                  {tr('谜底揭晓', 'REVEALED')}
+                </span>
+                <strong className="reveal-headline">
+                  {tr(
+                    `你刚刚盲打的是：${assetSpec.symbol} · ${revealedScenario.title}`,
+                    `You just traded: ${assetSpec.symbol} · ${revealedScenario.titleEn ?? revealedScenario.title}`
+                  )}
+                </strong>
+                <span className="reveal-dates">
+                  {revealedScenario.startDate} → {revealedScenario.endDate}
+                </span>
+              </div>
+              <p className="reveal-summary">
+                {lang === 'en'
+                  ? revealedScenario.summaryEn ?? revealedScenario.summary
+                  : revealedScenario.summary}
+              </p>
+            </div>
+          )}
 
           {/* Centerpiece High-Res Battle Card */}
           <div className="settlement-card-canvas-wrap">
@@ -437,14 +477,18 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             <button
               type="button"
               className="settlement-cta-again"
-              onClick={onBackToLauncher}
+              onClick={onNextQuickPlay ?? onBackToLauncher}
             >
               <RotateCcw size={15} />
-              <span>{tr('再来一局', 'New Session')}</span>
+              <span>
+                {onNextQuickPlay
+                  ? tr('再来一局', 'Next Round')
+                  : tr('开启新一局', 'New Session')}
+              </span>
             </button>
           </div>
 
-          {/* Secondary Actions: De-emphasized deep review / notes / CSV / chart */}
+          {/* Secondary Actions: De-emphasized deep review / replay same / notes / CSV / chart */}
           <div className="settlement-secondary-bar">
             <button
               type="button"
@@ -459,6 +503,17 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             </button>
 
             <div className="settlement-secondary-right">
+              {onReplaySame && (
+                <button
+                  type="button"
+                  className="settlement-subtle-btn"
+                  onClick={onReplaySame}
+                  title={tr('从头再刷一次同一段历史行情', 'Drill this exact historical window again')}
+                >
+                  <Repeat size={13} />
+                  <span>{tr('重刷本局', 'Replay Same')}</span>
+                </button>
+              )}
               {session.trades.length > 0 && (
                 <button
                   type="button"
@@ -479,6 +534,15 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                 onClick={onCloseModal}
               >
                 <span>{tr('回看图表', 'Review Chart')}</span>
+              </button>
+              <button
+                type="button"
+                className="settlement-subtle-btn"
+                onClick={onBackToLauncher}
+                title={tr('返回首页切换标的或自选战役', 'Return home to switch symbol or pick a campaign')}
+              >
+                <Home size={13} />
+                <span>{tr('首页', 'Home')}</span>
               </button>
             </div>
           </div>

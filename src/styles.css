@@ -8615,3 +8615,224 @@ input {
     align-items: flex-start;
   }
 }
+
+/* ================= QUICK PLAY HERO & REVEAL BANNER ================= */
+.swiss-quickplay-stage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 24px 26px;
+  background: linear-gradient(135deg, rgba(0, 208, 132, 0.055) 0%, rgba(14, 17, 23, 0.92) 56%);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.quickplay-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 620px;
+}
+
+.quickplay-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--up-green);
+}
+
+.quickplay-mode-pill {
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #fbbf24;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.quickplay-copy h2 {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+
+.quickplay-copy p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.quickplay-specs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.quickplay-action-col {
+  flex-shrink: 0;
+  min-width: 210px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.swiss-quickplay-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 46px;
+  padding: 0 26px;
+  border-radius: 3px;
+  border: 1px solid var(--up-green);
+  background: var(--up-green);
+  color: #04160e;
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 0 24px rgba(0, 208, 132, 0.22);
+  transition: transform 0.12s ease, filter 0.14s ease, box-shadow 0.14s ease;
+}
+
+.swiss-quickplay-cta:hover {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 28px rgba(0, 208, 132, 0.3);
+}
+
+.swiss-custom-expander {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 24px;
+  background: #0b0d12;
+  border: none;
+  border-bottom: 1px solid transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.swiss-custom-expander:hover {
+  background: #10141c;
+  color: var(--text-primary);
+}
+
+.swiss-custom-expander.open {
+  border-bottom-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.swiss-custom-expander .expander-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.swiss-custom-expander .expander-chevron {
+  transition: transform 0.18s ease;
+}
+
+.swiss-custom-expander.open .expander-chevron {
+  transform: rotate(180deg);
+}
+
+.source-tag.blind-reveal-tag {
+  background: rgba(0, 208, 132, 0.12);
+  border-color: rgba(0, 208, 132, 0.35);
+  color: #5eead4;
+}
+
+/* Settlement Mystery Reveal Banner */
+.settlement-reveal-banner {
+  padding: 11px 14px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(0, 208, 132, 0.11) 0%, rgba(18, 22, 30, 0.9) 70%);
+  border: 1px solid rgba(0, 208, 132, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.reveal-banner-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.reveal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: var(--up-green);
+  color: #04160e;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.reveal-headline {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.reveal-dates {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.reveal-summary {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 760px) {
+  .swiss-quickplay-stage {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 18px 16px;
+    gap: 16px;
+  }
+  .quickplay-action-col {
+    min-width: 0;
+    justify-content: stretch;
+  }
+  .swiss-quickplay-cta {
+    width: 100%;
+  }
+  .swiss-custom-expander {
+    padding: 12px 16px;
+  }
+  .reveal-dates {
+    margin-left: 0;
+  }
+}

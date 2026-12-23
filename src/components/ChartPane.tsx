@@ -40,6 +40,7 @@ import {
   TradeRecord,
 } from '../types/trading';
 import { formatAssetPrice, getAssetSpec, roundAssetPrice } from '../data/assets';
+import { formatRelativeDayClock } from '../data/scenarios';
 import { TradeTrajectory, buildTradeTrajectories } from '../engine/tradeTrajectories';
 import { formatUSDT, tradeActionLabel } from '../utils/format';
 import {
@@ -133,6 +134,9 @@ interface ChartPaneProps {
   showTradeTrajectories?: boolean;
   trajectoryMode?: TradeTrajectoryMode;
   focusRequest?: { time: number; seq: number } | null;
+  /** Light mystery mode: formats X-axis & crosshair timestamps relative to sessionStartTime */
+  maskDates?: boolean;
+  sessionStartTime?: number;
 }
 
 interface HoverLegend {
@@ -257,6 +261,8 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
   showTradeTrajectories = true,
   trajectoryMode,
   focusRequest,
+  maskDates = false,
+  sessionStartTime = 0,
 }) => {
   const effectiveTrajectoryMode: TradeTrajectoryMode =
     trajectoryMode ?? (showTradeTrajectories ? 'ALL' : 'OFF');
@@ -1171,6 +1177,33 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
     macdChartRef.current?.timeScale().applyOptions({ visible: showMacd && !showRsi });
     rsiChartRef.current?.timeScale().applyOptions({ visible: showRsi });
   }, [showVolume, showMacd, showRsi]);
+
+  // Apply light relative-day time formatting during Quick Play blind reveal; restore real dates on settle
+  useEffect(() => {
+    const charts = [chartRef.current, volChartRef.current, macdChartRef.current, rsiChartRef.current];
+    if (maskDates && sessionStartTime > 0) {
+      const fmtRel = (time: Time): string => {
+        const ts = typeof time === 'number' ? time : Number(time);
+        if (!Number.isFinite(ts)) return '';
+        return formatRelativeDayClock(ts, sessionStartTime, true);
+      };
+      for (const c of charts) {
+        if (!c) continue;
+        c.applyOptions({
+          localization: { timeFormatter: fmtRel },
+          timeScale: { tickMarkFormatter: fmtRel },
+        });
+      }
+    } else {
+      for (const c of charts) {
+        if (!c) continue;
+        c.applyOptions({
+          localization: { timeFormatter: undefined },
+          timeScale: { tickMarkFormatter: undefined },
+        });
+      }
+    }
+  }, [maskDates, sessionStartTime, showVolume, showMacd, showRsi]);
 
   // Initialize synchronized resizable Volume sub-pane when toggled ON
   useEffect(() => {

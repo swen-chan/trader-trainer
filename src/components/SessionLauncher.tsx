@@ -1,9 +1,25 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Check, Download, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Download,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { ALL_SYMBOLS, ASSET_SPECS, getAssetSpec } from '../data/assets';
+import { loadMarketDataset } from '../data/binanceService';
 import { loadSavedUsername } from '../data/leaderboardService';
 import { trackEvent } from '../data/telemetryService';
-import { getScenariosForSymbol } from '../data/scenarios';
+import {
+  formatRelativeDayClock,
+  getScenariosForSymbol,
+  loadQuickPlayHistory,
+  pickQuickPlayScenario,
+  recordQuickPlayHistory,
+} from '../data/scenarios';
 import { computeArchiveAnalytics } from '../engine/analytics';
 import { useI18n } from '../i18n/I18nContext';
 import {
@@ -34,6 +50,8 @@ interface SessionLauncherProps {
     symbol: MarketSymbol;
     name: string;
     scenarioId?: string;
+    isBlindReveal?: boolean;
+    skipCalendarPrompt?: boolean;
     startDate: string;
     endDate: string;
     initialCapital: number;
@@ -127,7 +145,8 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
 }) => {
   const { lang, setLang, tr } = useI18n();
   const [selectedSymbol, setSelectedSymbol] = useState<MarketSymbol>('BTCUSDT');
-  const [launchMode, setLaunchMode] = useState<LaunchMode>('RANDOM');
+  const [showCustomPanel, setShowCustomPanel] = useState<boolean>(false);
+  const [launchMode, setLaunchMode] = useState<LaunchMode>('SCENARIO');
   const [selectedYear, setSelectedYear] = useState<YearChoice>('ALL');
   const [durationDays, setDurationDays] = useState<number>(7);
   const [oneWayDiscipline, setOneWayDiscipline] = useState<boolean>(false);
@@ -139,6 +158,10 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   const [selectedPreset, setSelectedPreset] = useState<ScenarioPreset>(
     () => getScenariosForSymbol('BTCUSDT')[5] ?? getScenariosForSymbol('BTCUSDT')[0]
   );
+  const [queuedQuickScenario, setQueuedQuickScenario] = useState<ScenarioPreset>(() =>
+    pickQuickPlayScenario('BTCUSDT', loadQuickPlayHistory('BTCUSDT'))
+  );
+  const prefetchedKeyRef = useRef<Set<string>>(new Set());
   const savedUsername = useMemo(() => loadSavedUsername(), []);
   const activeSpec = ASSET_SPECS[selectedSymbol];
 
@@ -148,6 +171,50 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
     if (list.length > 0) {
       setSelectedPreset(sym === 'BTCUSDT' ? list[5] ?? list[0] : list[0]);
     }
+    setQueuedQuickScenario(pickQuickPlayScenario(sym, loadQuickPlayHistory(sym)));
+  };
+
+  // Gently pre-warm the queued Quick Play scenario into IndexedDB during home idle time
+  useEffect(() => {
+    if (isLoading || !queuedQuickScenario) return;
+    const key = `${selectedSymbol}_${queuedQuickScenario.id}`;
+    if (prefetchedKeyRef.current.has(key)) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      prefetchedKeyRef.current.add(key);
+      const startSec = Math.floor(Date.parse(`${queuedQuickScenario.startDate}T00:00:00Z`) / 1000);
+      const endSec = Math.floor(Date.parse(`${queuedQuickScenario.endDate}T23:59:00Z`) / 1000) + 60;
+      void loadMarketDataset(startSec, endSec, undefined, selectedSymbol).catch(() => {
+        prefetchedKeyRef.current.delete(key);
+      });
+    }, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [selectedSymbol, queuedQuickScenario, isLoading]);
+
+  const handleQuickPlay = () => {
+    if (isLoading) return;
+    const preset =
+      queuedQuickScenario && (queuedQuickScenario.symbol ?? 'BTCUSDT') === selectedSymbol
+        ? queuedQuickScenario
+        : pickQuickPlayScenario(selectedSymbol, loadQuickPlayHistory(selectedSymbol));
+    recordQuickPlayHistory(selectedSymbol, preset.id);
+    onStartNewSession({
+      symbol: selectedSymbol,
+      name: lang === 'en' ? preset.titleEn ?? preset.title : preset.title,
+      scenarioId: preset.id,
+      isBlindReveal: true,
+      skipCalendarPrompt: true,
+      startDate: preset.startDate,
+      endDate: preset.endDate,
+      initialCapital: DEFAULT_CAPITAL,
+      pinnedTimeframes: DEFAULT_PINNED_TIMEFRAMES,
+      calendarEnabled: false,
+      positionMode: oneWayDiscipline ? 'ONE_WAY' : 'HEDGE',
+    });
   };
 
   const handleEnter = (e: React.FormEvent) => {
@@ -308,31 +375,118 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
             })}
           </div>
 
-          <div className="swiss-mode-bar">
-            <button
-              type="button"
-              className={`swiss-mode-tab ${launchMode === 'RANDOM' ? 'active' : ''}`}
-              onClick={() => setLaunchMode('RANDOM')}
-            >
-              <span className="tab-index">01</span>
-              <span>{tr('随机行情训练', 'Random Replay')}</span>
-            </button>
-            <button
-              type="button"
-              className={`swiss-mode-tab ${launchMode === 'SCENARIO' ? 'active' : ''}`}
-              onClick={() => setLaunchMode('SCENARIO')}
-            >
-              <span className="tab-index">02</span>
-              <span>
-                {tr(
-                  `经典极端战役 (${symbolScenarios.length})`,
-                  `Historic Campaigns (${symbolScenarios.length})`
+          {/* Quick Play Hero Strip (Default 1-Click High-Volatility Entry) */}
+          <div className="swiss-quickplay-stage">
+            <div className="quickplay-copy">
+              <div className="quickplay-eyebrow">
+                <Sparkles size={13} />
+                <span>
+                  {tr(
+                    `精选高波动行情池 · ${symbolScenarios.length} 场经典实盘`,
+                    `CURATED HIGH-VOLATILITY POOL · ${symbolScenarios.length} EVENTS`
+                  )}
+                </span>
+                {oneWayDiscipline && (
+                  <span className="quickplay-mode-pill">
+                    {tr('单向持仓', 'ONE-WAY')}
+                  </span>
                 )}
-              </span>
-            </button>
+              </div>
+              <h2>
+                {tr(
+                  `快速开局 · ${activeSpec.symbol} 高波动实战`,
+                  `Quick Play · ${activeSpec.symbol} High-Volatility Drill`
+                )}
+              </h2>
+              <p>
+                {tr(
+                  '随机抽取一段真实高波动历史大行情，告别死鱼横盘。盘中隐藏具体日期与事件名，保留真实报价与盘感，结算瞬间揭晓历史剧本，随时可重刷练熟。',
+                  'Jump straight into a curated high-volatility historical window — no flat sideways chop. Calendar dates & event names stay hidden until settlement reveal, with full real prices and instant replay.'
+                )}
+              </p>
+              <div className="quickplay-specs">
+                <span>10,000 {activeSpec.quoteUnit}</span>
+                <span className="meta-dot" />
+                <span>{lang === 'en' ? activeSpec.feedEn : activeSpec.feedZh}</span>
+                <span className="meta-dot" />
+                <span>
+                  {activeSpec.is24x7
+                    ? tr('盘内自由切换 1m–1w 与画线', 'Live 1m–1w timeframes & charting')
+                    : tr('含真实周末休市与周一跳空撮合', 'Includes weekend close & Monday gaps')}
+                </span>
+              </div>
+            </div>
+
+            <div className="quickplay-action-col">
+              {isLoading ? (
+                <div className="swiss-loading-inline">
+                  <div className="swiss-loading-meta">
+                    <span>{loadingMsg}</span>
+                    <span>{loadingPct}%</span>
+                  </div>
+                  <div className="swiss-loading-track">
+                    <div className="swiss-loading-fill" style={{ width: `${loadingPct}%` }} />
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="swiss-quickplay-cta"
+                  onClick={handleQuickPlay}
+                >
+                  <span>{tr('立即快速开局', 'Start Quick Play')}</span>
+                  <ArrowRight size={16} />
+                </button>
+              )}
+            </div>
           </div>
 
-          <form onSubmit={handleEnter} className="swiss-deck-body">
+          {/* Collapsible Custom / Historic Campaigns Drawer */}
+          <button
+            type="button"
+            className={`swiss-custom-expander ${showCustomPanel ? 'open' : ''}`}
+            onClick={() => setShowCustomPanel((v) => !v)}
+            aria-expanded={showCustomPanel}
+          >
+            <span className="expander-left">
+              <SlidersHorizontal size={13} />
+              <span>
+                {tr(
+                  `自选经典战役 (${symbolScenarios.length}) · 自定义年份跨度与持仓模式`,
+                  `Pick Historic Campaign (${symbolScenarios.length}) · Custom Span & Position Mode`
+                )}
+              </span>
+            </span>
+            <ChevronDown size={15} className="expander-chevron" />
+          </button>
+
+          {showCustomPanel && (
+            <>
+              <div className="swiss-mode-bar">
+                <button
+                  type="button"
+                  className={`swiss-mode-tab ${launchMode === 'SCENARIO' ? 'active' : ''}`}
+                  onClick={() => setLaunchMode('SCENARIO')}
+                >
+                  <span className="tab-index">01</span>
+                  <span>
+                    {tr(
+                      `指定经典战役 (${symbolScenarios.length})`,
+                      `Historic Campaigns (${symbolScenarios.length})`
+                    )}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={`swiss-mode-tab ${launchMode === 'RANDOM' ? 'active' : ''}`}
+                  onClick={() => setLaunchMode('RANDOM')}
+                >
+                  <span className="tab-index">02</span>
+                  <span>{tr('自定义随机区间', 'Custom Random Window')}</span>
+                </button>
+              </div>
+
+              <form onSubmit={handleEnter} className="swiss-deck-body">
             {launchMode === 'RANDOM' ? (
               <div className="swiss-controls-stack">
                 {/* Year Ruler */}
@@ -495,7 +649,9 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 </button>
               )}
             </div>
-          </form>
+              </form>
+            </>
+          )}
         </section>
 
         {/* Bottom Local Archives — Clean Editorial Table */}
@@ -607,7 +763,13 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                     const lastEq = archiveStats.finalEquity;
                     const retPct = archiveStats.returnPct;
                     const sSpec = getAssetSpec(s.symbol);
-                    const displaySessionName = localizeSessionName(s.name, lang, s.scenarioId);
+                    const isUnrevealed = Boolean(s.isBlindReveal && s.status !== 'COMPLETED');
+                    const displaySessionName = isUnrevealed
+                      ? tr('高波动实战局 · 结算后揭晓', 'High-Volatility Drill · Unrevealed')
+                      : localizeSessionName(s.name, lang, s.scenarioId);
+                    const displayClock = isUnrevealed
+                      ? formatRelativeDayClock(s.currentClock, s.startTime)
+                      : formatUTC(s.currentClock);
 
                     return (
                       <tr key={s.id}>
@@ -626,7 +788,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                               : tr('进行中', 'Active')}
                           </span>
                         </td>
-                        <td className="mono-cell">{formatUTC(s.currentClock)}</td>
+                        <td className="mono-cell">{displayClock}</td>
                         <td className="mono-cell">{progressPct.toFixed(0)}%</td>
                         <td className="mono-cell">{formatUSDT(lastEq)}</td>
                         <td

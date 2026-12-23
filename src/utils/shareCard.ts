@@ -310,13 +310,17 @@ export async function generateShareCardBlob(input: ShareCardInput): Promise<Blob
   ctx.fillStyle = accentColor;
   ctx.fillRect(56, bannerY, 3.5, bannerH);
 
-  const hookBadge = session.scenarioId
+  const hookBadge = session.isBlindReveal
     ? isEn
-      ? 'HISTORIC EVENT'
-      : '历史战役'
-    : isEn
-      ? 'REPLAY SESSION'
-      : '随机实战';
+      ? 'REVEALED EVENT'
+      : '实战揭晓'
+    : session.scenarioId
+      ? isEn
+        ? 'HISTORIC EVENT'
+        : '历史战役'
+      : isEn
+        ? 'REPLAY SESSION'
+        : '随机实战';
   ctx.font = `700 11px ${fontMono}`;
   const hookBadgeW = ctx.measureText(hookBadge).width + 16;
   drawRoundedRect(ctx, 72, bannerY + 11, hookBadgeW, 22, 2);

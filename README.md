@@ -31,14 +31,14 @@ A free, open-source multi-asset historical market replay & trading simulator —
 ## Supported Markets
 
 <!-- AUTO-ASSETS:START -->
-> **5 Supported Markets** · **24 Historic Campaigns** *(auto-synced from [assets.ts](./src/data/assets.ts))*
+> **5 Supported Markets** · **30 Historic Campaigns** *(auto-synced from [assets.ts](./src/data/assets.ts))*
 
 | Symbol | Market | Historical 1m Feed | Session Hours | Campaigns |
 | :--- | :--- | :--- | :--- | :---: |
-| `BTCUSDT` | **Bitcoin Perp** | Binance 1m Feed | 24/7 Continuous | 8 |
-| `XAUUSD` | **Spot Gold** | Dukascopy 1m Feed | Mon–Fri · Weekend Gaps | 4 |
-| `US100` | **Nasdaq 100** | Dukascopy 1m Feed | Mon–Fri · Weekend Gaps | 4 |
-| `US500` | **S&P 500 (SPY)** | Dukascopy 1m Feed | Mon–Fri · Weekend Gaps | 4 |
+| `BTCUSDT` | **Bitcoin Perp** | Binance 1m Feed | 24/7 Continuous | 10 |
+| `XAUUSD` | **Spot Gold** | Dukascopy 1m Feed | Mon–Fri · Weekend Gaps | 6 |
+| `US100` | **Nasdaq 100** | Dukascopy 1m Feed | Mon–Fri · Weekend Gaps | 5 |
+| `US500` | **S&P 500 (SPY)** | Dukascopy 1m Feed | Mon–Fri · Weekend Gaps | 5 |
 | `CN50` | **China A50** | Dukascopy 1m Feed | Mon–Fri · Weekend Gaps | 4 |
 <!-- AUTO-ASSETS:END -->
 

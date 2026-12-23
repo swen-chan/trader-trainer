@@ -188,6 +188,8 @@ export interface ReplaySession {
   id: string;
   name: string;
   scenarioId?: string;
+  /** Quick Play mystery mode: hides calendar date & event title until settlement reveal */
+  isBlindReveal?: boolean;
   symbol: MarketSymbol;
   /** Locks the session to the dataset source it started on so resuming never teleports prices */
   dataSource?: DatasetSource;

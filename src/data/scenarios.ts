@@ -98,6 +98,30 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
     summary: '利好预期冲高与落地洗盘交替出现，频繁上下插针，考验盈亏比选择与不追高纪律。',
     summaryEn: 'Headline pumps and sell-the-news flushes on both sides. Tests R:R selectivity and anti-FOMO discipline.',
   },
+  {
+    id: '2024_yen_carry_flush',
+    symbol: 'BTCUSDT',
+    title: '2024 · 日元套息平仓黑周一深 V',
+    titleEn: '2024 · Yen Carry Unwind Crash & V-Bounce',
+    tag: '流动性闪崩',
+    tagEn: 'Carry Unwind',
+    startDate: '2024-08-01',
+    endDate: '2024-08-09',
+    summary: '全球去杠杆引发周末连环急跌砸穿 50,000，随后数日强势反抽超 20%，检验恐慌盘止损与右侧反手节奏。',
+    summaryEn: 'Global deleveraging flushed BTC below $50K on Monday before a fierce 20%+ V-shaped recovery.',
+  },
+  {
+    id: '2024_us_election_breakout',
+    symbol: 'BTCUSDT',
+    title: '2024 · 美国大选夜主升突破行情',
+    titleEn: '2024 · US Election Night Vertical Breakout',
+    tag: '主升浪',
+    tagEn: 'Trend Breakout',
+    startDate: '2024-11-04',
+    endDate: '2024-11-12',
+    summary: '大选结果落地瞬间放量突破历史前高并一路逼空上行，专练顺势加仓拿单与不轻易逆势摸顶的定力。',
+    summaryEn: 'Election-night volume breakout cleared ATH into a relentless short squeeze. Drills riding winners without top-calling.',
+  },
 
   /* ==================== XAUUSD (SPOT GOLD) CAMPAIGNS ==================== */
   {
@@ -147,6 +171,30 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
     endDate: '2024-04-15',
     summary: '强势单边突破连创历史新高，周五尾盘突发百美元天量闪崩洗盘，极度考验顺势拿单与止损纪律。',
     summaryEn: 'Relentless ATH momentum followed by a violent $100 Friday afternoon flushout. Trains trailing stops and trend discipline.',
+  },
+  {
+    id: 'xau_2023_oct_geopolitical_surge',
+    symbol: 'XAUUSD',
+    title: '2023 · 10月避险买盘暴力逼空',
+    titleEn: '2023 · Oct Geopolitical Safe-Haven Surge',
+    tag: '避险逼空',
+    tagEn: 'Safe-Haven Rally',
+    startDate: '2023-10-06',
+    endDate: '2023-10-20',
+    summary: '超跌 1,810 后突发地缘避险需求，两周拉升近 180 美元直冲 1,990，极佳的底部反转与顺势持仓范本。',
+    summaryEn: 'Sharp reversal from $1,810 oversold lows into a $180 safe-haven rally. Great drill for catching regime shifts.',
+  },
+  {
+    id: 'xau_2024_nov_election_flush',
+    symbol: 'XAUUSD',
+    title: '2024 · 大选后美元飙升黄金急杀',
+    titleEn: '2024 · Post-Election Dollar Surge Gold Selloff',
+    tag: '高位回撤',
+    tagEn: 'Macro Reversal',
+    startDate: '2024-11-04',
+    endDate: '2024-11-15',
+    summary: '历史高位 2,750 附近突发强美元冲击，连续破位急跌超 200 美元，考验趋势反转果断止损与顺势做空执行。',
+    summaryEn: 'Strong dollar shock cracked gold from $2,750 highs for a $200+ flush. Tests cutting longs early and flipping with momentum.',
   },
 
   /* ==================== US100 (NASDAQ 100) CAMPAIGNS ==================== */
@@ -198,6 +246,18 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
     summary: '非农爆冷叠加日本央行加息触发全球套息平仓，周一亚盘大幅跳空暴跌超 6% 后迅速展开深 V 修复。',
     summaryEn: 'Weak NFP plus BOJ hike triggered global carry-trade liquidations, a 6%+ Monday gap crash, and a fierce multi-day recovery.',
   },
+  {
+    id: 'us100_2024_election_rally',
+    symbol: 'US100',
+    title: '2024 · 美国大选科技股跳空主升',
+    titleEn: '2024 · US Election Tech Gap Breakout',
+    tag: '跳空主升',
+    tagEn: 'Gap Breakout',
+    startDate: '2024-11-04',
+    endDate: '2024-11-15',
+    summary: '大选靴子落地引爆风险偏好，纳指跳空高开创历史新高后在高位剧烈换手回踩，考验追高风控与止盈节奏。',
+    summaryEn: 'Post-election risk-on surge gapped Nasdaq to fresh ATHs before sharp profit-taking volatility tested stop discipline.',
+  },
 
   /* ==================== US500 (S&P 500 / SPY) CAMPAIGNS ==================== */
   {
@@ -247,6 +307,18 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
     endDate: '2024-08-14',
     summary: '日本加息叠加美国非农爆冷引发跨资产去杠杆，VIX 飙破 65 后标普展开连续逼空修复，经典危机转折点。',
     summaryEn: 'BOJ hike and weak NFP spiked VIX above 65 in a Monday gap crash, followed by a relentless multi-session V-recovery.',
+  },
+  {
+    id: 'us500_2024_election_breakout',
+    symbol: 'US500',
+    title: '2024 · 大选周标普冲破 6,000 大关',
+    titleEn: '2024 · Election Week Breakout Past 6,000',
+    tag: '突破整数关',
+    tagEn: '6,000 Milestone',
+    startDate: '2024-11-04',
+    endDate: '2024-11-15',
+    summary: '大选结果叠加美联储降息周推动标普强势站上 6,000 点里程碑，随后鲍威尔偏鹰表态引发高位回吐洗盘。',
+    summaryEn: 'Election clarity and FOMC week launched S&P 500 past 6,000 before hawkish Fed remarks sparked a sharp pullback.',
   },
 
   /* ==================== CN50 (FTSE CHINA A50) CAMPAIGNS ==================== */
@@ -302,4 +374,82 @@ export const SCENARIO_PRESETS: ScenarioPreset[] = [
 
 export function getScenariosForSymbol(symbol: MarketSymbol): ScenarioPreset[] {
   return SCENARIO_PRESETS.filter((s) => (s.symbol ?? 'BTCUSDT') === symbol);
+}
+
+export function getScenarioById(scenarioId?: string): ScenarioPreset | undefined {
+  if (!scenarioId) return undefined;
+  return SCENARIO_PRESETS.find((s) => s.id === scenarioId);
+}
+
+const QUICK_PLAY_HISTORY_KEY = 'trader_trainer_quick_play_history_v1';
+
+export function loadQuickPlayHistory(symbol: MarketSymbol): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(QUICK_PLAY_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Record<string, string[]>;
+    return Array.isArray(parsed[symbol]) ? parsed[symbol] : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordQuickPlayHistory(symbol: MarketSymbol, scenarioId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(QUICK_PLAY_HISTORY_KEY);
+    const parsed: Record<string, string[]> = raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
+    const poolSize = Math.max(1, getScenariosForSymbol(symbol).length);
+    const prev = Array.isArray(parsed[symbol]) ? parsed[symbol] : [];
+    const next = [...prev.filter((id) => id !== scenarioId), scenarioId];
+    // Reset cycle once the user has experienced every curated scenario for this symbol
+    parsed[symbol] = next.length >= poolSize ? [scenarioId] : next;
+    localStorage.setItem(QUICK_PLAY_HISTORY_KEY, JSON.stringify(parsed));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function pickQuickPlayScenario(
+  symbol: MarketSymbol,
+  playedIds: string[] = [],
+  rng: () => number = Math.random
+): ScenarioPreset {
+  const pool = getScenariosForSymbol(symbol);
+  if (pool.length === 0) {
+    return SCENARIO_PRESETS[0];
+  }
+  const playedSet = new Set(playedIds);
+  const fresh = pool.filter((s) => !playedSet.has(s.id));
+  let candidates = fresh;
+  if (candidates.length === 0) {
+    const lastPlayed = playedIds[playedIds.length - 1];
+    candidates = pool.length > 1 ? pool.filter((s) => s.id !== lastPlayed) : pool;
+  }
+  const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * candidates.length);
+  return candidates[idx] ?? pool[0];
+}
+
+/**
+ * Formats a UTC timestamp relative to session start day while keeping real UTC HH:MM
+ * so traders still feel London / NY session cadence without revealing the calendar date.
+ */
+export function formatRelativeDayClock(
+  tsSec: number,
+  anchorStartSec: number,
+  compact: boolean = false
+): string {
+  const anchorDayFloor = Math.floor(anchorStartSec / 86400) * 86400;
+  const targetDayFloor = Math.floor(tsSec / 86400) * 86400;
+  const dayDelta = Math.round((targetDayFloor - anchorDayFloor) / 86400);
+  const d = new Date(tsSec * 1000);
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+
+  if (dayDelta < 0) {
+    return compact ? `${dayDelta}D ${hh}:${mm}` : `Pre ${dayDelta}D · ${hh}:${mm} UTC`;
+  }
+  const dayNum = dayDelta + 1;
+  return compact ? `D${dayNum} ${hh}:${mm}` : `Day ${dayNum} · ${hh}:${mm} UTC`;
 }

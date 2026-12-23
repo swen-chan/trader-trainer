@@ -20,6 +20,7 @@ import {
   formatAssetQty,
   getAssetSpec,
 } from '../data/assets';
+import { formatRelativeDayClock } from '../data/scenarios';
 import {
   formatPct,
   formatShortUTC,
@@ -60,6 +61,11 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
   const { lang, tr } = useI18n();
   const assetSpec = getAssetSpec(session.symbol);
   const fmtPrice = (v: number) => formatAssetPrice(v, session.symbol);
+  const maskDates = Boolean(session.isBlindReveal && session.status !== 'COMPLETED');
+  const fmtTime = (ts: number) =>
+    maskDates ? formatRelativeDayClock(ts, session.startTime, true) : formatUTC(ts);
+  const fmtShortTime = (ts: number) =>
+    maskDates ? formatRelativeDayClock(ts, session.startTime, true) : formatShortUTC(ts);
   const [activeTab, setActiveTab] = useState<BottomTab>('POSITION');
 
   // TP/SL trigger modal state (per-side for Hedge Mode)
@@ -344,7 +350,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                 <tbody>
                   {session.openOrders.map((o) => (
                     <tr key={o.id}>
-                      <td>{formatShortUTC(o.createdAt)}</td>
+                      <td>{fmtShortTime(o.createdAt)}</td>
                       <td>
                         <span
                           className={`side-pill ${o.side === 'LONG' ? 'pill-long' : 'pill-short'}`}
@@ -427,7 +433,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                     const isLongSide: OrderSide = t.side;
                     return (
                       <tr key={t.id}>
-                        <td>{formatUTC(t.time)}</td>
+                        <td>{fmtTime(t.time)}</td>
                         <td>
                           <span
                             className={`side-pill ${
@@ -588,7 +594,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                     const isReleased = session.currentClock >= ev.time;
                     return (
                       <tr key={ev.id} className={isReleased ? 'macro-released-row' : ''}>
-                        <td>{formatUTC(ev.time)}</td>
+                        <td>{fmtTime(ev.time)}</td>
                         <td className="text-warn">{'★'.repeat(ev.impact)}</td>
                         <td>
                           <b>{ev.title}</b>
