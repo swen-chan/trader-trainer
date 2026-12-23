@@ -1,10 +1,6 @@
 import { ImageResponse } from '@vercel/og';
 import React from 'react';
 
-export const config = {
-  runtime: 'edge',
-};
-
 const CJK_REGEX = /[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/g;
 
 async function loadCjkSubsetFont(text: string): Promise<ArrayBuffer | null> {
@@ -65,7 +61,7 @@ function parseEquityCurve(raw: string | null): number[] {
   return pts.length >= 2 ? pts : [];
 }
 
-export default async function handler(request: Request): Promise<Response> {
+export async function GET(request: Request): Promise<Response> {
   const { searchParams } = new URL(request.url);
 
   const symRaw = (searchParams.get('sym') || 'BTCUSDT').toUpperCase();
