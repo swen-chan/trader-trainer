@@ -471,8 +471,8 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
               <Check size={13} />
               <span>
                 {tr(
-                  '战绩图已复制到剪贴板 — 在刚刚打开的 X 发帖框内按 ⌘V / Ctrl+V 即可直接贴图',
-                  'Battle card copied — press ⌘V / Ctrl+V inside the X compose window to attach it'
+                  '已打开发推窗口并附带动态战绩卡链接 — 直接发布即可自动展示高清战绩大图并导流官网（同时已复制图片，也可按 ⌘V 手动贴图）',
+                  'X compose opened with your live Battle Card link — hit Post to auto-display the card (PNG also copied if you prefer pasting)'
                 )}
               </span>
             </div>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Cloud, RefreshCw, ShieldCheck, Trophy, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Cloud, RefreshCw, ShieldCheck, Trophy, X } from 'lucide-react';
 import {
   LeaderboardEntry,
   LeaderboardModeFilter,
@@ -19,6 +19,8 @@ interface LeaderboardModalProps {
   onClose: () => void;
 }
 
+const LB_PAGE_SIZE = 50;
+
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   highlightSessionId,
   onClose,
@@ -28,10 +30,13 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   const [mode, setMode] = useState<LeaderboardModeFilter>('ALL');
   const [scenarioId, setScenarioId] = useState<string>('');
   const [sortBy, setSortBy] = useState<LeaderboardSort>('return');
+  const [page, setPage] = useState<number>(1);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [storage, setStorage] = useState<LeaderboardStorageSource>('postgres');
   const [loading, setLoading] = useState<boolean>(true);
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / LB_PAGE_SIZE));
 
   const loadBoard = useCallback(async () => {
     setLoading(true);
@@ -40,13 +45,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
       mode,
       scenarioId: mode === 'SCENARIO' ? scenarioId : undefined,
       sort: sortBy,
-      limit: 50,
+      limit: LB_PAGE_SIZE,
+      page,
     });
     setEntries(res.entries);
     setTotalCount(res.totalCount);
     setStorage(res.storage);
     setLoading(false);
-  }, [symbolFilter, mode, scenarioId, sortBy]);
+  }, [symbolFilter, mode, scenarioId, sortBy, page]);
 
   useEffect(() => {
     void loadBoard();
@@ -103,6 +109,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               onClick={() => {
                 setSymbolFilter('ALL');
                 setScenarioId('');
+                setPage(1);
               }}
             >
               {tr('全标的', 'All Assets')}
@@ -115,6 +122,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 onClick={() => {
                   setSymbolFilter(sym);
                   setScenarioId('');
+                  setPage(1);
                 }}
               >
                 {sym}
@@ -126,21 +134,30 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             <button
               type="button"
               className={mode === 'ALL' ? 'active' : ''}
-              onClick={() => setMode('ALL')}
+              onClick={() => {
+                setMode('ALL');
+                setPage(1);
+              }}
             >
               {tr('全部模式', 'All Modes')}
             </button>
             <button
               type="button"
               className={mode === 'RANDOM' ? 'active' : ''}
-              onClick={() => setMode('RANDOM')}
+              onClick={() => {
+                setMode('RANDOM');
+                setPage(1);
+              }}
             >
               {tr('随机行情', 'Random')}
             </button>
             <button
               type="button"
               className={mode === 'SCENARIO' ? 'active' : ''}
-              onClick={() => setMode('SCENARIO')}
+              onClick={() => {
+                setMode('SCENARIO');
+                setPage(1);
+              }}
             >
               {tr('经典战役', 'Campaigns')}
             </button>
@@ -149,7 +166,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               <select
                 className="lb-scenario-select"
                 value={scenarioId}
-                onChange={(e) => setScenarioId(e.target.value)}
+                onChange={(e) => {
+                  setScenarioId(e.target.value);
+                  setPage(1);
+                }}
               >
                 <option value="">{tr('全部经典战役', 'All Campaigns')}</option>
                 {SCENARIO_PRESETS.filter(
@@ -167,14 +187,20 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             <button
               type="button"
               className={sortBy === 'return' ? 'active' : ''}
-              onClick={() => setSortBy('return')}
+              onClick={() => {
+                setSortBy('return');
+                setPage(1);
+              }}
             >
               {tr('按收益率', 'By Return')}
             </button>
             <button
               type="button"
               className={sortBy === 'calmar' ? 'active' : ''}
-              onClick={() => setSortBy('calmar')}
+              onClick={() => {
+                setSortBy('calmar');
+                setPage(1);
+              }}
               title={tr(
                 '按「收益率 / 最大回撤」排序，奖励低回撤稳健交易',
                 'Sorted by Return / Max Drawdown (Calmar Ratio)'
@@ -215,7 +241,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               </thead>
               <tbody>
                 {entries.map((item, idx) => {
-                  const rank = idx + 1;
+                  const rank = (page - 1) * LB_PAGE_SIZE + idx + 1;
                   const isMine = highlightSessionId && item.id === highlightSessionId;
                   return (
                     <tr key={item.id} className={isMine ? 'lb-my-row' : ''}>
@@ -261,6 +287,40 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </table>
           )}
         </div>
+
+        {totalPages > 1 && (
+          <div className="lb-pagination-bar">
+            <span className="lb-page-meta">
+              {tr(
+                `第 ${(page - 1) * LB_PAGE_SIZE + 1}–${Math.min(page * LB_PAGE_SIZE, totalCount)} 名 · 共 ${totalCount} 条`,
+                `#${(page - 1) * LB_PAGE_SIZE + 1}–${Math.min(page * LB_PAGE_SIZE, totalCount)} of ${totalCount}`
+              )}
+            </span>
+            <div className="lb-page-controls">
+              <button
+                type="button"
+                className="lb-page-btn"
+                disabled={loading || page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft size={14} />
+                <span>{tr('上一页', 'Prev')}</span>
+              </button>
+              <span className="lb-page-indicator">
+                {page} / {totalPages}
+              </span>
+              <button
+                type="button"
+                className="lb-page-btn"
+                disabled={loading || page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                <span>{tr('下一页', 'Next')}</span>
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

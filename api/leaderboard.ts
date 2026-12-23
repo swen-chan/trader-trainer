@@ -52,7 +52,7 @@ function getRedisCreds(): { url: string; token: string } | null {
 }
 
 const HASH_KEY = 'trader_trainer:leaderboard:entries:v1';
-const MAX_STORED_ENTRIES = 500;
+const MAX_STORED_ENTRIES = 2000;
 const memoryStore = new Map<string, LeaderboardEntry>();
 const memoryRateLimits = new Map<string, { count: number; resetAt: number }>();
 
@@ -174,6 +174,7 @@ async function queryEntries(params: {
   scenarioId: string;
   sortBy: string;
   limit: number;
+  offset: number;
 }): Promise<{ entries: LeaderboardEntry[]; totalCount: number; storage: BackendStorageKind }> {
   const symFilter =
     params.symbol === 'BTCUSDT' ||
@@ -210,6 +211,7 @@ async function queryEntries(params: {
               AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
             ORDER BY calmar_score DESC, return_pct DESC
             LIMIT ${params.limit}
+            OFFSET ${params.offset}
           `
         : await sql`
             SELECT * FROM leaderboard_entries
@@ -218,6 +220,7 @@ async function queryEntries(params: {
               AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
             ORDER BY return_pct DESC, max_drawdown_pct ASC
             LIMIT ${params.limit}
+            OFFSET ${params.offset}
           `
     ) as Record<string, unknown>[];
 
@@ -266,7 +269,7 @@ async function queryEntries(params: {
   }
 
   return {
-    entries: sortEntries(filtered, params.sortBy).slice(0, params.limit),
+    entries: sortEntries(filtered, params.sortBy).slice(params.offset, params.offset + params.limit),
     totalCount: filtered.length,
     storage,
   };
@@ -463,12 +466,16 @@ export async function GET(request: Request): Promise<Response> {
     const scenarioId = url.searchParams.get('scenarioId') || '';
     const sortBy = url.searchParams.get('sort') || 'return';
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 50));
+    const page = Math.max(1, Math.floor(Number(url.searchParams.get('page')) || 1));
+    const offset = (page - 1) * limit;
 
-    const result = await queryEntries({ symbol, mode, scenarioId, sortBy, limit });
+    const result = await queryEntries({ symbol, mode, scenarioId, sortBy, limit, offset });
     return jsonResponse({
       ok: true,
       storage: result.storage,
       totalCount: result.totalCount,
+      page,
+      limit,
       entries: result.entries,
     });
   } catch (err) {

@@ -1,4 +1,5 @@
 import { getAssetSpec } from '../data/assets';
+import { getScenarioById } from '../data/scenarios';
 import { SessionAnalytics } from '../engine/analytics';
 import { detectLangFromHost } from '../i18n/I18nContext';
 import { ReplaySession } from '../types/trading';
@@ -39,6 +40,78 @@ export interface ShareCardInput {
   lang?: 'zh' | 'en';
 }
 
+function getShareOrigin(): string {
+  if (typeof window !== 'undefined' && window.location.protocol.startsWith('http')) {
+    const host = window.location.hostname.toLowerCase();
+    if (host !== 'localhost' && host !== '127.0.0.1') {
+      return window.location.origin;
+    }
+  }
+  return PRODUCT_URL;
+}
+
+function encodeNormalizedEquity(session: ReplaySession): { eq: string; bn: string } {
+  const pts = session.equityHistory;
+  if (pts.length < 2) return { eq: '', bn: '50' };
+
+  let minEq = session.initialCapital;
+  let maxEq = session.initialCapital;
+  for (const p of pts) {
+    if (p.equity < minEq) minEq = p.equity;
+    if (p.equity > maxEq) maxEq = p.equity;
+  }
+  const span = Math.max(10, maxEq - minEq);
+  const targetLen = 24;
+  const sampled: number[] = [];
+  for (let i = 0; i < targetLen; i++) {
+    const idx = Math.round((i / (targetLen - 1)) * (pts.length - 1));
+    const norm = Math.round(((pts[idx].equity - minEq) / span) * 100);
+    sampled.push(Math.max(0, Math.min(100, norm)));
+  }
+  const baseNorm = Math.max(0, Math.min(100, Math.round(((session.initialCapital - minEq) / span) * 100)));
+  return { eq: sampled.join(','), bn: String(baseNorm) };
+}
+
+export function buildDynamicShareUrl(input: ShareCardInput): string {
+  const { session, stats, sessionTitle, username, rank, totalRanked, lang = 'zh' } = input;
+  const spec = getAssetSpec(session.symbol);
+  const durationDays = Math.max(1, Math.round((session.endTime - session.startTime) / 86400));
+  const payoffText = Number.isFinite(stats.payoffRatio)
+    ? `${stats.payoffRatio.toFixed(2)}:1`
+    : 'INF';
+  const preset = getScenarioById(session.scenarioId);
+  const enFallbackTitle = preset?.titleEn || `${spec.symbol} ${durationDays}D Replay`;
+  const { eq, bn } = encodeNormalizedEquity(session);
+
+  const qs = new URLSearchParams({
+    sym: spec.symbol,
+    ret: stats.returnPct.toFixed(2),
+    pnl: stats.netPnl.toFixed(2),
+    init: String(Math.round(session.initialCapital)),
+    dd: stats.maxDrawdownPct.toFixed(2),
+    wr: stats.winRatePct.toFixed(1),
+    pf: payoffText,
+    tr: String(stats.totalExecutions),
+    d: String(durationDays),
+    m: session.isBlindReveal ? 'B' : session.scenarioId ? 'C' : 'R',
+    l: lang,
+    t: sessionTitle.slice(0, 60),
+    te: enFallbackTitle.slice(0, 60),
+  });
+  if (rank && totalRanked) {
+    qs.set('rk', String(rank));
+    qs.set('tot', String(totalRanked));
+  }
+  if (username && username.trim()) {
+    qs.set('u', username.trim().slice(0, 20));
+  }
+  if (eq) {
+    qs.set('eq', eq);
+    qs.set('bn', bn);
+  }
+  return `${getShareOrigin()}/share?${qs.toString()}`;
+}
+
 export function buildShareCopy(input: ShareCardInput): string {
   const { session, stats, sessionTitle, rank, totalRanked, lang = 'zh' } = input;
   const durationDays = Math.max(
@@ -50,11 +123,15 @@ export function buildShareCopy(input: ShareCardInput): string {
     : '∞';
 
   const spec = getAssetSpec(session.symbol);
+  const cardShareUrl = buildDynamicShareUrl(input);
   if (lang === 'en') {
-    const modeTag = session.scenarioId ? 'Historic Campaign' : `${durationDays}D Random Replay`;
+    const modeTag = session.isBlindReveal
+      ? 'Revealed Replay'
+      : session.scenarioId
+        ? 'Historic Campaign'
+        : `${durationDays}D Random Replay`;
     const rankSegment =
       rank && totalRanked ? ` · Global Rank #${rank}/${totalRanked}` : '';
-    const shareUrl = getProductShareUrl('en');
     const hashtag =
       spec.symbol === 'XAUUSD'
         ? '#TraderTrainer #XAUUSD #Gold'
@@ -69,16 +146,18 @@ export function buildShareCopy(input: ShareCardInput): string {
       `Just finished a ${spec.symbol} replay session on ${PRODUCT_NAME} — "${sessionTitle}" (${modeTag})${rankSegment}`,
       `Return ${formatPct(stats.returnPct)} (${formatUSDT(stats.netPnl, true)} ${spec.quoteUnit}) | Max DD -${stats.maxDrawdownPct.toFixed(2)}% | Win Rate ${stats.winRatePct.toFixed(1)}% | Payoff ${payoffText}`,
       ``,
-      `${PRODUCT_NAME} — Zero-lookahead historical market replay & trading discipline terminal`,
-      `Try free: ${shareUrl}`,
-      hashtag,
+      `${hashtag}`,
+      cardShareUrl,
     ].join('\n');
   }
 
-  const modeTag = session.scenarioId ? '历史极端战役' : `随机行情 ${durationDays} 天`;
+  const modeTag = session.isBlindReveal
+    ? '高波动实战揭晓'
+    : session.scenarioId
+      ? '历史极端战役'
+      : `随机行情 ${durationDays} 天`;
   const rankSegment =
     rank && totalRanked ? ` · 全网收益排名 #${rank}/${totalRanked}` : '';
-  const shareUrl = getProductShareUrl('zh');
   const hashtagZh =
     spec.symbol === 'XAUUSD'
       ? '#TraderTrainer #XAUUSD #现货黄金 #交易复盘'
@@ -91,12 +170,11 @@ export function buildShareCopy(input: ShareCardInput): string {
             : '#TraderTrainer #BTC #CryptoTrading #交易复盘';
 
   const lines = [
-    `刚在 ${PRODUCT_NAME} 完成一局 ${spec.symbol}（${spec.nameZh}）历史回放复盘「${sessionTitle}」(${modeTag})${rankSegment}`,
+    `刚在 ${PRODUCT_NAME} 完成一局 ${spec.symbol}（${spec.nameZh}）历史实战「${sessionTitle}」(${modeTag})${rankSegment}`,
     `总收益率 ${formatPct(stats.returnPct)}（净盈亏 ${formatUSDT(stats.netPnl, true)} ${spec.quoteUnit}）| 最大回撤 -${stats.maxDrawdownPct.toFixed(2)}% | 胜率 ${stats.winRatePct.toFixed(1)}% | 盈亏比 ${payoffText}`,
     ``,
-    `${PRODUCT_NAME} — 真实历史 K 线回放、仓位风控与交易纪律训练终端`,
-    `在线免费训练：${shareUrl}`,
     hashtagZh,
+    cardShareUrl,
   ];
 
   return lines.join('\n');

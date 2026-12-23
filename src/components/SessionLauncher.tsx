@@ -164,17 +164,22 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   const prefetchedKeyRef = useRef<Set<string>>(new Set());
   const savedUsername = useMemo(() => loadSavedUsername(), []);
   const activeSpec = ASSET_SPECS[selectedSymbol];
-  const queuedDurationDays = useMemo(() => {
-    const preset =
-      queuedQuickScenario && (queuedQuickScenario.symbol ?? 'BTCUSDT') === selectedSymbol
-        ? queuedQuickScenario
-        : symbolScenarios[0];
-    if (!preset) return 7;
-    const startMs = Date.parse(`${preset.startDate}T00:00:00Z`);
-    const endMs = Date.parse(`${preset.endDate}T00:00:00Z`);
-    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return 7;
-    return Math.max(1, Math.round((endMs - startMs) / 86400000) + 1);
-  }, [queuedQuickScenario, selectedSymbol, symbolScenarios]);
+  const quickPlaySpanRange = useMemo(() => {
+    let minDays = Infinity;
+    let maxDays = 0;
+    for (const preset of symbolScenarios) {
+      const startMs = Date.parse(`${preset.startDate}T00:00:00Z`);
+      const endMs = Date.parse(`${preset.endDate}T00:00:00Z`);
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
+      const days = Math.max(1, Math.round((endMs - startMs) / 86400000) + 1);
+      if (days < minDays) minDays = days;
+      if (days > maxDays) maxDays = days;
+    }
+    if (!Number.isFinite(minDays) || maxDays <= 0) {
+      return { minDays: 7, maxDays: 7 };
+    }
+    return { minDays, maxDays };
+  }, [symbolScenarios]);
 
   const handleSelectSymbol = (sym: MarketSymbol) => {
     setSelectedSymbol(sym);
@@ -411,7 +416,15 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                   )}
                 </span>
                 <span className="quickplay-span-chip">
-                  {tr(`本局 ${queuedDurationDays} 天`, `${queuedDurationDays}D SPAN`)}
+                  {quickPlaySpanRange.minDays === quickPlaySpanRange.maxDays
+                    ? tr(
+                        `本局 ${quickPlaySpanRange.minDays} 天`,
+                        `${quickPlaySpanRange.minDays}D SPAN`
+                      )
+                    : tr(
+                        `本局 ${quickPlaySpanRange.minDays}–${quickPlaySpanRange.maxDays} 天`,
+                        `${quickPlaySpanRange.minDays}–${quickPlaySpanRange.maxDays}D SPAN`
+                      )}
                 </span>
               </h2>
               <p>

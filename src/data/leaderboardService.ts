@@ -120,11 +120,15 @@ export async function fetchLeaderboard(params: {
   scenarioId?: string;
   sort: LeaderboardSort;
   limit?: number;
+  page?: number;
 }): Promise<LeaderboardQueryResult> {
+  const pageSize = params.limit ?? 50;
+  const page = Math.max(1, Math.floor(params.page ?? 1));
   const qs = new URLSearchParams({
     mode: params.mode,
     sort: params.sort,
-    limit: String(params.limit ?? 50),
+    limit: String(pageSize),
+    page: String(page),
   });
   if (params.symbol && params.symbol !== 'ALL') qs.set('symbol', params.symbol);
   if (params.scenarioId) qs.set('scenarioId', params.scenarioId);
@@ -161,7 +165,8 @@ export async function fetchLeaderboard(params: {
         list = list.filter((e) => e.scenarioId === params.scenarioId);
       }
     }
-    const sorted = sortEntries(list, params.sort).slice(0, params.limit ?? 50);
+    const offset = (page - 1) * pageSize;
+    const sorted = sortEntries(list, params.sort).slice(offset, offset + pageSize);
     return {
       entries: sorted,
       totalCount: list.length,

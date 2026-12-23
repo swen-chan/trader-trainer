@@ -4,6 +4,10 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/share",
+      "destination": "/api/share"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
