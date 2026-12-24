@@ -1,4 +1,5 @@
 import React from 'react';
+import { CHRISTMAS_EDITION } from '../config/seasonalTheme';
 
 interface BrandLogoProps {
   size?: number;
@@ -19,7 +20,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         viewBox="0 0 64 64"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="brand-logo-svg"
+        className={`brand-logo-svg${CHRISTMAS_EDITION ? ' is-xmas' : ''}`}
         aria-hidden="true"
       >
         <path
@@ -39,6 +40,25 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         <rect x="22" y="27.5" width="7" height="11.5" fill="#F2F4F7" />
         <line x1="37.5" y1="19.5" x2="37.5" y2="40.5" stroke="#00D084" strokeWidth="2.2" />
         <rect x="34" y="23.5" width="7" height="12.5" fill="#00D084" />
+        {CHRISTMAS_EDITION && (
+          <g className="brand-santa-hat">
+            {/* Minimalist geometric Santa hat perched on top-left rim */}
+            <path
+              d="M 8 22 L 15 -2 L 30 14 Z"
+              fill="#E5484D"
+            />
+            <rect
+              x="6"
+              y="18.5"
+              width="25"
+              height="5.2"
+              rx="2.6"
+              transform="rotate(-17 18 21)"
+              fill="#F2F4F7"
+            />
+            <circle cx="14.5" cy="-2.5" r="3.8" fill="#F2F4F7" />
+          </g>
+        )}
       </svg>
 
       {showWordmark && (

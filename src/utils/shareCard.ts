@@ -1,3 +1,4 @@
+import { CHRISTMAS_EDITION } from '../config/seasonalTheme';
 import { getAssetSpec } from '../data/assets';
 import { getScenarioById } from '../data/scenarios';
 import { SessionAnalytics } from '../engine/analytics';
@@ -254,6 +255,30 @@ function drawBrandMark(ctx: CanvasRenderingContext2D, x: number, y: number, size
   ctx.fillStyle = '#00D084';
   ctx.fillRect(34, 23.5, 7, 12.5);
 
+  if (CHRISTMAS_EDITION) {
+    // Minimalist geometric Santa hat perched on top-left rim
+    ctx.beginPath();
+    ctx.moveTo(8, 22);
+    ctx.lineTo(15, -2);
+    ctx.lineTo(30, 14);
+    ctx.closePath();
+    ctx.fillStyle = '#E5484D';
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(18, 21);
+    ctx.rotate((-17 * Math.PI) / 180);
+    drawRoundedRect(ctx, -12, -2.6, 25, 5.2, 2.6);
+    ctx.fillStyle = '#F2F4F7';
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(14.5, -2.5, 3.8, 0, Math.PI * 2);
+    ctx.fillStyle = '#F2F4F7';
+    ctx.fill();
+  }
+
   ctx.restore();
 }
 
@@ -325,6 +350,38 @@ export async function generateShareCardBlob(input: ShareCardInput): Promise<Blob
   ctx.strokeStyle = '#222730';
   ctx.lineWidth = 1;
   ctx.strokeRect(24.5, 24.5, W - 49, H - 49);
+
+  if (CHRISTMAS_EDITION) {
+    // Tasteful 2.5px festive hairline accent across top of frame
+    const xmasBar = ctx.createLinearGradient(25, 25, W - 25, 25);
+    xmasBar.addColorStop(0, '#00D084');
+    xmasBar.addColorStop(0.55, '#F59E0B');
+    xmasBar.addColorStop(1, '#E5484D');
+    ctx.fillStyle = xmasBar;
+    ctx.fillRect(25, 25, W - 50, 2.5);
+
+    // Subtle snow-star micro-dots along the top & upper-right margins
+    const snowStars = [
+      [190, 42, 1.5, 0.22],
+      [340, 36, 1.8, 0.25],
+      [520, 44, 1.4, 0.18],
+      [690, 38, 1.6, 0.22],
+      [810, 46, 1.3, 0.18],
+      [940, 37, 2.0, 0.28],
+      [1055, 42, 1.5, 0.24],
+      [1135, 92, 1.8, 0.22],
+      [1152, 148, 1.4, 0.18],
+      [1112, 198, 1.6, 0.16],
+      [42, 128, 1.5, 0.18],
+      [38, 210, 1.3, 0.15],
+    ] as const;
+    for (const [sx, sy, sr, sa] of snowStars) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(242, 244, 247, ${sa})`;
+      ctx.fill();
+    }
+  }
 
   // 2. Top Header Bar
   const headerY = 46;

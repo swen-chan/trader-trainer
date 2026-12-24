@@ -3675,6 +3675,7 @@ input {
 .swiss-eyebrow {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   font-family: var(--font-mono);
   font-size: 11px;
@@ -10297,4 +10298,61 @@ input {
   border-radius: 999px;
   background: linear-gradient(90deg, #00c087, #38bdf8);
   transition: width 160ms ease;
+}
+
+/* ================= v0.6.0 CHRISTMAS EDITION (TOGGLED VIA CHRISTMAS_EDITION) ================= */
+.brand-logo-svg.is-xmas {
+  overflow: visible;
+}
+
+.swiss-launcher.xmas-edition {
+  position: relative;
+  background-image:
+    radial-gradient(ellipse 68% 300px at 50% -40px, rgba(229, 72, 77, 0.075), transparent 72%),
+    radial-gradient(ellipse 46% 240px at 82% 40px, rgba(0, 208, 132, 0.05), transparent 70%);
+}
+
+.swiss-launcher.xmas-edition > .swiss-header,
+.swiss-launcher.xmas-edition > .swiss-main,
+.swiss-launcher.xmas-edition > .swiss-footer {
+  position: relative;
+  z-index: 1;
+}
+
+.xmas-snow-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.xmas-snowflake {
+  position: absolute;
+  top: -16px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(248, 250, 252, 0.95) 0%, rgba(248, 250, 252, 0.35) 48%, rgba(248, 250, 252, 0) 76%);
+  filter: blur(0.4px);
+  will-change: transform;
+  animation-name: xmasSnowFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes xmasSnowFall {
+  0% {
+    transform: translate3d(0, -16px, 0);
+  }
+  50% {
+    transform: translate3d(22px, 52vh, 0);
+  }
+  100% {
+    transform: translate3d(-14px, 106vh, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-snow-layer {
+    display: none;
+  }
 }

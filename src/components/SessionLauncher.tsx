@@ -9,6 +9,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { CHRISTMAS_EDITION } from '../config/seasonalTheme';
 import { ALL_SYMBOLS, ASSET_SPECS, getAssetSpec } from '../data/assets';
 import { loadMarketDataset } from '../data/binanceService';
 import { loadSavedUsername } from '../data/leaderboardService';
@@ -89,6 +90,15 @@ const DURATION_OPTIONS = [
 
 const DEFAULT_CAPITAL = 10000;
 const DEFAULT_PINNED_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
+
+const XMAS_SNOWFLAKES = Array.from({ length: 28 }, (_, i) => ({
+  id: i,
+  left: `${(i * 3.6 + 1.8) % 98}%`,
+  size: 4.5 + (i % 4) * 1.6,
+  duration: `${12 + (i % 7) * 2.2}s`,
+  delay: `-${(i * 1.6) % 18}s`,
+  opacity: 0.24 + (i % 4) * 0.09,
+}));
 
 function formatDateYMD(ms: number): string {
   const d = new Date(ms);
@@ -275,7 +285,25 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   };
 
   return (
-    <div className="swiss-launcher">
+    <div className={`swiss-launcher${CHRISTMAS_EDITION ? ' xmas-edition' : ''}`}>
+      {CHRISTMAS_EDITION && (
+        <div className="xmas-snow-layer" aria-hidden="true">
+          {XMAS_SNOWFLAKES.map((f) => (
+            <span
+              key={f.id}
+              className="xmas-snowflake"
+              style={{
+                left: f.left,
+                width: `${f.size}px`,
+                height: `${f.size}px`,
+                opacity: f.opacity,
+                animationDuration: f.duration,
+                animationDelay: f.delay,
+              }}
+            />
+          ))}
+        </div>
+      )}
       {/* Minimal Architectural Header */}
       <header className="swiss-header">
         <div className="swiss-header-inner">
