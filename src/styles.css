@@ -9585,6 +9585,29 @@ input {
   filter: brightness(1.08);
 }
 
+.spectator-exit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 3px;
+  border: 1px solid #2b3240;
+  background: #12161f;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.spectator-exit-btn:hover {
+  color: var(--text-primary);
+  border-color: #4f596c;
+  background: #1a202d;
+}
+
 .spectator-left-col {
   display: flex;
   flex-direction: column;

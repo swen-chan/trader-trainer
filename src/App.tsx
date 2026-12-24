@@ -1309,7 +1309,7 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
-              className="toolbar-btn"
+              className="spectator-exit-btn"
               onClick={() => setSpectatorState(null)}
             >
               {tr('退出观摩', 'Exit')}
