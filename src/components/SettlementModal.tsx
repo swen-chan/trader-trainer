@@ -14,11 +14,13 @@ import {
   RotateCcw,
   Sparkles,
   Trophy,
+  User,
   X,
 } from 'lucide-react';
 import { computeSessionAnalytics } from '../engine/analytics';
 import {
   getOrCreateDefaultUsername,
+  saveUsername,
   submitLeaderboardScore,
 } from '../data/leaderboardService';
 import { formatAssetPrice, getAssetSpec } from '../data/assets';
@@ -87,7 +89,10 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   const [noteSaved, setNoteSaved] = useState<boolean>(false);
 
   // Auto-assigned trader handle & automatic leaderboard sync state
-  const [username] = useState<string>(() => getOrCreateDefaultUsername());
+  const [username, setUsername] = useState<string>(() => getOrCreateDefaultUsername());
+  const [handleInput, setHandleInput] = useState<string>(username);
+  const [handleSaved, setHandleSaved] = useState<boolean>(false);
+  const [handleError, setHandleError] = useState<string | null>(null);
   const [lbResult, setLbResult] = useState<{ rank: number; totalCount: number } | null>(null);
   const autoSubmittedSessionRef = useRef<string | null>(null);
 
@@ -283,6 +288,45 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     durationDays,
     stats,
   ]);
+
+  const handleSaveHandle = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = handleInput.replace(/[<>&"'`]/g, '').trim().slice(0, 20);
+    if (cleaned.length < 2) {
+      setHandleError(tr('昵称需为 2~20 个字符', 'Handle must be 2–20 characters'));
+      return;
+    }
+    setHandleError(null);
+    saveUsername(cleaned);
+    setUsername(cleaned);
+    setHandleInput(cleaned);
+    setHandleSaved(true);
+    window.setTimeout(() => setHandleSaved(false), 2000);
+
+    // Silently sync updated handle to the global leaderboard entry for this session
+    if (stats.totalExecutions >= 1) {
+      void submitLeaderboardScore({
+        id: session.id,
+        username: cleaned,
+        symbol: getAssetSpec(session.symbol).symbol,
+        mode: session.scenarioId ? 'SCENARIO' : 'RANDOM',
+        scenarioId: session.scenarioId,
+        sessionLabel: nameInput.trim() || localizedDefaultName,
+        durationDays,
+        returnPct: stats.returnPct,
+        netPnl: stats.netPnl,
+        maxDrawdownPct: stats.maxDrawdownPct,
+        winRatePct: stats.winRatePct,
+        payoffRatio: Number.isFinite(stats.payoffRatio) ? stats.payoffRatio : 0,
+        closedTradeCount: stats.closedTradeCount,
+        totalExecutions: stats.totalExecutions,
+      }).then((res) => {
+        if (res.ok) {
+          setLbResult({ rank: res.rank ?? 1, totalCount: res.totalCount ?? 1 });
+        }
+      });
+    }
+  };
 
   const handleSaveName = (e: React.FormEvent) => {
     e.preventDefault();
@@ -705,6 +749,47 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
           />
         </form>
 
+        {/* Post-Session Optional Trader Handle (Synced to Leaderboard & Battle Card) */}
+        <form className="settlement-rename-bar" onSubmit={handleSaveHandle}>
+          <label>
+            <User size={13} /> {tr('我的昵称（可选）：', 'Trader Handle (Optional):')}
+          </label>
+          <input
+            type="text"
+            maxLength={20}
+            value={handleInput}
+            onChange={(e) => {
+              setHandleInput(e.target.value);
+              setHandleSaved(false);
+              setHandleError(null);
+            }}
+            placeholder={tr(
+              '用于全网榜单与战绩卡显示（2~20字）',
+              'Shown on leaderboard & battle card (2–20 chars)'
+            )}
+          />
+          <button type="submit" className={handleSaved ? 'saved' : ''}>
+            {handleSaved ? (
+              <>
+                <Check size={13} /> {tr('已保存', 'Saved')}
+              </>
+            ) : (
+              tr('保存昵称', 'Save Handle')
+            )}
+          </button>
+          {lbResult && (
+            <button
+              type="button"
+              className="lb-view-btn"
+              onClick={onOpenLeaderboard}
+            >
+              <Trophy size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
+              {tr(`榜单 #${lbResult.rank}`, `Rank #${lbResult.rank}`)}
+            </button>
+          )}
+        </form>
+        {handleError && <div className="lb-inline-error">{handleError}</div>}
+
         {/* Post-Session Custom Archive Naming (Optional) */}
         <form className="settlement-rename-bar" onSubmit={handleSaveName}>
           <label>
@@ -731,16 +816,6 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
               tr('保存名称', 'Save Name')
             )}
           </button>
-          {lbResult && (
-            <button
-              type="button"
-              className="lb-view-btn"
-              onClick={onOpenLeaderboard}
-            >
-              <Trophy size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
-              {tr(`榜单 #${lbResult.rank}`, `Rank #${lbResult.rank}`)}
-            </button>
-          )}
         </form>
 
         {/* Core KPI Grid */}
