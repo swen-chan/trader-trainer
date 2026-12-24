@@ -2,10 +2,12 @@ import React, { useRef } from 'react';
 import {
   Eye,
   EyeOff,
+  HelpCircle,
   Pause,
   Play,
   SkipBack,
   SkipForward,
+  Zap,
 } from 'lucide-react';
 import { TradeRecord } from '../types/trading';
 import { ReplayTape } from '../utils/replayTape';
@@ -17,14 +19,17 @@ interface SpectatorControlBarProps {
   allTrades: TradeRecord[];
   clock: number;
   isPlaying: boolean;
-  speedMps: number;
+  smartSpeed: boolean;
+  effectiveSpeedMps: number;
+  manualSpeedMps: number;
   showDrawings: boolean;
   hasDrawings: boolean;
   onTogglePlay: () => void;
   onScrub: (nextClock: number) => void;
   onJumpPrevTrade: () => void;
   onJumpNextTrade: () => void;
-  onChangeSpeed: (mps: number) => void;
+  onToggleSmartSpeed: () => void;
+  onChangeManualSpeed: (mps: number) => void;
   onToggleShowDrawings: () => void;
   onJumpOverview: () => void;
   onRestartVideo: () => void;
@@ -37,14 +42,17 @@ export const SpectatorControlBar: React.FC<SpectatorControlBarProps> = ({
   allTrades,
   clock,
   isPlaying,
-  speedMps,
+  smartSpeed,
+  effectiveSpeedMps,
+  manualSpeedMps,
   showDrawings,
   hasDrawings,
   onTogglePlay,
   onScrub,
   onJumpPrevTrade,
   onJumpNextTrade,
-  onChangeSpeed,
+  onToggleSmartSpeed,
+  onChangeManualSpeed,
   onToggleShowDrawings,
   onJumpOverview,
   onRestartVideo,
@@ -168,16 +176,72 @@ export const SpectatorControlBar: React.FC<SpectatorControlBarProps> = ({
             <SkipForward size={14} />
           </button>
 
-          <div className="scb-speed-group" aria-label={tr('回放速度', 'Playback speed')}>
-            <span className="scb-speed-label">{tr('速度', 'Speed')}</span>
-            <div className="scb-speed-pills">
+          <div className="scb-smart-wrap">
+            <button
+              type="button"
+              className={`scb-smart-btn ${smartSpeed ? 'active' : ''}`}
+              onClick={(e) => {
+                onToggleSmartSpeed();
+                e.currentTarget.blur();
+              }}
+            >
+              <Zap size={13} />
+              <span>{smartSpeed ? tr('智能变速', 'Smart Speed') : tr('手动变速', 'Manual Speed')}</span>
+              {smartSpeed && <small>{effectiveSpeedMps === 60 ? '1h/s' : `${effectiveSpeedMps}m/s`}</small>}
+            </button>
+
+            <span
+              className="scb-smart-help"
+              tabIndex={0}
+              aria-label={tr('智能变速规则说明', 'How Smart Speed works')}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <HelpCircle size={12} />
+              <div className="scb-smart-tooltip" role="tooltip">
+                <div className="scb-tip-title">{tr('智能变速节奏规则', 'Smart Speed Pacing')}</div>
+                <div className="scb-tip-row">
+                  <span className="scb-tip-tag fast">1h/s</span>
+                  <span>
+                    {tr(
+                      '空仓观望 / 长时间无操作时自动快进，跳过垃圾时间',
+                      'Fast-forwards flat periods with no open position or upcoming fills'
+                    )}
+                  </span>
+                </div>
+                <div className="scb-tip-row">
+                  <span className="scb-tip-tag mid">12m/s</span>
+                  <span>
+                    {tr(
+                      '持仓期间保持适中倍速，便于观察浮盈浮亏变化',
+                      'Steady pace while holding an active position'
+                    )}
+                  </span>
+                </div>
+                <div className="scb-tip-row">
+                  <span className="scb-tip-tag slow">2m/s</span>
+                  <span>
+                    {tr(
+                      '临近开仓、加仓、平仓/止损前后自动慢放，看清关键出手点',
+                      'Slows down right before and after every entry, add, or exit'
+                    )}
+                  </span>
+                </div>
+                <div className="scb-tip-foot">
+                  {tr('点击按钮可随时切换「手动变速」自由选档', 'Click the button to switch to Manual Speed anytime')}
+                </div>
+              </div>
+            </span>
+          </div>
+
+          {!smartSpeed && (
+            <div className="scb-speed-pills" aria-label={tr('手动倍速', 'Manual playback speed')}>
               {SPEED_OPTIONS.map((sp) => (
                 <button
                   key={sp}
                   type="button"
-                  className={speedMps === sp ? 'active' : ''}
+                  className={manualSpeedMps === sp ? 'active' : ''}
                   onClick={(e) => {
-                    onChangeSpeed(sp);
+                    onChangeManualSpeed(sp);
                     e.currentTarget.blur();
                   }}
                 >
@@ -185,7 +249,7 @@ export const SpectatorControlBar: React.FC<SpectatorControlBarProps> = ({
                 </button>
               ))}
             </div>
-          </div>
+          )}
         </div>
 
         <div className="scb-controls-right">

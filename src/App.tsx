@@ -145,7 +145,8 @@ export const App: React.FC = () => {
     dataset: MarketDataset;
     clock: number;
     isPlaying: boolean;
-    speedMps: number;
+    smartSpeed: boolean;
+    manualSpeedMps: number;
     timeframe: Timeframe;
     showDrawings: boolean;
   } | null>(null);
@@ -1046,7 +1047,8 @@ export const App: React.FC = () => {
         dataset: ds,
         clock: startClock,
         isPlaying: true,
-        speedMps: 15,
+        smartSpeed: true,
+        manualSpeedMps: 15,
         timeframe: validTf,
         showDrawings: tape.drawings.length > 0,
       });
@@ -1118,12 +1120,23 @@ export const App: React.FC = () => {
     });
   };
 
-  // Spectator Cinema Mode playback loop (20Hz-capped fractional carry)
-  const spectatorSpeedMps = spectatorState?.speedMps ?? 15;
+  // Spectator Cinema Mode playback loop (20Hz-capped fractional carry with Smart/Manual Speed)
+  const spectatorEffectiveSpeed = useMemo(() => {
+    if (!spectatorState) return 15;
+    if (!spectatorState.smartSpeed) return spectatorState.manualSpeedMps;
+    const mark = getSpectatorMarkPrice(spectatorState.dataset.minuteBars, spectatorState.clock);
+    const snap = computeSpectatorSnapshot(
+      spectatorState.tape,
+      spectatorState.allTrades,
+      spectatorState.clock,
+      mark
+    );
+    return snap.smartSpeedMps;
+  }, [spectatorState]);
 
   useEffect(() => {
     if (!spectatorState || !spectatorState.isPlaying) return;
-    const { intervalMs, barsPerTickFloat } = computePlaybackSchedule(spectatorSpeedMps);
+    const { intervalMs, barsPerTickFloat } = computePlaybackSchedule(spectatorEffectiveSpeed);
     let carry = 0;
 
     const timer = window.setInterval(() => {
@@ -1144,7 +1157,7 @@ export const App: React.FC = () => {
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [spectatorState?.isPlaying, spectatorState?.entry.id, spectatorSpeedMps]);
+  }, [spectatorState?.isPlaying, spectatorState?.entry.id, spectatorEffectiveSpeed]);
 
   // Spectator hotkeys: Space to play/pause, Left/Right to jump between trades
   useEffect(() => {
@@ -1359,7 +1372,9 @@ export const App: React.FC = () => {
               allTrades={allTrades}
               clock={spClock}
               isPlaying={spectatorState.isPlaying}
-              speedMps={spectatorState.speedMps}
+              smartSpeed={spectatorState.smartSpeed}
+              effectiveSpeedMps={spectatorEffectiveSpeed}
+              manualSpeedMps={spectatorState.manualSpeedMps}
               showDrawings={spectatorState.showDrawings}
               hasDrawings={tape.drawings.length > 0}
               onTogglePlay={() =>
@@ -1370,8 +1385,11 @@ export const App: React.FC = () => {
               }
               onJumpPrevTrade={handleJumpPrev}
               onJumpNextTrade={handleJumpNext}
-              onChangeSpeed={(mps) =>
-                setSpectatorState((p) => (p ? { ...p, speedMps: mps } : p))
+              onToggleSmartSpeed={() =>
+                setSpectatorState((p) => (p ? { ...p, smartSpeed: !p.smartSpeed } : p))
+              }
+              onChangeManualSpeed={(mps) =>
+                setSpectatorState((p) => (p ? { ...p, manualSpeedMps: mps } : p))
               }
               onToggleShowDrawings={() =>
                 setSpectatorState((p) => (p ? { ...p, showDrawings: !p.showDrawings } : p))
