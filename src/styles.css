@@ -9328,3 +9328,150 @@ input {
   margin-top: 4px;
   margin-bottom: -6px;
 }
+
+/* ================= INLINE TRADER HANDLE PILL ================= */
+.settlement-card-topbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.trader-handle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 3px;
+  border: 1px solid #2b3240;
+  background: #12161f;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.trader-handle-pill.variant-header {
+  height: 30px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.trader-handle-pill.is-default {
+  border-color: rgba(0, 208, 132, 0.32);
+  color: #d5dce6;
+}
+
+.trader-handle-pill:hover {
+  border-color: #647087;
+  background: #181d28;
+  color: #ffffff;
+}
+
+.trader-handle-pill.is-saved {
+  border-color: var(--up-green);
+  color: var(--up-green);
+}
+
+.trader-handle-pill .th-icon {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.trader-handle-pill .th-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trader-handle-pill .th-edit-icon {
+  color: var(--text-muted);
+  transition: color 0.14s ease;
+}
+
+.trader-handle-pill:hover .th-edit-icon {
+  color: var(--text-primary);
+}
+
+.trader-handle-pill .th-edit-icon.is-ok {
+  color: var(--up-green);
+}
+
+.trader-handle-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 5px 0 8px;
+  border-radius: 3px;
+  border: 1px solid #5eead4;
+  background: #0d1118;
+}
+
+.trader-handle-editor.variant-header {
+  height: 30px;
+}
+
+.trader-handle-editor.is-invalid {
+  border-color: var(--down-red);
+}
+
+.trader-handle-editor .th-icon {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.trader-handle-editor input {
+  width: 112px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  outline: none;
+}
+
+.trader-handle-editor input::placeholder {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.th-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 2px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.th-action-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.th-action-btn.is-save {
+  color: var(--up-green);
+}
+
+.th-action-btn.is-save:hover {
+  background: rgba(0, 208, 132, 0.16);
+}
+
+@media (max-width: 640px) {
+  .settlement-card-topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .trader-handle-pill.variant-header .th-name {
+    max-width: 76px;
+  }
+}

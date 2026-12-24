@@ -34,6 +34,7 @@ import { localizeSessionName } from '../utils/sessionName';
 import { BrandLogo } from './BrandLogo';
 import { ExportStatementButton } from './ExportStatementButton';
 import { ShareResultButton } from './ShareResultButton';
+import { TraderHandlePill } from './TraderHandlePill';
 import {
   buildMultiSessionCsv,
   buildStatementFilename,
@@ -162,7 +163,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
     pickQuickPlayScenario('BTCUSDT', loadQuickPlayHistory('BTCUSDT'))
   );
   const prefetchedKeyRef = useRef<Set<string>>(new Set());
-  const savedUsername = useMemo(() => loadSavedUsername(), []);
+  const [savedUsername, setSavedUsername] = useState<string>(() => loadSavedUsername());
   const activeSpec = ASSET_SPECS[selectedSymbol];
   const quickPlaySpanRange = useMemo(() => {
     let minDays = Infinity;
@@ -325,6 +326,11 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 EN
               </button>
             </div>
+            <TraderHandlePill
+              value={savedUsername || undefined}
+              onSave={(nextHandle) => setSavedUsername(nextHandle)}
+              variant="header"
+            />
             <button
               type="button"
               className="swiss-nav-btn"
