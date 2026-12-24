@@ -77,7 +77,7 @@ describe('Spectator Replayer deterministic timeline reconstruction', () => {
     expect(live.positions.LONG?.entryPrice).toBe(50000);
     expect(live.unrealizedPnl).toBe(1000);
     expect(live.equity).toBe(10975);
-    expect(live.smartSpeedMps).toBe(18);
+    expect(live.smartSpeedMps).toBe(12);
 
     // 4. Immediately after winning close -> FILLED_PROFIT cue, position closed
     const closed = computeSpectatorSnapshot(tape, trades, start + 14460, 52050);

@@ -211,15 +211,15 @@ export function computeSpectatorSnapshot(
   }
 
   const hasOpenPos = Boolean(slots.LONG || slots.SHORT);
-  let smartSpeedMps = 45;
+  // Strictly 3 transparent pacing tiers matching the UI tooltip:
+  // 2m/s around executions, 12m/s while holding an open position, 60m/s (1h/s) when flat.
+  let smartSpeedMps = 60;
   if (secsUntilNext <= 600 || secsSinceLast <= 180) {
     smartSpeedMps = 2; // Dramatic slow-motion around entry/exit execution
-  } else if (secsUntilNext <= 1800) {
-    smartSpeedMps = 8; // Approach transition
   } else if (hasOpenPos) {
-    smartSpeedMps = 18; // Brisk watch while position is live
-  } else if (secsUntilNext > 3600) {
-    smartSpeedMps = 60; // Fast-forward flat waiting periods
+    smartSpeedMps = 12; // Steady watch while position is live
+  } else {
+    smartSpeedMps = 60; // Fast-forward flat waiting periods (1h/s)
   }
 
   return {
