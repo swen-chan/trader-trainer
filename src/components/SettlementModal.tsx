@@ -45,6 +45,7 @@ import {
   downloadTextFile,
 } from '../utils/tradeExport';
 import { localizeSessionName } from '../utils/sessionName';
+import { buildReplayTape } from '../utils/replayTape';
 import { useI18n } from '../i18n/I18nContext';
 
 interface SettlementModalProps {
@@ -261,6 +262,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
       payoffRatio: Number.isFinite(stats.payoffRatio) ? stats.payoffRatio : 0,
       closedTradeCount: stats.closedTradeCount,
       totalExecutions: stats.totalExecutions,
+      replayTape: buildReplayTape(session),
     }).then((res) => {
       if (cancelled || !res.ok) return;
       setLbResult({ rank: res.rank ?? 1, totalCount: res.totalCount ?? 1 });
