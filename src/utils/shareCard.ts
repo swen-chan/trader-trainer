@@ -412,37 +412,19 @@ export async function generateShareCardBlob(input: ShareCardInput): Promise<Blob
   ctx.font = `600 11.5px ${fontMono}`;
   const modeW = ctx.measureText(modeLabel).width + 24;
   const rightEdge = W - 56;
-  let nextPillRight = rightEdge;
-
-  if (CHRISTMAS_EDITION) {
-    const xmasLabel = "XMAS '26";
-    ctx.font = `700 11px ${fontMono}`;
-    const xmasW = ctx.measureText(xmasLabel).width + 22;
-    drawRoundedRect(ctx, nextPillRight - xmasW, headerY + 2, xmasW, 26, 3);
-    ctx.fillStyle = 'rgba(229, 72, 77, 0.16)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(229, 72, 77, 0.52)';
-    ctx.stroke();
-    ctx.fillStyle = '#FCA5A5';
-    ctx.fillText(xmasLabel, nextPillRight - xmasW + 11, headerY + 19);
-    nextPillRight -= xmasW + 8;
-  }
-
-  ctx.font = `600 11.5px ${fontMono}`;
-  drawRoundedRect(ctx, nextPillRight - modeW, headerY + 2, modeW, 26, 3);
+  drawRoundedRect(ctx, rightEdge - modeW, headerY + 2, modeW, 26, 3);
   ctx.fillStyle = '#12151B';
   ctx.fill();
   ctx.strokeStyle = '#2A303B';
   ctx.stroke();
   ctx.fillStyle = '#D5DCE6';
-  ctx.fillText(modeLabel, nextPillRight - modeW + 12, headerY + 19);
-  nextPillRight -= modeW + 10;
+  ctx.fillText(modeLabel, rightEdge - modeW + 12, headerY + 19);
 
   if (username && username.trim()) {
     const handleText = `@${username.trim()}`;
     ctx.font = `600 11.5px ${fontMono}`;
     const handleW = ctx.measureText(handleText).width + 22;
-    const handleX = nextPillRight - handleW;
+    const handleX = rightEdge - modeW - 10 - handleW;
     drawRoundedRect(ctx, handleX, headerY + 2, handleW, 26, 3);
     ctx.fillStyle = '#F2F4F7';
     ctx.fill();

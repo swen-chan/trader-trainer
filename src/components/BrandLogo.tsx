@@ -63,10 +63,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
 
       {showWordmark && (
         <div className="brand-wordmark-col">
-          <span className="brand-wordmark-row">
-            <span className="brand-wordmark-text">TRADER TRAINER</span>
-            {CHRISTMAS_EDITION && <span className="xmas-logo-badge">XMAS &apos;26</span>}
-          </span>
+          <span className="brand-wordmark-text">TRADER TRAINER</span>
           {subtitle && <span className="brand-wordmark-sub">{subtitle}</span>}
         </div>
       )}

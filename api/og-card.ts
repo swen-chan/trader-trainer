@@ -140,39 +140,18 @@ export async function GET(request: Request): Promise<Response> {
           ),
           h(
             'div',
-            { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
-            CHRISTMAS_EDITION
-              ? h(
-                  'div',
-                  {
-                    style: {
-                      padding: '7px 14px',
-                      borderRadius: '3px',
-                      border: '1px solid rgba(229,72,77,0.55)',
-                      background: 'rgba(229,72,77,0.16)',
-                      color: '#FCA5A5',
-                      fontSize: '14px',
-                      fontWeight: 700,
-                    },
-                  },
-                  "XMAS '26"
-                )
-              : null,
-            h(
-              'div',
-              {
-                style: {
-                  padding: '7px 14px',
-                  borderRadius: '3px',
-                  border: '1px solid #2A303B',
-                  background: '#12151B',
-                  color: '#D5DCE6',
-                  fontSize: '14px',
-                  fontWeight: 700,
-                },
+            {
+              style: {
+                padding: '7px 14px',
+                borderRadius: '3px',
+                border: '1px solid #2A303B',
+                background: '#12151B',
+                color: '#D5DCE6',
+                fontSize: '14px',
+                fontWeight: 700,
               },
-              '1M ENGINE · ZERO LOOKAHEAD'
-            )
+            },
+            '1M ENGINE · ZERO LOOKAHEAD'
           )
         ),
         h(
@@ -441,24 +420,7 @@ export async function GET(request: Request): Promise<Response> {
               },
             },
             modePillText
-          ),
-          CHRISTMAS_EDITION
-            ? h(
-                'div',
-                {
-                  style: {
-                    padding: '5px 12px',
-                    background: 'rgba(229,72,77,0.16)',
-                    border: '1px solid rgba(229,72,77,0.52)',
-                    color: '#FCA5A5',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    borderRadius: '3px',
-                  },
-                },
-                "XMAS '26"
-              )
-            : null
+          )
         )
       ),
 
