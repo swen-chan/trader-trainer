@@ -6,7 +6,6 @@ import {
   Play,
   SkipBack,
   SkipForward,
-  Zap,
 } from 'lucide-react';
 import { TradeRecord } from '../types/trading';
 import { ReplayTape } from '../utils/replayTape';
@@ -18,17 +17,14 @@ interface SpectatorControlBarProps {
   allTrades: TradeRecord[];
   clock: number;
   isPlaying: boolean;
-  smartHighlight: boolean;
-  effectiveSpeedMps: number;
-  manualSpeedMps: number;
+  speedMps: number;
   showDrawings: boolean;
   hasDrawings: boolean;
   onTogglePlay: () => void;
   onScrub: (nextClock: number) => void;
   onJumpPrevTrade: () => void;
   onJumpNextTrade: () => void;
-  onToggleSmartHighlight: () => void;
-  onChangeManualSpeed: (mps: number) => void;
+  onChangeSpeed: (mps: number) => void;
   onToggleShowDrawings: () => void;
   onJumpOverview: () => void;
   onRestartVideo: () => void;
@@ -41,17 +37,14 @@ export const SpectatorControlBar: React.FC<SpectatorControlBarProps> = ({
   allTrades,
   clock,
   isPlaying,
-  smartHighlight,
-  effectiveSpeedMps,
-  manualSpeedMps,
+  speedMps,
   showDrawings,
   hasDrawings,
   onTogglePlay,
   onScrub,
   onJumpPrevTrade,
   onJumpNextTrade,
-  onToggleSmartHighlight,
-  onChangeManualSpeed,
+  onChangeSpeed,
   onToggleShowDrawings,
   onJumpOverview,
   onRestartVideo,
@@ -175,34 +168,24 @@ export const SpectatorControlBar: React.FC<SpectatorControlBarProps> = ({
             <SkipForward size={14} />
           </button>
 
-          <button
-            type="button"
-            className={`scb-smart-btn ${smartHighlight ? 'active' : ''}`}
-            onClick={onToggleSmartHighlight}
-            title={tr(
-              '无交易横盘自动快进，接近高手出手前自动慢放（像剪辑过的实盘短视频）',
-              'Auto fast-forwards flat chop and slows down right before every trade entry/exit'
-            )}
-          >
-            <Zap size={13} />
-            <span>{tr('变速', 'Auto Speed')}</span>
-            <small>{effectiveSpeedMps}m/s</small>
-          </button>
-
-          {!smartHighlight && (
+          <div className="scb-speed-group" aria-label={tr('回放速度', 'Playback speed')}>
+            <span className="scb-speed-label">{tr('速度', 'Speed')}</span>
             <div className="scb-speed-pills">
               {SPEED_OPTIONS.map((sp) => (
                 <button
                   key={sp}
                   type="button"
-                  className={manualSpeedMps === sp ? 'active' : ''}
-                  onClick={() => onChangeManualSpeed(sp)}
+                  className={speedMps === sp ? 'active' : ''}
+                  onClick={(e) => {
+                    onChangeSpeed(sp);
+                    e.currentTarget.blur();
+                  }}
                 >
                   {sp === 60 ? '1h/s' : `${sp}m/s`}
                 </button>
               ))}
             </div>
-          )}
+          </div>
         </div>
 
         <div className="scb-controls-right">
