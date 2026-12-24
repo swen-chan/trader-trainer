@@ -6,9 +6,11 @@ import {
   ChevronDown,
   Download,
   SlidersHorizontal,
+  Snowflake,
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { CHRISTMAS_EDITION } from '../config/seasonalTheme';
 import { ALL_SYMBOLS, ASSET_SPECS, getAssetSpec } from '../data/assets';
 import { loadMarketDataset } from '../data/binanceService';
 import { loadSavedUsername } from '../data/leaderboardService';
@@ -89,6 +91,15 @@ const DURATION_OPTIONS = [
 
 const DEFAULT_CAPITAL = 10000;
 const DEFAULT_PINNED_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
+
+const XMAS_SNOWFLAKES = Array.from({ length: 22 }, (_, i) => ({
+  id: i,
+  left: `${(i * 4.7 + 2.1) % 98}%`,
+  size: 2 + (i % 3) * 1.1,
+  duration: `${13 + (i % 7) * 2.4}s`,
+  delay: `-${(i * 1.7) % 18}s`,
+  opacity: 0.16 + (i % 4) * 0.06,
+}));
 
 function formatDateYMD(ms: number): string {
   const d = new Date(ms);
@@ -275,7 +286,25 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   };
 
   return (
-    <div className="swiss-launcher">
+    <div className={`swiss-launcher${CHRISTMAS_EDITION ? ' xmas-edition' : ''}`}>
+      {CHRISTMAS_EDITION && (
+        <div className="xmas-snow-layer" aria-hidden="true">
+          {XMAS_SNOWFLAKES.map((f) => (
+            <span
+              key={f.id}
+              className="xmas-snowflake"
+              style={{
+                left: f.left,
+                width: `${f.size}px`,
+                height: `${f.size}px`,
+                opacity: f.opacity,
+                animationDuration: f.duration,
+                animationDelay: f.delay,
+              }}
+            />
+          ))}
+        </div>
+      )}
       {/* Minimal Architectural Header */}
       <header className="swiss-header">
         <div className="swiss-header-inner">
@@ -348,7 +377,18 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
         <section className="swiss-hero">
           <div className="swiss-eyebrow">
             <span className="signal-square" />
-            MARKET REPLAY WORKBENCH / 2019 — 2026
+            <span>MARKET REPLAY WORKBENCH / 2019 — 2026</span>
+            {CHRISTMAS_EDITION && (
+              <span className="xmas-hero-greeting">
+                <Snowflake size={11} />
+                <span>
+                  {tr(
+                    '圣诞特别版 · 圣诞夜不休市，来一局实战复盘',
+                    'XMAS EDITION · Merry Christmas — the tape never sleeps.'
+                  )}
+                </span>
+              </span>
+            )}
           </div>
           <h1>
             {tr(

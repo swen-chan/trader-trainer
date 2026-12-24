@@ -1,6 +1,9 @@
 import { ImageResponse } from '@vercel/og';
 import React from 'react';
 
+// Sync with `CHRISTMAS_EDITION` in `src/config/seasonalTheme.ts`
+const CHRISTMAS_EDITION = true;
+
 const CJK_REGEX = /[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/g;
 
 async function loadCjkSubsetFont(text: string): Promise<ArrayBuffer | null> {
@@ -90,6 +93,7 @@ export async function GET(request: Request): Promise<Response> {
             flexDirection: 'column',
             justifyContent: 'space-between',
             border: '1px solid #222730',
+            borderTop: CHRISTMAS_EDITION ? '3px solid #E5484D' : '1px solid #222730',
             padding: '44px 52px',
             background:
               'radial-gradient(circle at 18% 24%, rgba(0,208,132,0.12), #090A0C 56%)',
@@ -119,7 +123,13 @@ export async function GET(request: Request): Promise<Response> {
                 strokeLinecap: 'square',
               }),
               h('rect', { x: 22, y: 27, width: 7, height: 12, fill: '#F2F4F7' }),
-              h('rect', { x: 34, y: 23, width: 7, height: 13, fill: '#00D084' })
+              h('rect', { x: 34, y: 23, width: 7, height: 13, fill: '#00D084' }),
+              CHRISTMAS_EDITION
+                ? h('polygon', { points: '8,22 15,0 30,14', fill: '#E5484D' })
+                : null,
+              CHRISTMAS_EDITION
+                ? h('circle', { cx: 15, cy: 2, r: 3.5, fill: '#F2F4F7' })
+                : null
             ),
             h(
               'div',
@@ -130,18 +140,39 @@ export async function GET(request: Request): Promise<Response> {
           ),
           h(
             'div',
-            {
-              style: {
-                padding: '7px 14px',
-                borderRadius: '3px',
-                border: '1px solid #2A303B',
-                background: '#12151B',
-                color: '#D5DCE6',
-                fontSize: '14px',
-                fontWeight: 700,
+            { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
+            CHRISTMAS_EDITION
+              ? h(
+                  'div',
+                  {
+                    style: {
+                      padding: '7px 14px',
+                      borderRadius: '3px',
+                      border: '1px solid rgba(229,72,77,0.55)',
+                      background: 'rgba(229,72,77,0.16)',
+                      color: '#FCA5A5',
+                      fontSize: '14px',
+                      fontWeight: 700,
+                    },
+                  },
+                  "XMAS '26"
+                )
+              : null,
+            h(
+              'div',
+              {
+                style: {
+                  padding: '7px 14px',
+                  borderRadius: '3px',
+                  border: '1px solid #2A303B',
+                  background: '#12151B',
+                  color: '#D5DCE6',
+                  fontSize: '14px',
+                  fontWeight: 700,
+                },
               },
-            },
-            '1M ENGINE · ZERO LOOKAHEAD'
+              '1M ENGINE · ZERO LOOKAHEAD'
+            )
           )
         ),
         h(
@@ -317,6 +348,7 @@ export async function GET(request: Request): Promise<Response> {
           flexDirection: 'column',
           justifyContent: 'space-between',
           border: '1px solid #222730',
+          borderTop: CHRISTMAS_EDITION ? '3px solid #E5484D' : '1px solid #222730',
           padding: '24px 32px 20px',
           background: isPositive
             ? 'radial-gradient(circle at 18% 28%, rgba(0,208,132,0.10), #090A0C 52%)'
@@ -357,7 +389,13 @@ export async function GET(request: Request): Promise<Response> {
               strokeLinecap: 'square',
             }),
             h('rect', { x: 22, y: 27, width: 7, height: 12, fill: '#F2F4F7' }),
-            h('rect', { x: 34, y: 23, width: 7, height: 13, fill: '#00D084' })
+            h('rect', { x: 34, y: 23, width: 7, height: 13, fill: '#00D084' }),
+            CHRISTMAS_EDITION
+              ? h('polygon', { points: '8,22 15,0 30,14', fill: '#E5484D' })
+              : null,
+            CHRISTMAS_EDITION
+              ? h('circle', { cx: 15, cy: 2, r: 3.5, fill: '#F2F4F7' })
+              : null
           ),
           h(
             'div',
@@ -403,7 +441,24 @@ export async function GET(request: Request): Promise<Response> {
               },
             },
             modePillText
-          )
+          ),
+          CHRISTMAS_EDITION
+            ? h(
+                'div',
+                {
+                  style: {
+                    padding: '5px 12px',
+                    background: 'rgba(229,72,77,0.16)',
+                    border: '1px solid rgba(229,72,77,0.52)',
+                    color: '#FCA5A5',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    borderRadius: '3px',
+                  },
+                },
+                "XMAS '26"
+              )
+            : null
         )
       ),
 

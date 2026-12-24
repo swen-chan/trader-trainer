@@ -1,3 +1,4 @@
+import { CHRISTMAS_EDITION } from '../config/seasonalTheme';
 import { getAssetSpec } from '../data/assets';
 import { getScenarioById } from '../data/scenarios';
 import { SessionAnalytics } from '../engine/analytics';
@@ -254,6 +255,30 @@ function drawBrandMark(ctx: CanvasRenderingContext2D, x: number, y: number, size
   ctx.fillStyle = '#00D084';
   ctx.fillRect(34, 23.5, 7, 12.5);
 
+  if (CHRISTMAS_EDITION) {
+    // Minimalist geometric Santa hat perched on top-left rim
+    ctx.beginPath();
+    ctx.moveTo(8, 22);
+    ctx.lineTo(15, -2);
+    ctx.lineTo(30, 14);
+    ctx.closePath();
+    ctx.fillStyle = '#E5484D';
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(18, 21);
+    ctx.rotate((-17 * Math.PI) / 180);
+    drawRoundedRect(ctx, -12, -2.6, 25, 5.2, 2.6);
+    ctx.fillStyle = '#F2F4F7';
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(14.5, -2.5, 3.8, 0, Math.PI * 2);
+    ctx.fillStyle = '#F2F4F7';
+    ctx.fill();
+  }
+
   ctx.restore();
 }
 
@@ -326,6 +351,38 @@ export async function generateShareCardBlob(input: ShareCardInput): Promise<Blob
   ctx.lineWidth = 1;
   ctx.strokeRect(24.5, 24.5, W - 49, H - 49);
 
+  if (CHRISTMAS_EDITION) {
+    // Tasteful 2.5px festive hairline accent across top of frame
+    const xmasBar = ctx.createLinearGradient(25, 25, W - 25, 25);
+    xmasBar.addColorStop(0, '#00D084');
+    xmasBar.addColorStop(0.55, '#F59E0B');
+    xmasBar.addColorStop(1, '#E5484D');
+    ctx.fillStyle = xmasBar;
+    ctx.fillRect(25, 25, W - 50, 2.5);
+
+    // Subtle snow-star micro-dots along the top & upper-right margins
+    const snowStars = [
+      [190, 42, 1.5, 0.22],
+      [340, 36, 1.8, 0.25],
+      [520, 44, 1.4, 0.18],
+      [690, 38, 1.6, 0.22],
+      [810, 46, 1.3, 0.18],
+      [940, 37, 2.0, 0.28],
+      [1055, 42, 1.5, 0.24],
+      [1135, 92, 1.8, 0.22],
+      [1152, 148, 1.4, 0.18],
+      [1112, 198, 1.6, 0.16],
+      [42, 128, 1.5, 0.18],
+      [38, 210, 1.3, 0.15],
+    ] as const;
+    for (const [sx, sy, sr, sa] of snowStars) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(242, 244, 247, ${sa})`;
+      ctx.fill();
+    }
+  }
+
   // 2. Top Header Bar
   const headerY = 46;
   drawBrandMark(ctx, 56, headerY - 4, 40);
@@ -355,19 +412,37 @@ export async function generateShareCardBlob(input: ShareCardInput): Promise<Blob
   ctx.font = `600 11.5px ${fontMono}`;
   const modeW = ctx.measureText(modeLabel).width + 24;
   const rightEdge = W - 56;
-  drawRoundedRect(ctx, rightEdge - modeW, headerY + 2, modeW, 26, 3);
+  let nextPillRight = rightEdge;
+
+  if (CHRISTMAS_EDITION) {
+    const xmasLabel = "XMAS '26";
+    ctx.font = `700 11px ${fontMono}`;
+    const xmasW = ctx.measureText(xmasLabel).width + 22;
+    drawRoundedRect(ctx, nextPillRight - xmasW, headerY + 2, xmasW, 26, 3);
+    ctx.fillStyle = 'rgba(229, 72, 77, 0.16)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(229, 72, 77, 0.52)';
+    ctx.stroke();
+    ctx.fillStyle = '#FCA5A5';
+    ctx.fillText(xmasLabel, nextPillRight - xmasW + 11, headerY + 19);
+    nextPillRight -= xmasW + 8;
+  }
+
+  ctx.font = `600 11.5px ${fontMono}`;
+  drawRoundedRect(ctx, nextPillRight - modeW, headerY + 2, modeW, 26, 3);
   ctx.fillStyle = '#12151B';
   ctx.fill();
   ctx.strokeStyle = '#2A303B';
   ctx.stroke();
   ctx.fillStyle = '#D5DCE6';
-  ctx.fillText(modeLabel, rightEdge - modeW + 12, headerY + 19);
+  ctx.fillText(modeLabel, nextPillRight - modeW + 12, headerY + 19);
+  nextPillRight -= modeW + 10;
 
   if (username && username.trim()) {
     const handleText = `@${username.trim()}`;
     ctx.font = `600 11.5px ${fontMono}`;
     const handleW = ctx.measureText(handleText).width + 22;
-    const handleX = rightEdge - modeW - 10 - handleW;
+    const handleX = nextPillRight - handleW;
     drawRoundedRect(ctx, handleX, headerY + 2, handleW, 26, 3);
     ctx.fillStyle = '#F2F4F7';
     ctx.fill();

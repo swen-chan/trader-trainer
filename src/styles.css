@@ -3675,6 +3675,7 @@ input {
 .swiss-eyebrow {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   font-family: var(--font-mono);
   font-size: 11px;
@@ -10297,4 +10298,98 @@ input {
   border-radius: 999px;
   background: linear-gradient(90deg, #00c087, #38bdf8);
   transition: width 160ms ease;
+}
+
+/* ================= v0.6.0 CHRISTMAS EDITION (TOGGLED VIA CHRISTMAS_EDITION) ================= */
+.brand-logo-svg.is-xmas {
+  overflow: visible;
+}
+
+.brand-wordmark-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.xmas-logo-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  padding: 0 6px;
+  border-radius: 2px;
+  background: rgba(229, 72, 77, 0.14);
+  border: 1px solid rgba(229, 72, 77, 0.45);
+  color: #fca5a5;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+}
+
+.swiss-launcher.xmas-edition {
+  position: relative;
+  background-image:
+    radial-gradient(ellipse 68% 300px at 50% -40px, rgba(229, 72, 77, 0.075), transparent 72%),
+    radial-gradient(ellipse 46% 240px at 82% 40px, rgba(0, 208, 132, 0.05), transparent 70%);
+}
+
+.swiss-launcher.xmas-edition > .swiss-header,
+.swiss-launcher.xmas-edition > .swiss-main,
+.swiss-launcher.xmas-edition > .swiss-footer {
+  position: relative;
+  z-index: 1;
+}
+
+.xmas-snow-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.xmas-snowflake {
+  position: absolute;
+  top: -12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(248, 250, 252, 0.95) 0%, rgba(248, 250, 252, 0) 72%);
+  will-change: transform;
+  animation-name: xmasSnowFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes xmasSnowFall {
+  0% {
+    transform: translate3d(0, -10px, 0);
+  }
+  50% {
+    transform: translate3d(18px, 52vh, 0);
+  }
+  100% {
+    transform: translate3d(-12px, 106vh, 0);
+  }
+}
+
+.xmas-hero-greeting {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 2px;
+  background: rgba(229, 72, 77, 0.11);
+  border: 1px solid rgba(229, 72, 77, 0.34);
+  color: #fecaca;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-snow-layer {
+    display: none;
+  }
 }
