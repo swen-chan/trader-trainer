@@ -185,7 +185,7 @@ export const SpectatorControlBar: React.FC<SpectatorControlBarProps> = ({
             )}
           >
             <Zap size={13} />
-            <span>{tr('智能高光变速', 'Smart Speed')}</span>
+            <span>{tr('变速', 'Auto Speed')}</span>
             <small>{effectiveSpeedMps}m/s</small>
           </button>
 

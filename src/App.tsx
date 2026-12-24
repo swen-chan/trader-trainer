@@ -1275,11 +1275,12 @@ export const App: React.FC = () => {
           <div className="topbar-left">
             <button
               type="button"
-              className="nav-back-btn"
+              className="spectator-exit-btn"
               onClick={() => setSpectatorState(null)}
               title={tr('退出观摩返回', 'Exit spectator mode')}
             >
               <ArrowLeft size={14} />
+              <span>{tr('退出观摩', 'Exit')}</span>
             </button>
             <BrandLogo size={20} showWordmark={false} />
             <div className="symbol-clock-box">
@@ -1306,13 +1307,6 @@ export const App: React.FC = () => {
             >
               <Swords size={13} />
               <span>{tr('挑战同款行情', 'Challenge Market')}</span>
-            </button>
-            <button
-              type="button"
-              className="spectator-exit-btn"
-              onClick={() => setSpectatorState(null)}
-            >
-              {tr('退出观摩', 'Exit')}
             </button>
           </div>
         </header>

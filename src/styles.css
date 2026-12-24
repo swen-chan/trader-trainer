@@ -9591,21 +9591,21 @@ input {
   justify-content: center;
   gap: 5px;
   height: 30px;
-  padding: 0 12px;
+  padding: 0 11px;
   border-radius: 3px;
-  border: 1px solid #2b3240;
-  background: #12161f;
-  color: var(--text-secondary);
+  border: 1px solid #364152;
+  background: #151a24;
+  color: var(--text-primary);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
   transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
 }
 
 .spectator-exit-btn:hover {
-  color: var(--text-primary);
-  border-color: #4f596c;
-  background: #1a202d;
+  border-color: #5b6880;
+  background: #1e2635;
 }
 
 .spectator-left-col {
