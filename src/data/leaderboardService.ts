@@ -1,4 +1,5 @@
 import { MarketSymbol } from '../types/trading';
+import { ReplayTape } from '../utils/replayTape';
 
 export interface LeaderboardEntry {
   id: string;
@@ -17,6 +18,7 @@ export interface LeaderboardEntry {
   totalExecutions: number;
   calmarScore: number;
   submittedAt: number;
+  hasReplay?: boolean;
 }
 
 export type LeaderboardModeFilter = 'ALL' | 'RANDOM' | 'SCENARIO';
@@ -45,6 +47,8 @@ export interface SubmitScorePayload {
   payoffRatio: number;
   closedTradeCount: number;
   totalExecutions: number;
+  /** Optional compact ReplayTape (~3-8 KB) silently recorded for future V1/V2 spectator replay */
+  replayTape?: ReplayTape;
 }
 
 export interface SubmitScoreResult {
@@ -172,6 +176,25 @@ export async function fetchLeaderboard(params: {
       totalCount: list.length,
       storage: 'local_preview',
     };
+  }
+}
+
+export async function fetchLeaderboardReplay(
+  entryId: string
+): Promise<{ entry: LeaderboardEntry; replayTape: ReplayTape } | null> {
+  try {
+    const resp = await fetch(`/api/leaderboard?replayId=${encodeURIComponent(entryId)}`);
+    const ct = resp.headers.get('content-type') || '';
+    if (!resp.ok || !ct.includes('application/json')) return null;
+    const data = (await resp.json()) as {
+      ok: boolean;
+      entry?: LeaderboardEntry;
+      replayTape?: ReplayTape;
+    };
+    if (!data.ok || !data.entry || !data.replayTape) return null;
+    return { entry: data.entry, replayTape: data.replayTape };
+  } catch {
+    return null;
   }
 }
 

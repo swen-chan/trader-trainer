@@ -24,6 +24,39 @@ export interface LeaderboardEntry {
   totalExecutions: number;
   calmarScore: number; // returnPct / max(1, maxDrawdownPct)
   submittedAt: number;
+  hasReplay?: boolean;
+}
+
+export interface StoredReplayTape {
+  v: 1;
+  startTime: number;
+  endTime: number;
+  settledAt: number;
+  dataSource: 'BINANCE' | 'DUKASCOPY' | 'SYNTHETIC_FALLBACK';
+  initialCapital: number;
+  positionMode: 'HEDGE' | 'ONE_WAY';
+  marginMode: 'ISOLATED' | 'CROSS';
+  defaultTimeframe: string;
+  trades: {
+    t: number;
+    a: string;
+    s: 'LONG' | 'SHORT';
+    ps?: 'LONG' | 'SHORT';
+    p: number;
+    q: number;
+    f: number;
+    rp: number;
+    gp: number;
+    ba: number;
+  }[];
+  drawings: {
+    ty: string;
+    pts: { t: number; p: number }[];
+    c: string;
+    er?: boolean;
+    lb?: string;
+  }[];
+  equity: { t: number; e: number }[];
 }
 
 type BackendStorageKind = 'postgres' | 'redis' | 'memory';
@@ -54,6 +87,7 @@ function getRedisCreds(): { url: string; token: string } | null {
 const HASH_KEY = 'trader_trainer:leaderboard:entries:v1';
 const MAX_STORED_ENTRIES = 2000;
 const memoryStore = new Map<string, LeaderboardEntry>();
+const memoryReplayStore = new Map<string, StoredReplayTape>();
 const memoryRateLimits = new Map<string, { count: number; resetAt: number }>();
 
 let pgTableReady = false;
@@ -82,6 +116,9 @@ async function ensurePgTable(sql: NeonQueryFunction<false, false>): Promise<void
   `;
   await sql`
     ALTER TABLE leaderboard_entries ADD COLUMN IF NOT EXISTS symbol TEXT NOT NULL DEFAULT 'BTCUSDT'
+  `;
+  await sql`
+    ALTER TABLE leaderboard_entries ADD COLUMN IF NOT EXISTS replay_tape JSONB
   `;
   await sql`
     CREATE INDEX IF NOT EXISTS idx_lb_symbol ON leaderboard_entries (symbol)
@@ -132,6 +169,7 @@ function mapPgRow(r: Record<string, unknown>): LeaderboardEntry {
     totalExecutions: Number(r.total_executions),
     calmarScore: Number(r.calmar_score),
     submittedAt: Number(r.submitted_at),
+    hasReplay: Boolean(r.has_replay),
   };
 }
 
@@ -205,7 +243,12 @@ async function queryEntries(params: {
     const rows = (
       params.sortBy === 'calmar'
         ? await sql`
-            SELECT * FROM leaderboard_entries
+            SELECT
+              id, username, symbol, mode, scenario_id, session_label, duration_days,
+              return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
+              closed_trade_count, total_executions, calmar_score, submitted_at,
+              (replay_tape IS NOT NULL) AS has_replay
+            FROM leaderboard_entries
             WHERE (${symFilter}::text IS NULL OR symbol = ${symFilter})
               AND (${modeFilter}::text IS NULL OR mode = ${modeFilter})
               AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
@@ -214,7 +257,12 @@ async function queryEntries(params: {
             OFFSET ${params.offset}
           `
         : await sql`
-            SELECT * FROM leaderboard_entries
+            SELECT
+              id, username, symbol, mode, scenario_id, session_label, duration_days,
+              return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
+              closed_trade_count, total_executions, calmar_score, submitted_at,
+              (replay_tape IS NOT NULL) AS has_replay
+            FROM leaderboard_entries
             WHERE (${symFilter}::text IS NULL OR symbol = ${symFilter})
               AND (${modeFilter}::text IS NULL OR mode = ${modeFilter})
               AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
@@ -275,25 +323,62 @@ async function queryEntries(params: {
   };
 }
 
+async function queryReplayTape(
+  entryId: string
+): Promise<{ entry: LeaderboardEntry; replayTape: StoredReplayTape } | null> {
+  const pgUrl = getPostgresUrl();
+  if (pgUrl) {
+    const sql = neon(pgUrl);
+    await ensurePgTable(sql);
+    const rows = (await sql`
+      SELECT
+        id, username, symbol, mode, scenario_id, session_label, duration_days,
+        return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
+        closed_trade_count, total_executions, calmar_score, submitted_at,
+        (replay_tape IS NOT NULL) AS has_replay,
+        replay_tape
+      FROM leaderboard_entries
+      WHERE id = ${entryId}
+      LIMIT 1
+    `) as Record<string, unknown>[];
+    if (rows.length === 0 || !rows[0].replay_tape) return null;
+    const rawTape = rows[0].replay_tape;
+    const tape =
+      typeof rawTape === 'string'
+        ? (JSON.parse(rawTape) as StoredReplayTape)
+        : (rawTape as StoredReplayTape);
+    return { entry: mapPgRow(rows[0]), replayTape: tape };
+  }
+
+  const memEntry = memoryStore.get(entryId);
+  const memTape = memoryReplayStore.get(entryId);
+  if (memEntry && memTape) {
+    return { entry: memEntry, replayTape: memTape };
+  }
+  return null;
+}
+
 async function upsertEntry(
-  entry: LeaderboardEntry
+  entry: LeaderboardEntry,
+  replayTape?: StoredReplayTape | null
 ): Promise<{ rank: number; totalCount: number; storage: BackendStorageKind }> {
   const pgUrl = getPostgresUrl();
   if (pgUrl) {
     const sql = neon(pgUrl);
     await ensurePgTable(sql);
+    const tapeJson = replayTape ? JSON.stringify(replayTape) : null;
 
     await sql`
       INSERT INTO leaderboard_entries (
         id, username, symbol, mode, scenario_id, session_label, duration_days,
         return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
-        closed_trade_count, total_executions, calmar_score, submitted_at
+        closed_trade_count, total_executions, calmar_score, submitted_at, replay_tape
       ) VALUES (
         ${entry.id}, ${entry.username}, ${entry.symbol}, ${entry.mode}, ${entry.scenarioId ?? null},
         ${entry.sessionLabel}, ${entry.durationDays}, ${entry.returnPct}, ${entry.netPnl},
         ${entry.maxDrawdownPct}, ${entry.winRatePct}, ${entry.payoffRatio},
         ${entry.closedTradeCount}, ${entry.totalExecutions}, ${entry.calmarScore},
-        ${entry.submittedAt}
+        ${entry.submittedAt}, ${tapeJson}::jsonb
       )
       ON CONFLICT (id) DO UPDATE SET
         username = EXCLUDED.username,
@@ -307,7 +392,8 @@ async function upsertEntry(
         closed_trade_count = EXCLUDED.closed_trade_count,
         total_executions = EXCLUDED.total_executions,
         calmar_score = EXCLUDED.calmar_score,
-        submitted_at = EXCLUDED.submitted_at
+        submitted_at = EXCLUDED.submitted_at,
+        replay_tape = COALESCE(EXCLUDED.replay_tape, leaderboard_entries.replay_tape)
     `;
 
     const rankRows = (await sql`
@@ -362,7 +448,10 @@ async function upsertEntry(
     return { rank: rank > 0 ? rank : sorted.length, totalCount: sorted.length, storage: 'redis' };
   }
 
-  memoryStore.set(entry.id, entry);
+  memoryStore.set(entry.id, { ...entry, hasReplay: Boolean(replayTape || memoryReplayStore.has(entry.id)) });
+  if (replayTape) {
+    memoryReplayStore.set(entry.id, replayTape);
+  }
   const sorted = sortEntries(Array.from(memoryStore.values()), 'return');
   const rank = sorted.findIndex((e) => e.id === entry.id) + 1;
   return { rank: rank > 0 ? rank : sorted.length, totalCount: sorted.length, storage: 'memory' };
@@ -447,6 +536,185 @@ function sanitizeUsername(raw: unknown): string {
     .slice(0, 20);
 }
 
+function sanitizeReplayTape(raw: unknown): StoredReplayTape | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const startTime = Number(obj.startTime);
+  const endTime = Number(obj.endTime);
+  const settledAt = Number(obj.settledAt);
+  const initialCapital = Number(obj.initialCapital);
+  if (
+    !Number.isFinite(startTime) ||
+    !Number.isFinite(endTime) ||
+    !Number.isFinite(settledAt) ||
+    !Number.isFinite(initialCapital) ||
+    startTime <= 0 ||
+    endTime <= startTime ||
+    initialCapital <= 0
+  ) {
+    return null;
+  }
+
+  const allowedActions = new Set([
+    'OPEN',
+    'ADD',
+    'PARTIAL_CLOSE',
+    'CLOSE',
+    'REVERSE',
+    'TP',
+    'SL',
+    'LIQUIDATION',
+  ]);
+  const allowedDrawTypes = new Set([
+    'hline',
+    'trendline',
+    'rr_long',
+    'rr_short',
+    'rect',
+    'fib',
+    'note',
+  ]);
+  const allowedTfs = new Set(['1m', '5m', '15m', '1h', '4h', '1d', '1w']);
+
+  const rawTrades = Array.isArray(obj.trades) ? obj.trades.slice(0, 300) : [];
+  const trades: StoredReplayTape['trades'] = [];
+  for (const item of rawTrades) {
+    if (!item || typeof item !== 'object') continue;
+    const t = item as Record<string, unknown>;
+    const action = typeof t.a === 'string' && allowedActions.has(t.a) ? t.a : null;
+    const side = t.s === 'LONG' || t.s === 'SHORT' ? t.s : null;
+    const ts = Number(t.t);
+    const price = Number(t.p);
+    const qty = Number(t.q);
+    if (!action || !side || !Number.isFinite(ts) || !Number.isFinite(price) || !Number.isFinite(qty)) {
+      continue;
+    }
+    const ps = t.ps === 'LONG' || t.ps === 'SHORT' ? t.ps : undefined;
+    trades.push({
+      t: Math.round(ts),
+      a: action,
+      s: side,
+      ...(ps ? { ps } : {}),
+      p: Number(price.toFixed(4)),
+      q: Number(qty.toFixed(6)),
+      f: Number((Number.isFinite(Number(t.f)) ? Number(t.f) : 0).toFixed(4)),
+      rp: Number((Number.isFinite(Number(t.rp)) ? Number(t.rp) : 0).toFixed(2)),
+      gp: Number((Number.isFinite(Number(t.gp)) ? Number(t.gp) : 0).toFixed(2)),
+      ba: Number((Number.isFinite(Number(t.ba)) ? Number(t.ba) : initialCapital).toFixed(2)),
+    });
+  }
+  if (trades.length === 0) return null;
+
+  const rawDrawings = Array.isArray(obj.drawings) ? obj.drawings.slice(0, 40) : [];
+  const drawings: StoredReplayTape['drawings'] = [];
+  for (const item of rawDrawings) {
+    if (!item || typeof item !== 'object') continue;
+    const d = item as Record<string, unknown>;
+    if (typeof d.ty !== 'string' || !allowedDrawTypes.has(d.ty) || !Array.isArray(d.pts)) continue;
+    const pts: { t: number; p: number }[] = [];
+    for (const pt of d.pts.slice(0, 4)) {
+      if (!pt || typeof pt !== 'object') continue;
+      const pObj = pt as Record<string, unknown>;
+      const ptT = Number(pObj.t);
+      const ptP = Number(pObj.p);
+      if (Number.isFinite(ptT) && Number.isFinite(ptP)) {
+        pts.push({ t: Math.round(ptT), p: Number(ptP.toFixed(4)) });
+      }
+    }
+    if (pts.length === 0) continue;
+    drawings.push({
+      ty: d.ty,
+      pts,
+      c: typeof d.c === 'string' ? d.c.slice(0, 24) : '#38bdf8',
+      ...(d.er === true ? { er: true } : {}),
+      ...(typeof d.lb === 'string' && d.lb.trim()
+        ? { lb: d.lb.replace(/[<>&]/g, '').trim().slice(0, 48) }
+        : {}),
+    });
+  }
+
+  const rawEquity = Array.isArray(obj.equity) ? obj.equity.slice(0, 120) : [];
+  const equity: StoredReplayTape['equity'] = [];
+  for (const item of rawEquity) {
+    if (!item || typeof item !== 'object') continue;
+    const eq = item as Record<string, unknown>;
+    const eqT = Number(eq.t);
+    const eqV = Number(eq.e);
+    if (Number.isFinite(eqT) && Number.isFinite(eqV)) {
+      equity.push({ t: Math.round(eqT), e: Number(eqV.toFixed(2)) });
+    }
+  }
+
+  const dataSource =
+    obj.dataSource === 'BINANCE' || obj.dataSource === 'DUKASCOPY'
+      ? obj.dataSource
+      : 'SYNTHETIC_FALLBACK';
+
+  const sanitized: StoredReplayTape = {
+    v: 1,
+    startTime: Math.round(startTime),
+    endTime: Math.round(endTime),
+    settledAt: Math.round(settledAt),
+    dataSource,
+    initialCapital: Number(initialCapital.toFixed(2)),
+    positionMode: obj.positionMode === 'ONE_WAY' ? 'ONE_WAY' : 'HEDGE',
+    marginMode: obj.marginMode === 'CROSS' ? 'CROSS' : 'ISOLATED',
+    defaultTimeframe:
+      typeof obj.defaultTimeframe === 'string' && allowedTfs.has(obj.defaultTimeframe)
+        ? obj.defaultTimeframe
+        : '15m',
+    trades,
+    drawings,
+    equity,
+  };
+
+  if (JSON.stringify(sanitized).length > 48000) {
+    return null;
+  }
+  return sanitized;
+}
+
+function verifyReplayTapeIntegrity(
+  entry: LeaderboardEntry,
+  tape: StoredReplayTape
+): string | null {
+  if (entry.totalExecutions <= 300 && tape.trades.length !== entry.totalExecutions) {
+    return '成交明细数量与统计不一致，核验未通过';
+  }
+
+  let prevTime = 0;
+  for (const tr of tape.trades) {
+    if (tr.p <= 0 || tr.q <= 0 || tr.f < 0) {
+      return '成交价格或数量异常，核验未通过';
+    }
+    if (tr.t < tape.startTime - 120 || tr.t > tape.endTime + 120) {
+      return '成交时间超出本局历史区间，核验未通过';
+    }
+    if (prevTime > 0 && tr.t < prevTime) {
+      return '成交时间序列异常，核验未通过';
+    }
+    prevTime = tr.t;
+  }
+
+  // Verify returnPct mathematically matches netPnl / initialCapital
+  const expectedReturnPct = (entry.netPnl / tape.initialCapital) * 100;
+  if (Math.abs(expectedReturnPct - entry.returnPct) > 0.35) {
+    return '收益率与净盈亏不一致，核验未通过';
+  }
+
+  // Verify terminal recorded equity aligns with reported final equity
+  if (tape.equity.length >= 2) {
+    const lastEq = tape.equity[tape.equity.length - 1].e;
+    const reportedFinalEq = tape.initialCapital + entry.netPnl;
+    const tolerance = Math.max(25, Math.abs(reportedFinalEq) * 0.02);
+    if (Math.abs(lastEq - reportedFinalEq) > tolerance) {
+      return '净值曲线与结算净值不一致，核验未通过';
+    }
+  }
+
+  return null;
+}
+
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
     status,
@@ -461,6 +729,19 @@ function jsonResponse(payload: unknown, status = 200): Response {
 export async function GET(request: Request): Promise<Response> {
   try {
     const url = new URL(request.url);
+    const replayId = (url.searchParams.get('replayId') || '').trim().slice(0, 64);
+    if (replayId) {
+      const found = await queryReplayTape(replayId);
+      if (!found) {
+        return jsonResponse({ ok: false, error: '该条榜单记录暂未收录回放录像' }, 404);
+      }
+      return jsonResponse({
+        ok: true,
+        entry: found.entry,
+        replayTape: found.replayTape,
+      });
+    }
+
     const symbol = (url.searchParams.get('symbol') || 'ALL').toUpperCase();
     const mode = url.searchParams.get('mode') || 'ALL';
     const scenarioId = url.searchParams.get('scenarioId') || '';
@@ -500,7 +781,7 @@ export async function POST(request: Request): Promise<Response> {
       return jsonResponse({ ok: false, error: '提交过于频繁，请 1 分钟后再试' }, 429);
     }
 
-    const body = (await request.json()) as Partial<LeaderboardEntry>;
+    const body = (await request.json()) as Partial<LeaderboardEntry> & { replayTape?: unknown };
     const username = sanitizeUsername(body.username);
     if (username.length < 2) {
       return jsonResponse({ ok: false, error: '用户名长度需在 2~20 个字符之间' }, 400);
@@ -576,7 +857,18 @@ export async function POST(request: Request): Promise<Response> {
       submittedAt: Date.now(),
     };
 
-    const saved = await upsertEntry(entry);
+    const hasRawTape = body.replayTape !== undefined && body.replayTape !== null;
+    const replayTape = sanitizeReplayTape(body.replayTape);
+    if (hasRawTape) {
+      if (!replayTape) {
+        return jsonResponse({ ok: false, error: '回放录像格式异常，核验未通过' }, 400);
+      }
+      const integrityErr = verifyReplayTapeIntegrity(entry, replayTape);
+      if (integrityErr) {
+        return jsonResponse({ ok: false, error: integrityErr }, 400);
+      }
+    }
+    const saved = await upsertEntry(entry, replayTape);
 
     return jsonResponse({
       ok: true,

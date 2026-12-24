@@ -13,6 +13,7 @@ import {
   Repeat,
   RotateCcw,
   Sparkles,
+  Swords,
   Trophy,
   X,
 } from 'lucide-react';
@@ -45,6 +46,7 @@ import {
   downloadTextFile,
 } from '../utils/tradeExport';
 import { localizeSessionName } from '../utils/sessionName';
+import { buildReplayTape } from '../utils/replayTape';
 import { useI18n } from '../i18n/I18nContext';
 
 interface SettlementModalProps {
@@ -261,6 +263,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
       payoffRatio: Number.isFinite(stats.payoffRatio) ? stats.payoffRatio : 0,
       closedTradeCount: stats.closedTradeCount,
       totalExecutions: stats.totalExecutions,
+      replayTape: buildReplayTape(session),
     }).then((res) => {
       if (cancelled || !res.ok) return;
       setLbResult({ rank: res.rank ?? 1, totalCount: res.totalCount ?? 1 });
@@ -453,6 +456,33 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Head-to-Head Challenge Result Banner */}
+          {session.challengeTarget && (
+            <div
+              className={`settlement-challenge-banner ${
+                stats.returnPct > session.challengeTarget.returnPct ? 'is-win' : 'is-behind'
+              }`}
+            >
+              <span className="challenge-pill">
+                <Swords size={12} />
+                {stats.returnPct > session.challengeTarget.returnPct
+                  ? tr('挑战胜出', 'VICTORY')
+                  : tr('同款对决', 'DUEL RESULT')}
+              </span>
+              <strong>
+                {stats.returnPct > session.challengeTarget.returnPct
+                  ? tr(
+                      `你以 ${formatPct(stats.returnPct)} 击败了 @${session.challengeTarget.username}（${formatPct(session.challengeTarget.returnPct)}）`,
+                      `You beat @${session.challengeTarget.username} (${formatPct(session.challengeTarget.returnPct)}) with ${formatPct(stats.returnPct)}!`
+                    )
+                  : tr(
+                      `你 ${formatPct(stats.returnPct)} vs @${session.challengeTarget.username} ${formatPct(session.challengeTarget.returnPct)} — 点下方「重刷本局」再战`,
+                      `You ${formatPct(stats.returnPct)} vs @${session.challengeTarget.username} ${formatPct(session.challengeTarget.returnPct)} — hit Replay Same for a rematch`
+                    )}
+              </strong>
+            </div>
+          )}
 
           {/* Mystery Reveal Banner for Quick Play sessions */}
           {session.isBlindReveal && revealedScenario && (
