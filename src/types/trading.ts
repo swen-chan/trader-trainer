@@ -226,6 +226,13 @@ export interface ReplaySession {
   notifiedMacroIds: string[];
   /** Optional post-session trader journal / review note */
   reviewNote?: string;
+  /** Optional head-to-head benchmark when launched via "Challenge Same Market" from Leaderboard */
+  challengeTarget?: {
+    username: string;
+    returnPct: number;
+    maxDrawdownPct: number;
+    sessionLabel: string;
+  };
   createdAt: number;
   updatedAt: number;
 }

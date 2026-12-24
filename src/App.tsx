@@ -18,7 +18,9 @@ import {
   Settings2,
   SkipForward,
   Square,
+  Swords,
   X,
+  Zap,
 } from 'lucide-react';
 import { BottomAccountPanel } from './components/BottomAccountPanel';
 import { BrandLogo } from './components/BrandLogo';
@@ -36,15 +38,27 @@ import { NewsTickerBar } from './components/NewsTickerBar';
 import { OrderPanel, OrderPrefillRequest } from './components/OrderPanel';
 import { SessionLauncher } from './components/SessionLauncher';
 import { SettlementModal } from './components/SettlementModal';
+import { SpectatorControlBar } from './components/SpectatorControlBar';
+import { SpectatorSidePanel } from './components/SpectatorSidePanel';
 import { MarketDataset, loadMarketDataset } from './data/binanceService';
+import { LeaderboardEntry, fetchLeaderboardReplay } from './data/leaderboardService';
 import { initTelemetry, trackEvent } from './data/telemetryService';
 import { formatAssetPrice, getAssetSpec, normalizeSymbol } from './data/assets';
 import {
   formatRelativeDayClock,
+  getScenarioById,
   loadQuickPlayHistory,
   pickQuickPlayScenario,
   recordQuickPlayHistory,
 } from './data/scenarios';
+import {
+  buildSpectatorSession,
+  computeSpectatorLeadInClock,
+  computeSpectatorSnapshot,
+  getAllTapeTrades,
+  getSpectatorMarkPrice,
+} from './engine/spectatorReplayer';
+import { ReplayTape, verifyReplayTapeAgainstCandles } from './utils/replayTape';
 import { buildTradeTrajectories } from './engine/tradeTrajectories';
 import { MagnetMode, resolveEffectiveMagnetMode } from './utils/chartInteraction';
 import {
@@ -95,8 +109,9 @@ import {
   TIMEFRAME_LABELS,
   TIMEFRAME_SECONDS,
   Timeframe,
+  TradeRecord,
 } from './types/trading';
-import { formatPct, formatPrice, formatUSDT, formatUTC } from './utils/format';
+import { formatPct, formatPrice, formatUSDT, formatUTC, tradeActionLabel } from './utils/format';
 import { useI18n } from './i18n/I18nContext';
 
 interface ToastNotice {
@@ -123,6 +138,18 @@ export const App: React.FC = () => {
   const [savedSessions, setSavedSessions] = useState<ReplaySession[]>([]);
   const [activeSession, setActiveSession] = useState<ReplaySession | null>(null);
   const [dataset, setDataset] = useState<MarketDataset | null>(null);
+  const [spectatorState, setSpectatorState] = useState<{
+    entry: LeaderboardEntry;
+    tape: ReplayTape;
+    allTrades: TradeRecord[];
+    dataset: MarketDataset;
+    clock: number;
+    isPlaying: boolean;
+    smartHighlight: boolean;
+    manualSpeedMps: number;
+    timeframe: Timeframe;
+    showDrawings: boolean;
+  } | null>(null);
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadingPct, setLoadingPct] = useState<number>(0);
@@ -415,6 +442,7 @@ export const App: React.FC = () => {
     scenarioId?: string;
     isBlindReveal?: boolean;
     skipCalendarPrompt?: boolean;
+    challengeTarget?: ReplaySession['challengeTarget'];
     startDate: string;
     endDate: string;
     initialCapital: number;
@@ -422,6 +450,7 @@ export const App: React.FC = () => {
     calendarEnabled: boolean;
     positionMode?: PositionMode;
   }) => {
+    setSpectatorState(null);
     const startSec = Math.floor(Date.parse(`${cfg.startDate}T00:00:00Z`) / 1000);
     const endSec = Math.floor(Date.parse(`${cfg.endDate}T23:59:00Z`) / 1000) + 60;
     const sym = normalizeSymbol(cfg.symbol);
@@ -502,6 +531,7 @@ export const App: React.FC = () => {
       },
       calendarEnabled: cfg.calendarEnabled,
       notifiedMacroIds: [],
+      challengeTarget: cfg.challengeTarget,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
@@ -891,7 +921,7 @@ export const App: React.FC = () => {
   }, [warmupClock, weekendPause, fridayAlarm, advanceMinutes]);
 
   useEffect(() => {
-    if (!activeSession) return;
+    if (!activeSession || spectatorState) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTextInputElement(e.target)) return;
 
@@ -932,11 +962,11 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeSession, warmupClock, weekendPause, fridayAlarm, showCalendarPrompt, showStartGuide, dontShowGuideAgain, handleStepNextBar]);
+  }, [activeSession, spectatorState, warmupClock, weekendPause, fridayAlarm, showCalendarPrompt, showStartGuide, dontShowGuideAgain, handleStepNextBar]);
 
   // Hold Cmd (macOS) / Ctrl (Win/Linux) to temporarily invert Magnet Mode
   useEffect(() => {
-    if (!activeSession) {
+    if (!activeSession || spectatorState) {
       setMagnetModifierHeld(false);
       return;
     }
@@ -961,7 +991,211 @@ export const App: React.FC = () => {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [activeSession]);
+  }, [activeSession, spectatorState]);
+
+  const handleSpectateLeaderboardEntry = async (entry: LeaderboardEntry) => {
+    setShowLeaderboard(false);
+    setIsPlaying(false);
+    setIsLoading(true);
+    setLoadingPct(12);
+    setLoadingMsg(tr(`正在拉取 @${entry.username} 的实战录像...`, `Loading @${entry.username}'s replay tape...`));
+
+    try {
+      const fetched = await fetchLeaderboardReplay(entry.id);
+      if (!fetched) {
+        pushToast(
+          tr('该条榜单记录暂未收录可回放录像', 'No replay tape recorded for this entry'),
+          'warn'
+        );
+        return;
+      }
+
+      const tape = fetched.replayTape;
+      const sym = normalizeSymbol(entry.symbol);
+      const ds = await loadMarketDataset(
+        tape.startTime,
+        tape.endTime,
+        (pct, msg) => {
+          setLoadingPct(pct);
+          setLoadingMsg(msg);
+        },
+        sym,
+        { forceSynthetic: tape.dataSource === 'SYNTHETIC_FALLBACK' }
+      );
+
+      if (
+        ds.source !== 'SYNTHETIC_FALLBACK' &&
+        !verifyReplayTapeAgainstCandles(tape, ds.minuteBars)
+      ) {
+        pushToast(
+          tr('该录像未通过历史 K 线价格核验，无法观摩', 'Replay failed historical candle price verification'),
+          'warn'
+        );
+        return;
+      }
+
+      const allTrades = getAllTapeTrades(tape);
+      const startClock = computeSpectatorLeadInClock(tape, allTrades);
+      const validTf: Timeframe = ALL_TIMEFRAMES.includes(tape.defaultTimeframe)
+        ? tape.defaultTimeframe
+        : '15m';
+
+      setSpectatorState({
+        entry: fetched.entry,
+        tape,
+        allTrades,
+        dataset: ds,
+        clock: startClock,
+        isPlaying: true,
+        smartHighlight: true,
+        manualSpeedMps: 15,
+        timeframe: validTf,
+        showDrawings: tape.drawings.length > 0,
+      });
+    } catch {
+      pushToast(
+        tr('拉取录像数据失败，请稍后重试', 'Failed to load replay tape, please try again'),
+        'warn'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleChallengeLeaderboardEntry = async (entry: LeaderboardEntry) => {
+    setShowLeaderboard(false);
+    setSpectatorState(null);
+    const sym = normalizeSymbol(entry.symbol);
+    let startDate = '';
+    let endDate = '';
+    let scenarioId = entry.scenarioId;
+
+    if (entry.hasReplay) {
+      setIsLoading(true);
+      setLoadingPct(8);
+      setLoadingMsg(tr('正在匹配同款历史行情区间...', 'Matching exact historical market window...'));
+      const fetched = await fetchLeaderboardReplay(entry.id);
+      if (fetched) {
+        startDate = new Date(fetched.replayTape.startTime * 1000).toISOString().slice(0, 10);
+        endDate = new Date(
+          Math.max(fetched.replayTape.startTime, fetched.replayTape.endTime - 60) * 1000
+        )
+          .toISOString()
+          .slice(0, 10);
+      }
+    }
+
+    if (!startDate && scenarioId) {
+      const preset = getScenarioById(scenarioId);
+      if (preset) {
+        startDate = preset.startDate;
+        endDate = preset.endDate;
+      }
+    }
+
+    if (!startDate || !endDate) {
+      setIsLoading(false);
+      pushToast(tr('该记录缺少历史区间信息，暂无法发起挑战', 'Missing historical range for challenge'), 'warn');
+      return;
+    }
+
+    await handleStartNewSession({
+      symbol: sym,
+      name: entry.sessionLabel,
+      scenarioId,
+      isBlindReveal: false,
+      skipCalendarPrompt: true,
+      challengeTarget: {
+        username: entry.username,
+        returnPct: entry.returnPct,
+        maxDrawdownPct: entry.maxDrawdownPct,
+        sessionLabel: entry.sessionLabel,
+      },
+      startDate,
+      endDate,
+      initialCapital: 10000,
+      pinnedTimeframes: ['1m', '5m', '15m', '1h', '4h', '1d'],
+      calendarEnabled: false,
+      positionMode: 'HEDGE',
+    });
+  };
+
+  // Spectator Cinema Mode playback loop (20Hz-capped fractional carry with Smart Speed)
+  const spectatorEffectiveSpeed = useMemo(() => {
+    if (!spectatorState) return 15;
+    if (!spectatorState.smartHighlight) return spectatorState.manualSpeedMps;
+    const mark = getSpectatorMarkPrice(spectatorState.dataset.minuteBars, spectatorState.clock);
+    const snap = computeSpectatorSnapshot(
+      spectatorState.tape,
+      spectatorState.allTrades,
+      spectatorState.clock,
+      mark
+    );
+    return snap.smartSpeedMps;
+  }, [spectatorState]);
+
+  useEffect(() => {
+    if (!spectatorState || !spectatorState.isPlaying) return;
+    const { intervalMs, barsPerTickFloat } = computePlaybackSchedule(spectatorEffectiveSpeed);
+    let carry = 0;
+
+    const timer = window.setInterval(() => {
+      carry += barsPerTickFloat;
+      const stepMins = Math.floor(carry + 1e-9);
+      if (stepMins < 1) return;
+      carry -= stepMins;
+      setSpectatorState((prev) => {
+        if (!prev || !prev.isPlaying) return prev;
+        const nextClock = Math.min(prev.tape.settledAt, prev.clock + stepMins * 60);
+        const reachedEnd = nextClock >= prev.tape.settledAt;
+        return {
+          ...prev,
+          clock: nextClock,
+          isPlaying: reachedEnd ? false : prev.isPlaying,
+        };
+      });
+    }, intervalMs);
+
+    return () => window.clearInterval(timer);
+  }, [spectatorState?.isPlaying, spectatorState?.entry.id, spectatorEffectiveSpeed]);
+
+  // Spectator hotkeys: Space to play/pause, Left/Right to jump between trades
+  useEffect(() => {
+    if (!spectatorState) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTextInputElement(e.target)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setSpectatorState((prev) => {
+          if (!prev) return prev;
+          const atEnd = prev.clock >= prev.tape.settledAt - 60;
+          return {
+            ...prev,
+            clock: atEnd ? computeSpectatorLeadInClock(prev.tape, prev.allTrades) : prev.clock,
+            isPlaying: atEnd ? true : !prev.isPlaying,
+          };
+        });
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        setSpectatorState((prev) => {
+          if (!prev) return prev;
+          const next = prev.allTrades.find((t) => t.time > prev.clock + 250);
+          return next ? { ...prev, clock: Math.max(prev.tape.startTime, next.time - 240) } : prev;
+        });
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        setSpectatorState((prev) => {
+          if (!prev) return prev;
+          const earlier = [...prev.allTrades].reverse().find((t) => t.time < prev.clock - 60);
+          return earlier
+            ? { ...prev, clock: Math.max(prev.tape.startTime, earlier.time - 240) }
+            : prev;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [Boolean(spectatorState)]);
 
   const handleBackToLauncher = async () => {
     setIsPlaying(false);
@@ -1000,6 +1234,236 @@ export const App: React.FC = () => {
     });
   };
 
+  /* ==================== SPECTATOR CINEMA REPLAY MODE ==================== */
+  if (spectatorState) {
+    const { entry, tape, allTrades, dataset: spDs, clock: spClock } = spectatorState;
+    const spSpec = getAssetSpec(entry.symbol);
+    const spMark = getSpectatorMarkPrice(spDs.minuteBars, spClock);
+    const spSnap = computeSpectatorSnapshot(tape, allTrades, spClock, spMark);
+    const spSession = buildSpectatorSession({
+      entry,
+      tape,
+      snapshot: spSnap,
+      timeframe: spectatorState.timeframe,
+      showDrawings: spectatorState.showDrawings,
+    });
+    const spActivePositions = [spSnap.positions.LONG, spSnap.positions.SHORT].filter(
+      (p): p is NonNullable<typeof p> => Boolean(p)
+    );
+
+    const handleJumpPrev = () => {
+      const earlier = [...allTrades].reverse().find((t) => t.time < spClock - 60);
+      if (earlier) {
+        setSpectatorState((p) =>
+          p ? { ...p, clock: Math.max(p.tape.startTime, earlier.time - 240) } : p
+        );
+      }
+    };
+
+    const handleJumpNext = () => {
+      const next = allTrades.find((t) => t.time > spClock + 250);
+      if (next) {
+        setSpectatorState((p) =>
+          p ? { ...p, clock: Math.max(p.tape.startTime, next.time - 240) } : p
+        );
+      }
+    };
+
+    return (
+      <div className="terminal-shell spectator-mode-shell">
+        <header className="terminal-topbar spectator-topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="nav-back-btn"
+              onClick={() => setSpectatorState(null)}
+              title={tr('退出观摩返回', 'Exit spectator mode')}
+            >
+              <ArrowLeft size={14} />
+            </button>
+            <BrandLogo size={20} showWordmark={false} />
+            <div className="symbol-clock-box">
+              <div className="symbol-row">
+                <strong>{spSpec.symbol}</strong>
+                <span className="spectator-live-badge">
+                  {tr(`正在观摩 @${entry.username}`, `WATCHING @${entry.username}`)}
+                </span>
+              </div>
+              <div className="clock-row">
+                <span>{formatUTC(spClock)}</span>
+                <span className="progress-inline">
+                  ({spSnap.visibleTrades.length}/{allTrades.length} {tr('笔成交', 'fills')})
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="topbar-right">
+            <button
+              type="button"
+              className="spectator-top-duel-btn"
+              onClick={() => void handleChallengeLeaderboardEntry(entry)}
+            >
+              <Swords size={13} />
+              <span>{tr('挑战同款行情', 'Challenge Market')}</span>
+            </button>
+            <button
+              type="button"
+              className="toolbar-btn"
+              onClick={() => setSpectatorState(null)}
+            >
+              {tr('退出观摩', 'Exit')}
+            </button>
+          </div>
+        </header>
+
+        <div className="terminal-body">
+          <div className="workspace-left spectator-left-col">
+            <div className="spectator-chart-stage">
+              {/* Live Cinematic Action Cue Floating Pill */}
+              {spSnap.cue && (
+                <div className={`spectator-cue-pill cue-${spSnap.cue.kind.toLowerCase()}`}>
+                  <Zap size={13} />
+                  <span>
+                    {spSnap.cue.kind === 'INCOMING'
+                      ? tr(
+                          `即将出手 · ${tradeActionLabel(spSnap.cue.trade.action, spSnap.cue.trade.side, lang)} @ ${formatAssetPrice(spSnap.cue.trade.price, entry.symbol)}`,
+                          `Incoming · ${tradeActionLabel(spSnap.cue.trade.action, spSnap.cue.trade.side, lang)} @ ${formatAssetPrice(spSnap.cue.trade.price, entry.symbol)}`
+                        )
+                      : spSnap.cue.kind === 'FILLED_OPEN'
+                        ? tr(
+                            `出手执行 · ${tradeActionLabel(spSnap.cue.trade.action, spSnap.cue.trade.side, lang)} @ ${formatAssetPrice(spSnap.cue.trade.price, entry.symbol)}`,
+                            `Executed · ${tradeActionLabel(spSnap.cue.trade.action, spSnap.cue.trade.side, lang)} @ ${formatAssetPrice(spSnap.cue.trade.price, entry.symbol)}`
+                          )
+                        : tr(
+                            `${tradeActionLabel(spSnap.cue.trade.action, spSnap.cue.trade.side, lang)} ${formatUSDT(spSnap.cue.trade.realizedPnl, true)} ${spSpec.quoteUnit}`,
+                            `${tradeActionLabel(spSnap.cue.trade.action, spSnap.cue.trade.side, lang)} ${formatUSDT(spSnap.cue.trade.realizedPnl, true)} ${spSpec.quoteUnit}`
+                          )}
+                  </span>
+                </div>
+              )}
+
+              <ChartPane
+                paneId="left"
+                symbol={spSpec.symbol}
+                timeframe={spectatorState.timeframe}
+                pinnedTimeframes={['1m', '5m', '15m', '1h', '4h', '1d']}
+                onChangeTimeframe={(tf) =>
+                  setSpectatorState((p) => (p ? { ...p, timeframe: tf } : p))
+                }
+                preWarmBars={spDs.preWarm[spectatorState.timeframe]}
+                minuteBars={spDs.minuteBars}
+                currentClock={spClock}
+                markPrice={spMark}
+                indicators={spSession.indicators}
+                position={spSession.position}
+                positions={spActivePositions}
+                openOrders={[]}
+                trades={spSnap.visibleTrades}
+                drawings={spSession.drawings}
+                activeTool="CURSOR"
+                magnetMode="OFF"
+                onAddDrawing={() => undefined}
+                onUpdateDrawing={() => undefined}
+                onRemoveDrawing={() => undefined}
+                onResetTool={() => undefined}
+                macroEvents={[]}
+                calendarEnabled={false}
+                trajectoryMode="ALL"
+              />
+            </div>
+
+            <SpectatorControlBar
+              tape={tape}
+              allTrades={allTrades}
+              clock={spClock}
+              isPlaying={spectatorState.isPlaying}
+              smartHighlight={spectatorState.smartHighlight}
+              effectiveSpeedMps={spectatorEffectiveSpeed}
+              manualSpeedMps={spectatorState.manualSpeedMps}
+              showDrawings={spectatorState.showDrawings}
+              hasDrawings={tape.drawings.length > 0}
+              onTogglePlay={() =>
+                setSpectatorState((p) => (p ? { ...p, isPlaying: !p.isPlaying } : p))
+              }
+              onScrub={(nextClock) =>
+                setSpectatorState((p) => (p ? { ...p, clock: nextClock } : p))
+              }
+              onJumpPrevTrade={handleJumpPrev}
+              onJumpNextTrade={handleJumpNext}
+              onToggleSmartHighlight={() =>
+                setSpectatorState((p) => (p ? { ...p, smartHighlight: !p.smartHighlight } : p))
+              }
+              onChangeManualSpeed={(mps) =>
+                setSpectatorState((p) => (p ? { ...p, manualSpeedMps: mps } : p))
+              }
+              onToggleShowDrawings={() =>
+                setSpectatorState((p) => (p ? { ...p, showDrawings: !p.showDrawings } : p))
+              }
+              onJumpOverview={() =>
+                setSpectatorState((p) =>
+                  p ? { ...p, clock: p.tape.settledAt, isPlaying: false } : p
+                )
+              }
+              onRestartVideo={() =>
+                setSpectatorState((p) =>
+                  p
+                    ? {
+                        ...p,
+                        clock: computeSpectatorLeadInClock(p.tape, p.allTrades),
+                        isPlaying: true,
+                      }
+                    : p
+                )
+              }
+            />
+          </div>
+
+          {!isMobile && (
+            <SpectatorSidePanel
+              entry={entry}
+              tape={tape}
+              allTrades={allTrades}
+              snapshot={spSnap}
+              markPrice={spMark}
+              widthPx={rightPanelWidth}
+              onJumpToTrade={(tradeTime) =>
+                setSpectatorState((p) =>
+                  p ? { ...p, clock: Math.max(p.tape.startTime, tradeTime - 240) } : p
+                )
+              }
+              onChallengeSame={() => void handleChallengeLeaderboardEntry(entry)}
+            />
+          )}
+        </div>
+
+        {isLoading && (
+          <div className="global-loading-overlay">
+            <div className="global-loading-card">
+              <div className="global-loading-msg">{loadingMsg || tr('正在加载历史行情...', 'Loading historical market...')}</div>
+              <div className="global-loading-track">
+                <div
+                  className="global-loading-fill"
+                  style={{ width: `${Math.max(6, Math.min(100, loadingPct))}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {toasts.length > 0 && (
+          <div className="toast-stack">
+            {toasts.map((toast) => (
+              <div key={toast.id} className={`toast-item ${toast.tone}`}>
+                {toast.text}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   if (!activeSession || !dataset) {
     return (
       <>
@@ -1014,7 +1478,24 @@ export const App: React.FC = () => {
           onOpenLeaderboard={() => setShowLeaderboard(true)}
         />
         {showLeaderboard && (
-          <LeaderboardModal onClose={() => setShowLeaderboard(false)} />
+          <LeaderboardModal
+            onClose={() => setShowLeaderboard(false)}
+            onSpectateEntry={(entry) => {
+              void handleSpectateLeaderboardEntry(entry);
+            }}
+            onChallengeEntry={(entry) => {
+              void handleChallengeLeaderboardEntry(entry);
+            }}
+          />
+        )}
+        {toasts.length > 0 && (
+          <div className="toast-stack">
+            {toasts.map((toast) => (
+              <div key={toast.id} className={`toast-item ${toast.tone}`}>
+                {toast.text}
+              </div>
+            ))}
+          </div>
         )}
       </>
     );
@@ -2853,7 +3334,27 @@ export const App: React.FC = () => {
         <LeaderboardModal
           highlightSessionId={activeSession.id}
           onClose={() => setShowLeaderboard(false)}
+          onSpectateEntry={(entry) => {
+            void handleSpectateLeaderboardEntry(entry);
+          }}
+          onChallengeEntry={(entry) => {
+            void handleChallengeLeaderboardEntry(entry);
+          }}
         />
+      )}
+
+      {isLoading && (
+        <div className="global-loading-overlay">
+          <div className="global-loading-card">
+            <div className="global-loading-msg">{loadingMsg || tr('正在加载历史行情...', 'Loading historical market...')}</div>
+            <div className="global-loading-track">
+              <div
+                className="global-loading-fill"
+                style={{ width: `${Math.max(6, Math.min(100, loadingPct))}%` }}
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

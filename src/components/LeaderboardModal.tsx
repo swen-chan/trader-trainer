@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Cloud, RefreshCw, ShieldCheck, Trophy, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Cloud, Play, RefreshCw, ShieldCheck, Swords, Trophy, X } from 'lucide-react';
 import {
   LeaderboardEntry,
   LeaderboardModeFilter,
@@ -19,6 +19,8 @@ import { localizeSessionName } from '../utils/sessionName';
 interface LeaderboardModalProps {
   highlightSessionId?: string;
   onClose: () => void;
+  onSpectateEntry?: (entry: LeaderboardEntry) => void;
+  onChallengeEntry?: (entry: LeaderboardEntry) => void;
 }
 
 const LB_PAGE_SIZE = 50;
@@ -26,6 +28,8 @@ const LB_PAGE_SIZE = 50;
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   highlightSessionId,
   onClose,
+  onSpectateEntry,
+  onChallengeEntry,
 }) => {
   const { lang, tr } = useI18n();
   const [symbolFilter, setSymbolFilter] = useState<LeaderboardSymbolFilter>('ALL');
@@ -270,38 +274,21 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   <th>{tr('胜率 (平仓数)', 'Win Rate')}</th>
                   <th>{tr('盈亏比', 'Payoff')}</th>
                   <th>{tr('提交时间', 'Submitted')}</th>
+                  {(onSpectateEntry || onChallengeEntry) && (
+                    <th style={{ textAlign: 'right' }}>{tr('观摩 / 挑战', 'Watch / Duel')}</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
                 {entries.map((item, idx) => {
                   const rank = (page - 1) * LB_PAGE_SIZE + idx + 1;
                   const isMine = highlightSessionId && item.id === highlightSessionId;
-                  const handleRenameOnBoard = async (nextHandle: string) => {
-    if (!highlightSessionId) return;
-    const mine = entries.find((e) => e.id === highlightSessionId);
-    if (!mine) return;
-    const res = await submitLeaderboardScore({
-      id: mine.id,
-      username: nextHandle,
-      symbol: mine.symbol ?? 'BTCUSDT',
-      mode: mine.mode,
-      scenarioId: mine.scenarioId,
-      sessionLabel: mine.sessionLabel,
-      durationDays: mine.durationDays,
-      returnPct: mine.returnPct,
-      netPnl: mine.netPnl,
-      maxDrawdownPct: mine.maxDrawdownPct,
-      winRatePct: mine.winRatePct,
-      payoffRatio: mine.payoffRatio,
-      closedTradeCount: mine.closedTradeCount,
-      totalExecutions: mine.totalExecutions,
-    });
-    if (res.ok) {
-      void loadBoard();
-    }
-  };
+                  const canWatch = Boolean(onSpectateEntry && item.hasReplay);
+                  const canChallenge = Boolean(
+                    onChallengeEntry && (item.hasReplay || (item.mode === 'SCENARIO' && item.scenarioId))
+                  );
 
-  return (
+                  return (
                     <tr key={item.id} className={isMine ? 'lb-my-row' : ''}>
                       <td>
                         <span className={`rank-badge rank-${rank <= 3 ? rank : 'other'}`}>
@@ -338,6 +325,33 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       <td className="lb-time-cell" title={formatLocalFull(item.submittedAt)}>
                         {formatLocalShort(item.submittedAt)}
                       </td>
+                      {(onSpectateEntry || onChallengeEntry) && (
+                        <td className="lb-actions-cell">
+                          {canWatch && (
+                            <button
+                              type="button"
+                              className="lb-watch-btn"
+                              onClick={() => onSpectateEntry?.(item)}
+                              title={tr('观看此高手的完整视频式交易回放', 'Watch animated replay of this trader')}
+                            >
+                              <Play size={11} />
+                              <span>{tr('观摩', 'Watch')}</span>
+                            </button>
+                          )}
+                          {canChallenge && (
+                            <button
+                              type="button"
+                              className="lb-duel-btn"
+                              onClick={() => onChallengeEntry?.(item)}
+                              title={tr('用同一段历史行情亲自上场对决', 'Trade this exact historical window head-to-head')}
+                            >
+                              <Swords size={11} />
+                              <span>{tr('挑战', 'Duel')}</span>
+                            </button>
+                          )}
+                          {!canWatch && !canChallenge && <span className="text-muted">—</span>}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
