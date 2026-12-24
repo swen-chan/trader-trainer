@@ -38,7 +38,7 @@ export function lowerBoundTime(candles: Candle[], targetTime: number): number {
  * Higher-timeframe bars overlapping the 1m stream are dynamically aggregated ONLY from completed 1m bars,
  * strictly preventing any lookahead leak on 4h / 1d / 1w charts.
  */
-const MAX_1M_RENDER_BARS = 3000;
+const MAX_1M_RENDER_BARS = 3600;
 
 export function buildTimeframeSeries(
   tf: Timeframe,

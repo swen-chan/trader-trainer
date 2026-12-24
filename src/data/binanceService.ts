@@ -144,17 +144,62 @@ async function fetchBinanceMinuteDayChunk(dayStartSec: number): Promise<Candle[]
   return deduped;
 }
 
+/**
+ * Time-proportional pre-warm bar targets per timeframe.
+ * Ensures lower timeframes (15m / 5m / 1m) carry deep multi-day/multi-week history
+ * aligned proportionally with higher timeframes (4h / 1d / 1w) instead of capping
+ * every timeframe at the same 260-bar count.
+ */
+export const PREWARM_BAR_TARGETS: Record<Timeframe, number> = {
+  '1w': 260,  // ~5 years
+  '1d': 365,  // 1 full year
+  '4h': 1080, // 180 days (6 months)
+  '1h': 2160, // 90 days (3 months)
+  '15m': 2016, // 21 days (3 full weeks)
+  '5m': 2016, // 7 days (1 full week)
+  '1m': 2000, // ~33 hours (+48h stream pre-roll = ~3.5 days total)
+};
+
 async function fetchBinancePreWarmTimeframe(tf: Timeframe, beforeSec: number): Promise<Candle[]> {
+  const targetBars = PREWARM_BAR_TARGETS[tf];
   const bucketBefore = getBucketTime(beforeSec, tf);
-  const cacheKey = `BTCUSDT_pre_${tf}_${bucketBefore}`;
+  const cacheKey = `BTCUSDT_pre_v2_${tf}_${targetBars}_${bucketBefore}`;
   const cached = await getCachedKlines(cacheKey);
   if (cached && cached.length > 0) return cached;
 
-  const rows = await fetchBinanceKlinesRaw(tf, {
-    endTimeMs: (bucketBefore - 1) * 1000,
-    limit: 260,
-  });
-  await setCachedKlines(cacheKey, rows);
+  const tfSec = TIMEFRAME_SECONDS[tf];
+  const chunkLimit = 1000;
+  const numChunks = Math.ceil(targetBars / chunkLimit);
+
+  // Fetch contiguous 1000-bar windows in parallel for 1-RTT latency
+  const chunkJobs: Promise<Candle[]>[] = [];
+  for (let i = 0; i < numChunks; i++) {
+    const remaining = targetBars - i * chunkLimit;
+    const limit = Math.min(chunkLimit, remaining);
+    const chunkEndSec = bucketBefore - i * chunkLimit * tfSec - 1;
+    if (chunkEndSec <= 0) break;
+    chunkJobs.push(
+      fetchBinanceKlinesRaw(tf, {
+        endTimeMs: chunkEndSec * 1000,
+        limit,
+      })
+    );
+  }
+
+  const pages = await Promise.all(chunkJobs);
+  const merged = pages.flat().sort((a, b) => a.time - b.time);
+  const deduped: Candle[] = [];
+  for (const bar of merged) {
+    if (bar.time >= bucketBefore) continue;
+    if (deduped.length === 0 || deduped[deduped.length - 1].time !== bar.time) {
+      deduped.push(bar);
+    }
+  }
+  const rows = deduped.slice(-targetBars);
+
+  if (rows.length > 0) {
+    await setCachedKlines(cacheKey, rows);
+  }
   return rows;
 }
 
@@ -226,30 +271,47 @@ async function loadDukascopyDataset(
 
   // 1. Fetch 3 years of daily bars for 1d & 1w pre-warm
   const dailyYears = [startYear - 2, startYear - 1, startYear].filter((y) => y >= 2016);
-  // 2. Fetch 4 months of hourly bars for 1h & 4h pre-warm
+  // 2. Fetch 6 months of hourly bars for 1h & 4h pre-warm (aligns 4h/1h depth with daily history)
   const hourlyMonths: { y: number; m: number }[] = [];
-  for (let offset = 3; offset >= 0; offset--) {
+  for (let offset = 5; offset >= 0; offset--) {
     const dt = new Date(Date.UTC(startYear, startMonth - offset, 1));
     hourlyMonths.push({ y: dt.getUTCFullYear(), m: dt.getUTCMonth() });
   }
-  // 3. Fetch 4 calendar days of 1m bars prior to streamStartSec for 5m & 15m pre-warm
+  // 3. Fetch 12 calendar days (~8-9 trading days) of 1m bars prior to streamStartSec for 1m/5m/15m pre-warm
   const preMinDays: Date[] = [];
   const streamDayFloor = Math.floor(streamStartSec / 86400) * 86400;
-  for (let d = streamDayFloor - 4 * 86400; d < streamDayFloor; d += 86400) {
+  for (let d = streamDayFloor - 12 * 86400; d < streamDayFloor; d += 86400) {
     const dt = new Date(d * 1000);
     // Skip Saturday UTC (always closed)
     if (dt.getUTCDay() === 6) continue;
     preMinDays.push(dt);
   }
 
+  const fetchPreMinBatched = async (): Promise<Candle[][]> => {
+    const out: Candle[][] = [];
+    const batchSize = 4;
+    for (let i = 0; i < preMinDays.length; i += batchSize) {
+      const batch = preMinDays.slice(i, i + batchSize);
+      const res = await Promise.all(
+        batch.map((dt) =>
+          fetchDukascopyProxy(
+            symbol,
+            'min',
+            dt.getUTCFullYear(),
+            dt.getUTCMonth(),
+            dt.getUTCDate()
+          ).catch(() => [] as Candle[])
+        )
+      );
+      out.push(...res);
+    }
+    return out;
+  };
+
   const [dailyChunks, hourlyChunks, preMinChunks] = await Promise.all([
     Promise.all(dailyYears.map((y) => fetchDukascopyProxy(symbol, 'day', y))),
     Promise.all(hourlyMonths.map(({ y, m }) => fetchDukascopyProxy(symbol, 'hour', y, m))),
-    Promise.all(
-      preMinDays.map((dt) =>
-        fetchDukascopyProxy(symbol, 'min', dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate())
-      )
-    ),
+    fetchPreMinBatched(),
   ]);
 
   const rawDaily = dailyChunks
@@ -266,13 +328,13 @@ async function loadDukascopyDataset(
     .sort((a, b) => a.time - b.time);
 
   const preWarm: Record<Timeframe, Candle[]> = {
-    '1m': rawPreMin.slice(-260),
-    '5m': rollupCandles(rawPreMin, '5m').slice(-260),
-    '15m': rollupCandles(rawPreMin, '15m').slice(-260),
-    '1h': rollupCandles(rawHourly, '1h').slice(-260),
-    '4h': rollupCandles(rawHourly, '4h').slice(-260),
-    '1d': rollupCandles(rawDaily, '1d').slice(-260),
-    '1w': rollupCandles(rawDaily, '1w').slice(-260),
+    '1m': rawPreMin.slice(-PREWARM_BAR_TARGETS['1m']),
+    '5m': rollupCandles(rawPreMin, '5m').slice(-PREWARM_BAR_TARGETS['5m']),
+    '15m': rollupCandles(rawPreMin, '15m').slice(-PREWARM_BAR_TARGETS['15m']),
+    '1h': rollupCandles(rawHourly, '1h').slice(-PREWARM_BAR_TARGETS['1h']),
+    '4h': rollupCandles(rawHourly, '4h').slice(-PREWARM_BAR_TARGETS['4h']),
+    '1d': rollupCandles(rawDaily, '1d').slice(-PREWARM_BAR_TARGETS['1d']),
+    '1w': rollupCandles(rawDaily, '1w').slice(-PREWARM_BAR_TARGETS['1w']),
   };
 
   // 4. Fetch 1m bars for the full replay range [streamStartSec, endTimeSec)
@@ -490,9 +552,10 @@ function buildSyntheticFallbackDataset(
   for (const tf of ALL_TIMEFRAMES) {
     const step = TIMEFRAME_SECONDS[tf];
     const endBucket = getBucketTime(streamStartSec, tf);
+    const barTarget = PREWARM_BAR_TARGETS[tf];
     const bars: Candle[] = [];
     let p = anchor * 0.92;
-    for (let i = 240; i >= 1; i--) {
+    for (let i = barTarget; i >= 1; i--) {
       const t = endBucket - i * step;
       if (!spec.is24x7 && step <= 14400 && isTraditionalMarketClosedUtc(t)) continue;
       const volScale = Math.sqrt(step / 60) * baseSigma * 1.2;
@@ -606,8 +669,8 @@ export async function loadMarketDataset(
     onProgress?.(
       8,
       isEn
-        ? 'Loading multi-timeframe pre-warm bars (240+ candles)...'
-        : '正在加载多周期前置历史 K 线 (240+ 根预热数据)...'
+        ? 'Loading multi-timeframe pre-warm history (aligned across 1m–1w)...'
+        : '正在加载多周期前置历史 K 线 (按时间深度比例对齐)...'
     );
     const preWarmEntries = await Promise.all(
       ALL_TIMEFRAMES.map(async (tf) => {

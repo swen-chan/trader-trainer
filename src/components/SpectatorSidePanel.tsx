@@ -214,7 +214,7 @@ export const SpectatorSidePanel: React.FC<SpectatorSidePanelProps> = ({
       {/* Primary CTA: Challenge This Exact Market */}
       <button type="button" className="ssp-challenge-cta" onClick={onChallengeSame}>
         <Swords size={15} />
-        <span>{tr('⚔️ 挑战同款历史行情', 'Challenge Same Market')}</span>
+        <span>{tr('挑战同款历史行情', 'Challenge Same Market')}</span>
       </button>
     </aside>
   );
