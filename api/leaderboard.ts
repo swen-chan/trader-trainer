@@ -674,6 +674,47 @@ function sanitizeReplayTape(raw: unknown): StoredReplayTape | null {
   return sanitized;
 }
 
+function verifyReplayTapeIntegrity(
+  entry: LeaderboardEntry,
+  tape: StoredReplayTape
+): string | null {
+  if (entry.totalExecutions <= 300 && tape.trades.length !== entry.totalExecutions) {
+    return '成交明细数量与统计不一致，核验未通过';
+  }
+
+  let prevTime = 0;
+  for (const tr of tape.trades) {
+    if (tr.p <= 0 || tr.q <= 0 || tr.f < 0) {
+      return '成交价格或数量异常，核验未通过';
+    }
+    if (tr.t < tape.startTime - 120 || tr.t > tape.endTime + 120) {
+      return '成交时间超出本局历史区间，核验未通过';
+    }
+    if (prevTime > 0 && tr.t < prevTime) {
+      return '成交时间序列异常，核验未通过';
+    }
+    prevTime = tr.t;
+  }
+
+  // Verify returnPct mathematically matches netPnl / initialCapital
+  const expectedReturnPct = (entry.netPnl / tape.initialCapital) * 100;
+  if (Math.abs(expectedReturnPct - entry.returnPct) > 0.35) {
+    return '收益率与净盈亏不一致，核验未通过';
+  }
+
+  // Verify terminal recorded equity aligns with reported final equity
+  if (tape.equity.length >= 2) {
+    const lastEq = tape.equity[tape.equity.length - 1].e;
+    const reportedFinalEq = tape.initialCapital + entry.netPnl;
+    const tolerance = Math.max(25, Math.abs(reportedFinalEq) * 0.02);
+    if (Math.abs(lastEq - reportedFinalEq) > tolerance) {
+      return '净值曲线与结算净值不一致，核验未通过';
+    }
+  }
+
+  return null;
+}
+
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
     status,
@@ -816,7 +857,17 @@ export async function POST(request: Request): Promise<Response> {
       submittedAt: Date.now(),
     };
 
+    const hasRawTape = body.replayTape !== undefined && body.replayTape !== null;
     const replayTape = sanitizeReplayTape(body.replayTape);
+    if (hasRawTape) {
+      if (!replayTape) {
+        return jsonResponse({ ok: false, error: '回放录像格式异常，核验未通过' }, 400);
+      }
+      const integrityErr = verifyReplayTapeIntegrity(entry, replayTape);
+      if (integrityErr) {
+        return jsonResponse({ ok: false, error: integrityErr }, 400);
+      }
+    }
     const saved = await upsertEntry(entry, replayTape);
 
     return jsonResponse({

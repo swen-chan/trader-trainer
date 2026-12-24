@@ -1,4 +1,5 @@
 import {
+  Candle,
   DatasetSource,
   DrawingItem,
   MarginMode,
@@ -150,4 +151,40 @@ export function expandReplayTapeTrades(tape: ReplayTape): TradeRecord[] {
     grossPnl: tr.gp,
     balanceAfter: tr.ba,
   }));
+}
+
+/**
+ * Verifies every recorded execution price lies within its corresponding historical 1m candle
+ * [low, high] band (allowing a small 0.6% tolerance for weekend gaps / open-bar ticks).
+ * Returns false if any trade price cannot be reconciled against real market candles.
+ */
+export function verifyReplayTapeAgainstCandles(
+  tape: ReplayTape,
+  minuteBars: Candle[],
+  tolerancePct = 0.006
+): boolean {
+  if (tape.trades.length === 0 || minuteBars.length === 0) return false;
+  for (const tr of tape.trades) {
+    // Binary search for the bar at or immediately before tr.t
+    let lo = 0;
+    let hi = minuteBars.length - 1;
+    let matchIdx = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (minuteBars[mid].time <= tr.t) {
+        matchIdx = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (matchIdx < 0) return false;
+    const bar = minuteBars[matchIdx];
+    const minOk = bar.low * (1 - tolerancePct);
+    const maxOk = bar.high * (1 + tolerancePct);
+    if (tr.p < minOk || tr.p > maxOk) {
+      return false;
+    }
+  }
+  return true;
 }

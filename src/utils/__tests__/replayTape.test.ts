@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ReplaySession } from '../../types/trading';
-import { buildReplayTape, expandReplayTapeTrades } from '../replayTape';
+import { Candle, ReplaySession } from '../../types/trading';
+import {
+  buildReplayTape,
+  expandReplayTapeTrades,
+  verifyReplayTapeAgainstCandles,
+} from '../replayTape';
 
 function makeSession(overrides: Partial<ReplaySession> = {}): ReplaySession {
   const start = Date.UTC(2024, 7, 1, 0, 0, 0) / 1000;
@@ -101,5 +105,24 @@ describe('ReplayTape builder & compaction', () => {
     const restored = expandReplayTapeTrades(tape);
     expect(restored[0].action).toBe('OPEN');
     expect(restored[1].realizedPnl).toBe(1835.52);
+  });
+
+  it('verifies trade fill prices against historical 1m candles and rejects forged fills', () => {
+    const session = makeSession();
+    const tape = buildReplayTape(session);
+    const start = session.startTime;
+
+    const realBars: Candle[] = [
+      { time: start + 3600, open: 54100, high: 54350, low: 54050, close: 54250, volume: 100 },
+      { time: start + 7200, open: 57800, high: 58050, low: 57750, close: 57950, volume: 120 },
+    ];
+    expect(verifyReplayTapeAgainstCandles(tape, realBars)).toBe(true);
+
+    // Forged fill claiming an impossible low entry when actual price was 61,000
+    const forgedBars: Candle[] = [
+      { time: start + 3600, open: 61000, high: 61200, low: 60900, close: 61100, volume: 100 },
+      { time: start + 7200, open: 57800, high: 58050, low: 57750, close: 57950, volume: 120 },
+    ];
+    expect(verifyReplayTapeAgainstCandles(tape, forgedBars)).toBe(false);
   });
 });
