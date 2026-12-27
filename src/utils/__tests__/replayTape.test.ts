@@ -125,4 +125,44 @@ describe('ReplayTape builder & compaction', () => {
     ];
     expect(verifyReplayTapeAgainstCandles(tape, forgedBars)).toBe(false);
   });
+
+  it('matches close-stamped fills against the executing bar [T, T+60) during high-volatility moves', () => {
+    // Reproduces real FTX collapse 1m candle where TP at 17,288.8 filled inside bar 1668008160
+    // and was stamped at nextClock = 1668008220, while the next bar 1668008220 traded lower [17005, 17156.35].
+    const barExecTime = 1668008160;
+    const nextClock = 1668008220;
+    const session = makeSession({
+      startTime: barExecTime - 3600,
+      endTime: nextClock + 3600,
+      currentClock: nextClock + 3600,
+      trades: [
+        {
+          id: 'ftx_tp',
+          time: nextClock,
+          action: 'TP',
+          side: 'LONG',
+          positionSide: 'SHORT',
+          price: 17288.8,
+          size: 0.645213,
+          fee: 5.58,
+          realizedPnl: 2310.97,
+          grossPnl: 2316.55,
+          balanceAfter: 14458.94,
+        },
+      ],
+    });
+    const tape = buildReplayTape(session);
+    const ftxBars: Candle[] = [
+      { time: barExecTime, open: 17400.49, high: 17405.38, low: 17084.5, close: 17108.53, volume: 400 },
+      { time: nextClock, open: 17111.14, high: 17156.35, low: 17005.0, close: 17103.18, volume: 350 },
+    ];
+    expect(verifyReplayTapeAgainstCandles(tape, ftxBars)).toBe(true);
+
+    // Still rejects forged price outside both adjacent bars
+    const forgedTape = {
+      ...tape,
+      trades: [{ ...tape.trades[0], p: 19500 }],
+    };
+    expect(verifyReplayTapeAgainstCandles(forgedTape, ftxBars)).toBe(false);
+  });
 });

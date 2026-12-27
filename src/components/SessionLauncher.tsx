@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Download,
+  Play,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -62,6 +63,7 @@ interface SessionLauncherProps {
     positionMode: PositionMode;
   }) => void;
   onResumeSession: (session: ReplaySession) => void;
+  onWatchArchiveReplay?: (session: ReplaySession) => void;
   onDeleteSession: (id: string) => void;
   onOpenLeaderboard: () => void;
 }
@@ -151,6 +153,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   loadingMsg,
   onStartNewSession,
   onResumeSession,
+  onWatchArchiveReplay,
   onDeleteSession,
   onOpenLeaderboard,
 }) => {
@@ -861,6 +864,18 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                         </td>
                         <td className="mono-cell">{s.trades.length}</td>
                         <td className="arch-actions">
+                          {s.status === 'COMPLETED' && s.trades.length > 0 && onWatchArchiveReplay && (
+                            <button
+                              type="button"
+                              className="arch-replay-btn"
+                              disabled={isLoading}
+                              onClick={() => onWatchArchiveReplay(s)}
+                              title={tr('以视频方式回放本局交易过程', 'Watch video replay of this session')}
+                            >
+                              <Play size={11} />
+                              <span>{tr('回放', 'Watch')}</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="arch-open-btn"
