@@ -41,7 +41,12 @@ import { SettlementModal } from './components/SettlementModal';
 import { SpectatorControlBar } from './components/SpectatorControlBar';
 import { SpectatorSidePanel } from './components/SpectatorSidePanel';
 import { MarketDataset, loadMarketDataset } from './data/binanceService';
-import { LeaderboardEntry, fetchLeaderboardReplay } from './data/leaderboardService';
+import {
+  LeaderboardEntry,
+  fetchLeaderboardReplay,
+  getOrCreateDefaultUsername,
+} from './data/leaderboardService';
+import { computeArchiveAnalytics } from './engine/analytics';
 import { initTelemetry, trackEvent } from './data/telemetryService';
 import { formatAssetPrice, getAssetSpec, normalizeSymbol } from './data/assets';
 import {
@@ -58,7 +63,7 @@ import {
   getAllTapeTrades,
   getSpectatorMarkPrice,
 } from './engine/spectatorReplayer';
-import { ReplayTape, verifyReplayTapeAgainstCandles } from './utils/replayTape';
+import { ReplayTape, buildReplayTape, verifyReplayTapeAgainstCandles } from './utils/replayTape';
 import { buildTradeTrajectories } from './engine/tradeTrajectories';
 import { MagnetMode, resolveEffectiveMagnetMode } from './utils/chartInteraction';
 import {
@@ -152,6 +157,7 @@ export const App: React.FC = () => {
     manualSpeedMps: number;
     timeframe: Timeframe;
     showDrawings: boolean;
+    isSelfReplay?: boolean;
   } | null>(null);
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -1065,6 +1071,111 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleWatchLocalSessionReplay = async (
+    targetSession: ReplaySession,
+    existingDataset?: MarketDataset | null
+  ) => {
+    if (!targetSession.trades || targetSession.trades.length === 0) {
+      pushToast(
+        tr('本局暂无成交记录，无法生成实战录像', 'No executed trades in this session to replay'),
+        'warn'
+      );
+      return;
+    }
+
+    setShowSettlement(false);
+    setShowLeaderboard(false);
+    setIsPlaying(false);
+
+    const tape = buildReplayTape(targetSession);
+    const allTrades = getAllTapeTrades(tape);
+    const startClock = computeSpectatorLeadInClock(tape, allTrades);
+    const validTf: Timeframe = ALL_TIMEFRAMES.includes(tape.defaultTimeframe)
+      ? tape.defaultTimeframe
+      : '15m';
+    const archiveStats = computeArchiveAnalytics(targetSession);
+    const sym = normalizeSymbol(targetSession.symbol);
+    const durationDays = Math.max(
+      1,
+      Math.round((targetSession.endTime - targetSession.startTime) / 86400)
+    );
+    const calmar = Number(
+      (archiveStats.returnPct / Math.max(1, archiveStats.maxDrawdownPct)).toFixed(2)
+    );
+    const localEntry: LeaderboardEntry = {
+      id: targetSession.id,
+      username: getOrCreateDefaultUsername(),
+      symbol: sym,
+      mode: targetSession.scenarioId ? 'SCENARIO' : 'RANDOM',
+      scenarioId: targetSession.scenarioId,
+      sessionLabel: targetSession.name,
+      durationDays,
+      returnPct: archiveStats.returnPct,
+      netPnl: archiveStats.netPnl,
+      maxDrawdownPct: archiveStats.maxDrawdownPct,
+      winRatePct: archiveStats.winRatePct,
+      payoffRatio: Number.isFinite(archiveStats.payoffRatio) ? archiveStats.payoffRatio : 0,
+      closedTradeCount: archiveStats.closedTradeCount,
+      totalExecutions: targetSession.trades.length,
+      calmarScore: calmar,
+      submittedAt: targetSession.updatedAt,
+      hasReplay: true,
+    };
+
+    if (existingDataset) {
+      setSpectatorState({
+        entry: localEntry,
+        tape,
+        allTrades,
+        dataset: existingDataset,
+        clock: startClock,
+        isPlaying: true,
+        smartSpeed: true,
+        manualSpeedMps: 15,
+        timeframe: validTf,
+        showDrawings: tape.drawings.length > 0,
+        isSelfReplay: true,
+      });
+      return;
+    }
+
+    setIsLoading(true);
+    setLoadingPct(12);
+    setLoadingMsg(tr('正在加载你的实战录像行情...', 'Loading market data for your replay...'));
+    try {
+      const ds = await loadMarketDataset(
+        tape.startTime,
+        tape.endTime,
+        (pct, msg) => {
+          setLoadingPct(pct);
+          setLoadingMsg(msg);
+        },
+        sym,
+        { forceSynthetic: tape.dataSource === 'SYNTHETIC_FALLBACK' }
+      );
+      setSpectatorState({
+        entry: localEntry,
+        tape,
+        allTrades,
+        dataset: ds,
+        clock: startClock,
+        isPlaying: true,
+        smartSpeed: true,
+        manualSpeedMps: 15,
+        timeframe: validTf,
+        showDrawings: tape.drawings.length > 0,
+        isSelfReplay: true,
+      });
+    } catch {
+      pushToast(
+        tr('加载录像行情失败，请稍后重试', 'Failed to load replay market data'),
+        'warn'
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleChallengeLeaderboardEntry = async (entry: LeaderboardEntry) => {
     setShowLeaderboard(false);
     setSpectatorState(null);
@@ -1290,7 +1401,9 @@ export const App: React.FC = () => {
               <div className="symbol-row">
                 <strong>{spSpec.symbol}</strong>
                 <span className="spectator-live-badge">
-                  {tr(`正在观摩 @${entry.username}`, `WATCHING @${entry.username}`)}
+                  {spectatorState.isSelfReplay
+                    ? tr(`我的实战回放 · @${entry.username}`, `MY REPLAY · @${entry.username}`)
+                    : tr(`正在观摩 @${entry.username}`, `WATCHING @${entry.username}`)}
                 </span>
               </div>
               <div className="clock-row">
@@ -1471,6 +1584,9 @@ export const App: React.FC = () => {
           loadingMsg={loadingMsg}
           onStartNewSession={handleStartNewSession}
           onResumeSession={handleResumeSession}
+          onWatchArchiveReplay={(s) => {
+            void handleWatchLocalSessionReplay(s);
+          }}
           onDeleteSession={handleDeleteSession}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
         />
@@ -3403,6 +3519,9 @@ export const App: React.FC = () => {
           onBackToLauncher={handleBackToLauncher}
           onReplaySame={() => {
             void handleReplaySameSession();
+          }}
+          onWatchOwnReplay={() => {
+            void handleWatchLocalSessionReplay(activeSession, dataset);
           }}
           onNextQuickPlay={() => {
             void handleNextQuickPlay();

@@ -10,6 +10,7 @@ import {
   Edit3,
   FileText,
   Home,
+  Play,
   Repeat,
   RotateCcw,
   Sparkles,
@@ -55,6 +56,7 @@ interface SettlementModalProps {
   onCloseModal: () => void;
   onBackToLauncher: () => void;
   onReplaySame?: () => void;
+  onWatchOwnReplay?: () => void;
   onNextQuickPlay?: () => void;
   onRenameSession: (newName: string) => void;
   onSaveReviewNote?: (note: string) => void;
@@ -70,6 +72,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   onCloseModal,
   onBackToLauncher,
   onReplaySame,
+  onWatchOwnReplay,
   onNextQuickPlay,
   onRenameSession,
   onSaveReviewNote,
@@ -613,6 +616,17 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             </button>
 
             <div className="settlement-secondary-right">
+              {onWatchOwnReplay && session.trades.length > 0 && (
+                <button
+                  type="button"
+                  className="settlement-subtle-btn is-replay"
+                  onClick={onWatchOwnReplay}
+                  title={tr('像看视频一样回放你本局的完整操作过程', 'Watch an animated video replay of your own run')}
+                >
+                  <Play size={13} />
+                  <span>{tr('录像回放', 'Watch Replay')}</span>
+                </button>
+              )}
               {onReplaySame && (
                 <button
                   type="button"

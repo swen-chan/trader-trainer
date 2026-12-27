@@ -179,12 +179,28 @@ export function verifyReplayTapeAgainstCandles(
       }
     }
     if (matchIdx < 0) return false;
-    const bar = minuteBars[matchIdx];
-    const minOk = bar.low * (1 - tolerancePct);
-    const maxOk = bar.high * (1 + tolerancePct);
-    if (tr.p < minOk || tr.p > maxOk) {
-      return false;
+
+    // In matchingEngine.ts, a 1m bar with open time `T` covers [T, T+60) and stamps fills
+    // at `nextClock = T + 60` (which equals the NEXT bar's open time!).
+    // Therefore, when `minuteBars[matchIdx].time === tr.t`, the executing bar is `matchIdx - 1`.
+    // Checking `[matchIdx - 1, matchIdx]` covers both close-stamped fills and exact-open fills
+    // while still strictly rejecting forged prices outside real historical candle bands.
+    const candidateIndices =
+      minuteBars[matchIdx].time === tr.t && matchIdx > 0
+        ? [matchIdx - 1, matchIdx]
+        : [matchIdx];
+
+    let matched = false;
+    for (const idx of candidateIndices) {
+      const bar = minuteBars[idx];
+      const minOk = bar.low * (1 - tolerancePct);
+      const maxOk = bar.high * (1 + tolerancePct);
+      if (tr.p >= minOk && tr.p <= maxOk) {
+        matched = true;
+        break;
+      }
     }
+    if (!matched) return false;
   }
   return true;
 }
