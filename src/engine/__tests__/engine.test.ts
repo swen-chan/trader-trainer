@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { buildTimeframeSeries, calculateMACD, calculateRSI, getBucketTime } from '../aggregator';
 import { buildTradeTrajectories } from '../tradeTrajectories';
 import {
+  adjustPositionLeverage,
+  computeAvailableBalance,
   findUpcomingWeekendClose,
   isFridayPreWeekendWindow,
   placeLimitOrder,
   placeMarketOrder,
   processMinuteBar,
   setSessionMarginMode,
+  updateLimitOrder,
   updateLimitOrderPrice,
+  updatePositionTpSl,
 } from '../matchingEngine';
 import { Candle, ReplaySession } from '../../types/trading';
 import { getAllMacroSnapshots, getFedStatusAtClock, getMacroCandlesAtClock } from '../../data/macroMarkets';
@@ -823,5 +827,154 @@ describe('Perpetual futures matching engine', () => {
     expect(traj[1].exitPrice).toBe(140);
     expect(traj[1].action).toBe('TP');
     expect(traj[1].netPnl).toBeCloseTo(44.9, 2);
+  });
+
+  it('adjusts open position leverage dynamically with margin lock/release and liquidation guard', () => {
+    const t0 = 1710000000;
+    const base = createMockSession(t0);
+    // Open LONG 1 BTC @ 40,000 with 10x -> margin = 4,000, fee = 20, avail = 5,980
+    const opened = placeMarketOrder(base, {
+      side: 'LONG',
+      markPrice: 40000,
+      size: 1,
+      leverage: 10,
+    });
+    expect(opened.error).toBeUndefined();
+    const s1 = opened.session;
+    const availBefore = computeAvailableBalance(s1);
+    expect(s1.position?.margin).toBeCloseTo(4000, 2);
+    const liq10x = s1.position!.liquidationPrice;
+
+    // Lower leverage 10x -> 5x: needs +4,000 margin (total 8,000), fits in 5,980 available
+    const lowered = adjustPositionLeverage(s1, 'LONG', 5, 40000);
+    expect(lowered.error).toBeUndefined();
+    expect(lowered.session.position?.leverage).toBe(5);
+    expect(lowered.session.position?.margin).toBeCloseTo(8000, 2);
+    expect(computeAvailableBalance(lowered.session)).toBeCloseTo(availBefore - 4000, 2);
+    expect(lowered.session.position!.liquidationPrice).toBeLessThan(liq10x);
+
+    // Lowering to 2x needs 20,000 margin -> exceeds wallet -> rejected
+    const tooLow = adjustPositionLeverage(lowered.session, 'LONG', 2, 40000);
+    expect(tooLow.error).toBeDefined();
+
+    // Raise leverage 5x -> 20x at 40,000 -> margin shrinks to 2,000, releasing +6,000 to available
+    const raised = adjustPositionLeverage(lowered.session, 'LONG', 20, 40000);
+    expect(raised.error).toBeUndefined();
+    expect(raised.session.position?.leverage).toBe(20);
+    expect(raised.session.position?.margin).toBeCloseTo(2000, 2);
+    expect(computeAvailableBalance(raised.session)).toBeCloseTo(availBefore + 2000, 2);
+
+    // Raising to 50x while underwater at 38,500 (entry 40,000, 50x liq ~39,360) must be blocked
+    const unsafe = adjustPositionLeverage(lowered.session, 'LONG', 50, 38500);
+    expect(unsafe.error).toBeDefined();
+  });
+
+  it('executes partial TP/SL percentages cleanly without re-triggering on remaining position', () => {
+    const t0 = 1710000000;
+    const base = createMockSession(t0);
+    // Open LONG 1.0 BTC @ 40,000 with TP 42,000 (50%) and SL 38,000 (40%)
+    const opened = placeMarketOrder(base, {
+      side: 'LONG',
+      markPrice: 40000,
+      size: 1,
+      leverage: 10,
+      takeProfit: 42000,
+      takeProfitPct: 50,
+      stopLoss: 38000,
+      stopLossPct: 40,
+    });
+    expect(opened.error).toBeUndefined();
+    const session = opened.session;
+    expect(session.position?.takeProfitPct).toBe(50);
+    expect(session.position?.stopLossPct).toBe(40);
+
+    // Dragging TP price on chart (without passing pct) preserves 50%
+    const dragged = updatePositionTpSl(session, 40200, 42500, 38000, 'LONG');
+    expect(dragged.error).toBeUndefined();
+    expect(dragged.session.position?.takeProfit).toBe(42500);
+    expect(dragged.session.position?.takeProfitPct).toBe(50);
+
+    const s = dragged.session;
+    // Bar rallies to 42,800 -> hits partial TP (50% = 0.5 BTC), leaving 0.5 BTC open with SL intact
+    const triggers = processMinuteBar(
+      s,
+      { time: t0 + 60, open: 40200, high: 42800, low: 40100, close: 42600, volume: 100 },
+      []
+    );
+    expect(triggers.some((t) => t.type === 'TP_HIT')).toBe(true);
+    expect(s.position).not.toBeNull();
+    expect(s.position?.size).toBeCloseTo(0.5, 5);
+    expect(s.position?.takeProfit).toBeUndefined(); // cleared so it won't re-trigger
+    expect(s.position?.stopLoss).toBe(38000); // SL preserved on remaining 0.5 BTC
+    expect(s.position?.stopLossPct).toBe(40);
+
+    // Subsequent bar above 42,500 must NOT re-trigger TP
+    const triggers2 = processMinuteBar(
+      s,
+      { time: t0 + 120, open: 42600, high: 43000, low: 42500, close: 42900, volume: 80 },
+      []
+    );
+    expect(triggers2.some((t) => t.type === 'TP_HIT')).toBe(false);
+    expect(s.position?.size).toBeCloseTo(0.5, 5);
+
+    // Bar drops to 37,500 -> hits partial SL (40% of remaining 0.5 = 0.2 BTC), leaving 0.3 BTC open
+    const triggers3 = processMinuteBar(
+      s,
+      { time: t0 + 180, open: 42900, high: 42900, low: 37500, close: 37800, volume: 120 },
+      []
+    );
+    expect(triggers3.some((t) => t.type === 'SL_HIT')).toBe(true);
+    expect(s.position?.size).toBeCloseTo(0.3, 5);
+    expect(s.position?.stopLoss).toBeUndefined();
+  });
+
+  it('allows editing resting open limit orders (price, size, leverage, preset TP/SL) with margin checks', () => {
+    const t0 = 1710000000;
+    const base = createMockSession(t0);
+    // Place buy limit 0.5 BTC @ 39,000, 10x -> reservedMargin = 1,950
+    const placed = placeLimitOrder(base, {
+      side: 'LONG',
+      price: 39000,
+      markPrice: 40000,
+      size: 0.5,
+      leverage: 10,
+      takeProfit: 42000,
+      stopLoss: 37000,
+    });
+    expect(placed.error).toBeUndefined();
+    const ordId = placed.session.openOrders[0].id;
+
+    // Modify price to 39,500, size to 1.0, leverage to 20x, TP 43,000 (50%), SL cleared
+    const edited = updateLimitOrder(
+      placed.session,
+      ordId,
+      {
+        price: 39500,
+        size: 1,
+        leverage: 20,
+        takeProfit: 43000,
+        takeProfitPct: 50,
+        stopLoss: null,
+      },
+      40000
+    );
+    expect(edited.error).toBeUndefined();
+    const updated = edited.session.openOrders[0];
+    expect(updated.price).toBe(39500);
+    expect(updated.size).toBe(1);
+    expect(updated.leverage).toBe(20);
+    expect(updated.reservedMargin).toBeCloseTo((1 * 39500) / 20, 2);
+    expect(updated.takeProfit).toBe(43000);
+    expect(updated.takeProfitPct).toBe(50);
+    expect(updated.stopLoss).toBeUndefined();
+
+    // Reject edit that exceeds available margin (e.g. 10 BTC @ 39,500 at 10x -> 39,500 > 10,000)
+    const tooBig = updateLimitOrder(
+      edited.session,
+      ordId,
+      { size: 10, leverage: 10 },
+      40000
+    );
+    expect(tooBig.error).toBeDefined();
   });
 });

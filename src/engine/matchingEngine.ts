@@ -14,7 +14,7 @@ import {
   TradeAction,
   TradeRecord,
 } from '../types/trading';
-import { getAssetSpec, roundAssetPrice } from '../data/assets';
+import { floorAssetQty, getAssetSpec, roundAssetPrice } from '../data/assets';
 
 export const MAKER_FEE_RATE = 0.0002; // 0.02%
 export const TAKER_FEE_RATE = 0.0005; // 0.05%
@@ -302,6 +302,79 @@ export function setSessionMarginMode(
   return { session: next };
 }
 
+function normalizeTpSlPct(pct?: number): number | undefined {
+  if (pct === undefined || !Number.isFinite(pct)) return undefined;
+  const rounded = Math.round(pct);
+  if (rounded >= 100) return undefined; // 100% is the clean default
+  return Math.max(1, Math.min(99, rounded));
+}
+
+export function adjustPositionLeverage(
+  prevSession: ReplaySession,
+  side: OrderSide,
+  newLeverage: number,
+  markPrice: number
+): { session: ReplaySession; error?: string } {
+  const pos = getPositionBySide(prevSession, side);
+  if (!pos) {
+    return {
+      session: prevSession,
+      error: msg('当前没有可调整杠杆的持仓', 'No active position to adjust leverage'),
+    };
+  }
+  const targetLev = Math.max(1, Math.min(100, Math.round(newLeverage)));
+  if (targetLev === pos.leverage) {
+    return { session: prevSession };
+  }
+
+  const notional = pos.size * pos.entryPrice;
+  const newMargin = notional / targetLev;
+  const deltaMargin = newMargin - pos.margin;
+  const avail = computeAvailableBalance(prevSession);
+
+  if (deltaMargin > avail + 1e-6) {
+    const unit = getAssetSpec(prevSession.symbol).quoteUnit;
+    return {
+      session: prevSession,
+      error: msg(
+        `可用保证金不足：调低至 ${targetLev}x 需追加 ${deltaMargin.toFixed(2)} ${unit}（当前可用 ${avail.toFixed(2)} ${unit}）`,
+        `Insufficient margin: lowering to ${targetLev}x requires +${deltaMargin.toFixed(2)} ${unit} (available ${avail.toFixed(2)} ${unit})`
+      ),
+    };
+  }
+
+  const posMode: MarginMode = pos.marginMode ?? prevSession.marginMode ?? 'ISOLATED';
+  if (deltaMargin < 0 && posMode === 'ISOLATED' && markPrice > 0) {
+    const candLiq = computeLiquidationPrice(side, pos.entryPrice, targetLev, 'ISOLATED');
+    const unrealized = computeUnrealizedPnl(pos, markPrice);
+    const maintReq = pos.size * markPrice * MAINT_MARGIN_RATE;
+    const wouldLiq =
+      (candLiq > 0 && ((side === 'LONG' && markPrice <= candLiq) || (side === 'SHORT' && markPrice >= candLiq))) ||
+      newMargin + unrealized <= maintReq;
+    if (wouldLiq) {
+      return {
+        session: prevSession,
+        error: msg(
+          `当前浮亏状态下调高至 ${targetLev}x 将立即触发强平，请选择更低杠杆`,
+          `Raising leverage to ${targetLev}x would immediately liquidate at current mark price`
+        ),
+      };
+    }
+  }
+
+  const next = structuredClone(prevSession);
+  const slots = getPositionSlots(next);
+  const target = slots[side];
+  if (target) {
+    target.leverage = targetLev;
+    target.margin = newMargin;
+    setPositionSlots(next, slots.LONG, slots.SHORT);
+    syncPositionAndOrders(next);
+  }
+  next.updatedAt = Date.now();
+  return { session: next };
+}
+
 export function validateTpSl(
   side: OrderSide,
   refPrice: number,
@@ -340,7 +413,9 @@ export function applyFill(
     feeRate: number;
     time: number;
     takeProfit?: number;
+    takeProfitPct?: number;
     stopLoss?: number;
+    stopLossPct?: number;
     forcedAction?: 'TP' | 'SL' | 'LIQUIDATION';
     reduceOnly?: boolean;
     positionSide?: OrderSide;
@@ -355,7 +430,9 @@ export function applyFill(
     feeRate,
     time,
     takeProfit,
+    takeProfitPct,
     stopLoss,
+    stopLossPct,
     forcedAction,
     reduceOnly,
     skipCrossWipeCap,
@@ -482,7 +559,9 @@ export function applyFill(
       margin: marginRequired,
       liquidationPrice: 0,
       takeProfit: takeProfit && takeProfit > 0 ? takeProfit : undefined,
+      takeProfitPct: takeProfit && takeProfit > 0 ? normalizeTpSlPct(takeProfitPct) : undefined,
       stopLoss: stopLoss && stopLoss > 0 ? stopLoss : undefined,
+      stopLossPct: stopLoss && stopLoss > 0 ? normalizeTpSlPct(stopLossPct) : undefined,
       openedAt: time,
     };
     setPositionSlots(
@@ -530,7 +609,11 @@ export function applyFill(
     margin: totalMargin,
     leverage: effectiveLeverage,
     takeProfit: takeProfit && takeProfit > 0 ? takeProfit : targetPos.takeProfit,
+    takeProfitPct:
+      takeProfit && takeProfit > 0 ? normalizeTpSlPct(takeProfitPct) : targetPos.takeProfitPct,
     stopLoss: stopLoss && stopLoss > 0 ? stopLoss : targetPos.stopLoss,
+    stopLossPct:
+      stopLoss && stopLoss > 0 ? normalizeTpSlPct(stopLossPct) : targetPos.stopLossPct,
   };
   setPositionSlots(
     session,
@@ -564,7 +647,9 @@ export function placeMarketOrder(
     size: number;
     leverage: number;
     takeProfit?: number;
+    takeProfitPct?: number;
     stopLoss?: number;
+    stopLossPct?: number;
     reduceOnly?: boolean;
     positionSide?: OrderSide;
   }
@@ -597,7 +682,9 @@ export function placeMarketOrder(
     feeRate: TAKER_FEE_RATE,
     time: next.currentClock,
     takeProfit: params.takeProfit,
+    takeProfitPct: params.takeProfitPct,
     stopLoss: params.stopLoss,
+    stopLossPct: params.stopLossPct,
     reduceOnly: params.reduceOnly,
     positionSide: targetPosSide,
   });
@@ -620,12 +707,25 @@ export function placeLimitOrder(
     size: number;
     leverage: number;
     takeProfit?: number;
+    takeProfitPct?: number;
     stopLoss?: number;
+    stopLossPct?: number;
     reduceOnly?: boolean;
     positionSide?: OrderSide;
   }
 ): { session: ReplaySession; error?: string } {
-  const { side, price, markPrice, size, leverage, takeProfit, stopLoss, reduceOnly } = params;
+  const {
+    side,
+    price,
+    markPrice,
+    size,
+    leverage,
+    takeProfit,
+    takeProfitPct,
+    stopLoss,
+    stopLossPct,
+    reduceOnly,
+  } = params;
   if (price <= 0 || size <= 0) {
     return {
       session: prevSession,
@@ -714,7 +814,9 @@ export function placeLimitOrder(
       size,
       leverage,
       takeProfit,
+      takeProfitPct,
       stopLoss,
+      stopLossPct,
       reduceOnly,
       positionSide: targetPosSide,
     });
@@ -740,7 +842,9 @@ export function placeLimitOrder(
     reduceOnly,
     positionSide: targetPosSide,
     takeProfit: takeProfit && takeProfit > 0 ? takeProfit : undefined,
+    takeProfitPct: takeProfit && takeProfit > 0 ? normalizeTpSlPct(takeProfitPct) : undefined,
     stopLoss: stopLoss && stopLoss > 0 ? stopLoss : undefined,
+    stopLossPct: stopLoss && stopLoss > 0 ? normalizeTpSlPct(stopLossPct) : undefined,
     createdAt: next.currentClock,
   };
   next.openOrders.push(order);
@@ -757,21 +861,23 @@ export function cancelLimitOrder(prevSession: ReplaySession, orderId: string): R
   return next;
 }
 
-export function updateLimitOrderPrice(
+export interface UpdateLimitOrderParams {
+  price?: number;
+  size?: number;
+  leverage?: number;
+  takeProfit?: number | null;
+  takeProfitPct?: number;
+  stopLoss?: number | null;
+  stopLossPct?: number;
+}
+
+export function updateLimitOrder(
   prevSession: ReplaySession,
   orderId: string,
-  newPrice: number,
+  updates: UpdateLimitOrderParams,
   markPrice: number
 ): { session: ReplaySession; error?: string } {
   const spec = getAssetSpec(prevSession.symbol);
-  const roundedPrice = roundAssetPrice(newPrice, prevSession.symbol);
-  if (!(roundedPrice > 0)) {
-    return {
-      session: prevSession,
-      error: msg('委托价格无效', 'Invalid limit price'),
-    };
-  }
-
   const idx = prevSession.openOrders.findIndex((o) => o.id === orderId);
   if (idx < 0) {
     return {
@@ -781,8 +887,33 @@ export function updateLimitOrderPrice(
   }
 
   const existing = prevSession.openOrders[idx];
+  const roundedPrice =
+    updates.price !== undefined
+      ? roundAssetPrice(updates.price, prevSession.symbol)
+      : existing.price;
+  if (!(roundedPrice > 0)) {
+    return {
+      session: prevSession,
+      error: msg('委托价格无效', 'Invalid limit price'),
+    };
+  }
 
-  // Prevent accidentally dragging a resting limit order across markPrice into immediate market fill
+  const nextSize =
+    updates.size !== undefined ? Number(updates.size.toFixed(6)) : existing.size;
+  if (!(nextSize > 0)) {
+    return {
+      session: prevSession,
+      error: msg('委托数量无效', 'Invalid order size'),
+    };
+  }
+
+  const nextLeverage = existing.reduceOnly
+    ? existing.leverage
+    : updates.leverage !== undefined
+      ? Math.max(1, Math.min(100, Math.round(updates.leverage)))
+      : existing.leverage;
+
+  // Prevent accidentally crossing markPrice into immediate market fill
   if (markPrice > 0) {
     const markText = markPrice.toFixed(spec.priceDecimals);
     if (existing.side === 'LONG' && roundedPrice >= markPrice) {
@@ -805,13 +936,65 @@ export function updateLimitOrderPrice(
     }
   }
 
-  if (!existing.reduceOnly) {
-    const tpSlErr = validateTpSl(
-      existing.side,
-      roundedPrice,
-      existing.takeProfit,
-      existing.stopLoss
+  const nextTp =
+    updates.takeProfit === null
+      ? undefined
+      : updates.takeProfit !== undefined
+        ? updates.takeProfit > 0
+          ? updates.takeProfit
+          : undefined
+        : existing.takeProfit;
+  const nextSl =
+    updates.stopLoss === null
+      ? undefined
+      : updates.stopLoss !== undefined
+        ? updates.stopLoss > 0
+          ? updates.stopLoss
+          : undefined
+        : existing.stopLoss;
+  const nextTpPct = nextTp
+    ? updates.takeProfitPct !== undefined
+      ? normalizeTpSlPct(updates.takeProfitPct)
+      : existing.takeProfitPct
+    : undefined;
+  const nextSlPct = nextSl
+    ? updates.stopLossPct !== undefined
+      ? normalizeTpSlPct(updates.stopLossPct)
+      : existing.stopLossPct
+    : undefined;
+
+  if (existing.reduceOnly) {
+    const targetPosSide = getOrderTargetPositionSide(existing);
+    const targetPos = getPositionBySide(prevSession, targetPosSide);
+    if (!targetPos) {
+      return {
+        session: prevSession,
+        error: msg('对应持仓已不存在，无法修改平仓单', 'Target position no longer exists'),
+      };
+    }
+    const otherPending = Number(
+      prevSession.openOrders
+        .filter(
+          (o) =>
+            o.id !== orderId &&
+            o.reduceOnly &&
+            getOrderTargetPositionSide(o) === targetPosSide
+        )
+        .reduce((acc, o) => acc + o.size, 0)
+        .toFixed(6)
     );
+    const maxAllowed = Number((targetPos.size - otherPending).toFixed(6));
+    if (nextSize > maxAllowed + 1e-6) {
+      return {
+        session: prevSession,
+        error: msg(
+          `超出剩余可平仓数量（最多可设 ${Math.max(0, maxAllowed)} ${spec.baseUnit}）`,
+          `Exceeds remaining closable size (max ${Math.max(0, maxAllowed)} ${spec.baseUnit})`
+        ),
+      };
+    }
+  } else {
+    const tpSlErr = validateTpSl(existing.side, roundedPrice, nextTp, nextSl);
     if (tpSlErr) {
       return { session: prevSession, error: tpSlErr };
     }
@@ -821,21 +1004,41 @@ export function updateLimitOrderPrice(
   const target = next.openOrders[idx];
   const nextReservedMargin = target.reduceOnly
     ? 0
-    : (target.size * roundedPrice) / target.leverage;
+    : (nextSize * roundedPrice) / nextLeverage;
   const deltaMargin = nextReservedMargin - target.reservedMargin;
   const avail = computeAvailableBalance(next);
   if (deltaMargin > avail + 1e-6) {
     return {
       session: prevSession,
-      error: msg('可用保证金不足，无法调高该挂单价格', 'Insufficient margin for higher limit price'),
+      error: msg(
+        '可用保证金不足，无法应用修改后的委托参数',
+        'Insufficient available margin for updated limit order'
+      ),
     };
   }
 
   target.price = roundedPrice;
+  target.size = nextSize;
+  target.leverage = nextLeverage;
   target.reservedMargin = nextReservedMargin;
+  if (!target.reduceOnly) {
+    target.takeProfit = nextTp;
+    target.takeProfitPct = nextTpPct;
+    target.stopLoss = nextSl;
+    target.stopLossPct = nextSlPct;
+  }
   syncPositionAndOrders(next);
   next.updatedAt = Date.now();
   return { session: next };
+}
+
+export function updateLimitOrderPrice(
+  prevSession: ReplaySession,
+  orderId: string,
+  newPrice: number,
+  markPrice: number
+): { session: ReplaySession; error?: string } {
+  return updateLimitOrder(prevSession, orderId, { price: newPrice }, markPrice);
 }
 
 export function updatePositionTpSl(
@@ -843,7 +1046,9 @@ export function updatePositionTpSl(
   markPrice: number,
   takeProfit?: number,
   stopLoss?: number,
-  targetSide?: OrderSide
+  targetSide?: OrderSide,
+  takeProfitPct?: number,
+  stopLossPct?: number
 ): { session: ReplaySession; error?: string } {
   const side = targetSide ?? prevSession.position?.side;
   const pos = side ? getPositionBySide(prevSession, side) : null;
@@ -858,8 +1063,20 @@ export function updatePositionTpSl(
   const slots = getPositionSlots(next);
   const nextTarget = slots[side];
   if (nextTarget) {
-    nextTarget.takeProfit = takeProfit && takeProfit > 0 ? takeProfit : undefined;
-    nextTarget.stopLoss = stopLoss && stopLoss > 0 ? stopLoss : undefined;
+    const resolvedTp = takeProfit && takeProfit > 0 ? takeProfit : undefined;
+    const resolvedSl = stopLoss && stopLoss > 0 ? stopLoss : undefined;
+    nextTarget.takeProfit = resolvedTp;
+    nextTarget.takeProfitPct = resolvedTp
+      ? takeProfitPct !== undefined
+        ? normalizeTpSlPct(takeProfitPct)
+        : nextTarget.takeProfitPct
+      : undefined;
+    nextTarget.stopLoss = resolvedSl;
+    nextTarget.stopLossPct = resolvedSl
+      ? stopLossPct !== undefined
+        ? normalizeTpSlPct(stopLossPct)
+        : nextTarget.stopLossPct
+      : undefined;
     setPositionSlots(next, slots.LONG, slots.SHORT);
   }
   next.updatedAt = Date.now();
@@ -1061,30 +1278,48 @@ export function processMinuteBar(
         if (hitPos) {
           const oppSide = oppositeSide(hitPos.side);
           const origSl = hitPos.stopLoss ?? hit.price;
+          const slPct = hitPos.stopLossPct && hitPos.stopLossPct < 100 ? hitPos.stopLossPct : 100;
+          const minQty = Math.pow(10, -spec.qtyDecimals);
+          const triggerSize =
+            slPct >= 100
+              ? hitPos.size
+              : Math.min(
+                  hitPos.size,
+                  Math.max(floorAssetQty((hitPos.size * slPct) / 100, session.symbol), minQty)
+                );
+          const isPartial = triggerSize < hitPos.size - 1e-6;
           const isGapFill = Math.abs(hit.price - origSl) > 1e-4;
           const sideLabel = hitPos.side === 'LONG' ? msg('多仓', 'Long') : msg('空仓', 'Short');
+          const pctLabelZh = isPartial ? `部分止损 (${slPct}%)` : '止损';
+          const pctLabelEn = isPartial ? `Partial SL (${slPct}%)` : 'Stop Loss';
           applyFill(session, {
             side: oppSide,
             positionSide: hitPos.side,
             price: hit.price,
-            size: hitPos.size,
+            size: triggerSize,
             leverage: hitPos.leverage,
             feeRate: TAKER_FEE_RATE,
             time: nextClock,
             forcedAction: 'SL',
             reduceOnly: true,
           });
+          // Clear the fired SL leg on any remaining position so it does not re-trigger
+          const remPos = getPositionBySide(session, hitPos.side);
+          if (remPos) {
+            remPos.stopLoss = undefined;
+            remPos.stopLossPct = undefined;
+          }
           triggers.push({
             type: 'SL_HIT',
             time: nextClock,
             message: isGapFill
               ? msg(
-                  `${sideLabel}止损已触发（跳空按开盘价成交）@ ${fmtP(hit.price)} ${spec.quoteUnit}（原止损 ${fmtP(origSl)}）`,
-                  `${sideLabel} Stop Loss triggered (Gap fill at open) @ ${fmtP(hit.price)} ${spec.quoteUnit} (SL ${fmtP(origSl)})`
+                  `${sideLabel}${pctLabelZh}已触发（跳空按开盘价成交）@ ${fmtP(hit.price)} ${spec.quoteUnit}（原止损 ${fmtP(origSl)}）`,
+                  `${sideLabel} ${pctLabelEn} triggered (Gap fill at open) @ ${fmtP(hit.price)} ${spec.quoteUnit} (SL ${fmtP(origSl)})`
                 )
               : msg(
-                  `${sideLabel}止损已触发 @ ${fmtP(hit.price)} ${spec.quoteUnit}`,
-                  `${sideLabel} Stop Loss triggered @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+                  `${sideLabel}${pctLabelZh}已触发 @ ${fmtP(hit.price)} ${spec.quoteUnit}`,
+                  `${sideLabel} ${pctLabelEn} triggered @ ${fmtP(hit.price)} ${spec.quoteUnit}`
                 ),
             shouldPause: autoPause.onTpSl || isGapFill,
           });
@@ -1094,30 +1329,49 @@ export function processMinuteBar(
         if (hitPos) {
           const oppSide = oppositeSide(hitPos.side);
           const origTp = hitPos.takeProfit ?? hit.price;
+          const tpPct =
+            hitPos.takeProfitPct && hitPos.takeProfitPct < 100 ? hitPos.takeProfitPct : 100;
+          const minQty = Math.pow(10, -spec.qtyDecimals);
+          const triggerSize =
+            tpPct >= 100
+              ? hitPos.size
+              : Math.min(
+                  hitPos.size,
+                  Math.max(floorAssetQty((hitPos.size * tpPct) / 100, session.symbol), minQty)
+                );
+          const isPartial = triggerSize < hitPos.size - 1e-6;
           const isGapFill = Math.abs(hit.price - origTp) > 1e-4;
           const sideLabel = hitPos.side === 'LONG' ? msg('多仓', 'Long') : msg('空仓', 'Short');
+          const pctLabelZh = isPartial ? `部分止盈 (${tpPct}%)` : '止盈';
+          const pctLabelEn = isPartial ? `Partial TP (${tpPct}%)` : 'Take Profit';
           applyFill(session, {
             side: oppSide,
             positionSide: hitPos.side,
             price: hit.price,
-            size: hitPos.size,
+            size: triggerSize,
             leverage: hitPos.leverage,
             feeRate: TAKER_FEE_RATE,
             time: nextClock,
             forcedAction: 'TP',
             reduceOnly: true,
           });
+          // Clear the fired TP leg on any remaining position so it does not re-trigger
+          const remPos = getPositionBySide(session, hitPos.side);
+          if (remPos) {
+            remPos.takeProfit = undefined;
+            remPos.takeProfitPct = undefined;
+          }
           triggers.push({
             type: 'TP_HIT',
             time: nextClock,
             message: isGapFill
               ? msg(
-                  `${sideLabel}止盈已触发（跳空按开盘价成交）@ ${fmtP(hit.price)} ${spec.quoteUnit}`,
-                  `${sideLabel} Take Profit triggered (Gap fill at open) @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+                  `${sideLabel}${pctLabelZh}已触发（跳空按开盘价成交）@ ${fmtP(hit.price)} ${spec.quoteUnit}`,
+                  `${sideLabel} ${pctLabelEn} triggered (Gap fill at open) @ ${fmtP(hit.price)} ${spec.quoteUnit}`
                 )
               : msg(
-                  `${sideLabel}止盈已触发 @ ${fmtP(hit.price)} ${spec.quoteUnit}`,
-                  `${sideLabel} Take Profit triggered @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+                  `${sideLabel}${pctLabelZh}已触发 @ ${fmtP(hit.price)} ${spec.quoteUnit}`,
+                  `${sideLabel} ${pctLabelEn} triggered @ ${fmtP(hit.price)} ${spec.quoteUnit}`
                 ),
             shouldPause: autoPause.onTpSl,
           });
@@ -1136,7 +1390,9 @@ export function processMinuteBar(
             feeRate: MAKER_FEE_RATE,
             time: nextClock,
             takeProfit: ord.takeProfit,
+            takeProfitPct: ord.takeProfitPct,
             stopLoss: ord.stopLoss,
+            stopLossPct: ord.stopLossPct,
             reduceOnly: ord.reduceOnly,
           });
           if (!res.error) {

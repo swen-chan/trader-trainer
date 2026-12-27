@@ -3,13 +3,18 @@ import { Bell, ChevronDown, ChevronUp, Crosshair, Edit3, Lock, Tag, Trash2 } fro
 import { useI18n } from '../i18n/I18nContext';
 import {
   MAKER_FEE_RATE,
+  UpdateLimitOrderParams,
+  computeAvailableBalance,
+  computeLiquidationPrice,
   computeUnrealizedPnl,
   getActivePositions,
+  getOrderTargetPositionSide,
   getPendingReduceOnlySize,
   getPositionBySide,
 } from '../engine/matchingEngine';
 import {
   DrawingItem,
+  LimitOrder,
   MacroEvent,
   OrderSide,
   ReplaySession,
@@ -28,6 +33,9 @@ import {
   formatUTC,
   tradeActionLabel,
 } from '../utils/format';
+import { PercentSlider } from './PercentSlider';
+
+const POS_LEVERAGE_TICKS = [1, 3, 5, 10, 25, 50, 100];
 
 interface BottomAccountPanelProps {
   session: ReplaySession;
@@ -38,7 +46,18 @@ interface BottomAccountPanelProps {
   onToggleCollapse?: () => void;
   onClosePositionPct: (pct: number, side: OrderSide) => void;
   onPlaceLimitClose: (price: number, size: number, side: OrderSide) => string | undefined;
-  onUpdateTpSl: (tp?: number, sl?: number, side?: OrderSide) => string | undefined;
+  onUpdateTpSl: (
+    tp?: number,
+    sl?: number,
+    side?: OrderSide,
+    tpPct?: number,
+    slPct?: number
+  ) => string | undefined;
+  onAdjustPositionLeverage: (side: OrderSide, newLeverage: number) => string | undefined;
+  onUpdateLimitOrder: (
+    orderId: string,
+    updates: UpdateLimitOrderParams
+  ) => string | undefined;
   onCancelOrder: (orderId: string) => void;
   onCancelAllOrders: () => void;
   onFocusTradeTime: (time: number) => void;
@@ -58,6 +77,8 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
   onClosePositionPct,
   onPlaceLimitClose,
   onUpdateTpSl,
+  onAdjustPositionLeverage,
+  onUpdateLimitOrder,
   onCancelOrder,
   onCancelAllOrders,
   onFocusTradeTime,
@@ -74,11 +95,29 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
     maskDates ? formatRelativeDayClock(ts, session.startTime, true) : formatShortUTC(ts);
   const [activeTab, setActiveTab] = useState<BottomTab>('POSITION');
 
-  // TP/SL trigger modal state (per-side for Hedge Mode)
+  // TP/SL trigger modal state (per-side for Hedge Mode, with partial close %)
   const [editingSide, setEditingSide] = useState<OrderSide | null>(null);
   const [tpInput, setTpInput] = useState<string>('');
+  const [tpPctInput, setTpPctInput] = useState<number>(100);
   const [slInput, setSlInput] = useState<string>('');
+  const [slPctInput, setSlPctInput] = useState<number>(100);
   const [editError, setEditError] = useState<string | null>(null);
+
+  // Adjust Open Position Leverage modal state
+  const [levEditSide, setLevEditSide] = useState<OrderSide | null>(null);
+  const [levEditVal, setLevEditVal] = useState<number>(10);
+  const [levEditError, setLevEditError] = useState<string | null>(null);
+
+  // Edit Open Limit Order modal state
+  const [editOrderId, setEditOrderId] = useState<string | null>(null);
+  const [editOrdPriceStr, setEditOrdPriceStr] = useState<string>('');
+  const [editOrdSizeStr, setEditOrdSizeStr] = useState<string>('');
+  const [editOrdLev, setEditOrdLev] = useState<number>(10);
+  const [editOrdTpStr, setEditOrdTpStr] = useState<string>('');
+  const [editOrdTpPct, setEditOrdTpPct] = useState<number>(100);
+  const [editOrdSlStr, setEditOrdSlStr] = useState<string>('');
+  const [editOrdSlPct, setEditOrdSlPct] = useState<number>(100);
+  const [editOrdError, setEditOrdError] = useState<string | null>(null);
 
   // Limit Close modal state (per-side for Hedge Mode)
   const [limitCloseSide, setLimitCloseSide] = useState<OrderSide | null>(null);
@@ -89,6 +128,10 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
 
   const activePositions = getActivePositions(session);
   const editingPos = editingSide ? getPositionBySide(session, editingSide) : null;
+  const levEditPos = levEditSide ? getPositionBySide(session, levEditSide) : null;
+  const editingOrder: LimitOrder | null = editOrderId
+    ? session.openOrders.find((o) => o.id === editOrderId) ?? null
+    : null;
   const limitClosePos = limitCloseSide ? getPositionBySide(session, limitCloseSide) : null;
   const limitClosePending = limitCloseSide ? getPendingReduceOnlySize(session, limitCloseSide) : 0;
   const maxClosableSize = limitClosePos
@@ -99,7 +142,9 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
     const target = getPositionBySide(session, side);
     if (!target) return;
     setTpInput(target.takeProfit ? String(target.takeProfit) : '');
+    setTpPctInput(target.takeProfitPct ?? 100);
     setSlInput(target.stopLoss ? String(target.stopLoss) : '');
+    setSlPctInput(target.stopLossPct ?? 100);
     setEditError(null);
     setEditingSide(side);
   };
@@ -109,11 +154,118 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
     if (!editingSide) return;
     const tp = parseFloat(tpInput) > 0 ? parseFloat(tpInput) : undefined;
     const sl = parseFloat(slInput) > 0 ? parseFloat(slInput) : undefined;
-    const err = onUpdateTpSl(tp, sl, editingSide);
+    const err = onUpdateTpSl(
+      tp,
+      sl,
+      editingSide,
+      tp ? tpPctInput : undefined,
+      sl ? slPctInput : undefined
+    );
     if (err) {
       setEditError(err);
     } else {
       setEditingSide(null);
+    }
+  };
+
+  const openLevEditModal = (side: OrderSide) => {
+    const target = getPositionBySide(session, side);
+    if (!target) return;
+    setLevEditVal(target.leverage);
+    setLevEditError(null);
+    setLevEditSide(side);
+  };
+
+  const handleSavePositionLeverage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!levEditSide) return;
+    const err = onAdjustPositionLeverage(levEditSide, levEditVal);
+    if (err) {
+      setLevEditError(err);
+    } else {
+      setLevEditSide(null);
+    }
+  };
+
+  const openEditOrderModal = (ord: LimitOrder) => {
+    setEditOrderId(ord.id);
+    setEditOrdPriceStr(ord.price.toFixed(assetSpec.priceDecimals));
+    setEditOrdSizeStr(String(ord.size));
+    setEditOrdLev(ord.leverage);
+    setEditOrdTpStr(ord.takeProfit ? String(ord.takeProfit) : '');
+    setEditOrdTpPct(ord.takeProfitPct ?? 100);
+    setEditOrdSlStr(ord.stopLoss ? String(ord.stopLoss) : '');
+    setEditOrdSlPct(ord.stopLossPct ?? 100);
+    setEditOrdError(null);
+  };
+
+  const editOrderMaxSize = useMemo(() => {
+    if (!editingOrder) return 0;
+    if (editingOrder.reduceOnly) {
+      const targetPosSide = getOrderTargetPositionSide(editingOrder);
+      const pos = getPositionBySide(session, targetPosSide);
+      if (!pos) return 0;
+      const otherPending = session.openOrders
+        .filter(
+          (o) =>
+            o.id !== editingOrder.id &&
+            o.reduceOnly &&
+            getOrderTargetPositionSide(o) === targetPosSide
+        )
+        .reduce((acc, o) => acc + o.size, 0);
+      return Math.max(0, Number((pos.size - otherPending).toFixed(6)));
+    }
+    const p = parseFloat(editOrdPriceStr) > 0 ? parseFloat(editOrdPriceStr) : editingOrder.price;
+    if (p <= 0) return 0;
+    const availPlusOwn = computeAvailableBalance(session) + editingOrder.reservedMargin;
+    return floorAssetQty((availPlusOwn * Math.max(1, editOrdLev)) / p, session.symbol);
+  }, [editingOrder, session, editOrdPriceStr, editOrdLev]);
+
+  const editOrderSliderPct = useMemo(() => {
+    if (editOrderMaxSize <= 0) return 0;
+    const sz = parseFloat(editOrdSizeStr);
+    if (!(sz > 0)) return 0;
+    return Math.max(0, Math.min(100, Math.round((sz / editOrderMaxSize) * 100)));
+  }, [editOrdSizeStr, editOrderMaxSize]);
+
+  const handleSelectEditOrderPct = (pct: number) => {
+    setEditOrdError(null);
+    if (editOrderMaxSize <= 0 || pct <= 0) {
+      setEditOrdSizeStr('');
+      return;
+    }
+    if (pct >= 100) {
+      setEditOrdSizeStr(String(Number(editOrderMaxSize.toFixed(6))));
+      return;
+    }
+    const qty = floorAssetQty((editOrderMaxSize * pct) / 100, session.symbol);
+    setEditOrdSizeStr(qty > 0 ? formatAssetQty(qty, session.symbol) : '');
+  };
+
+  const handleSaveEditOrder = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOrder) return;
+    const p = parseFloat(editOrdPriceStr);
+    const sz = parseFloat(editOrdSizeStr);
+    if (!(p > 0) || !(sz > 0)) {
+      setEditOrdError(tr('请输入有效的委托价格与数量', 'Enter valid limit price and size'));
+      return;
+    }
+    const tpVal = parseFloat(editOrdTpStr) > 0 ? parseFloat(editOrdTpStr) : null;
+    const slVal = parseFloat(editOrdSlStr) > 0 ? parseFloat(editOrdSlStr) : null;
+    const err = onUpdateLimitOrder(editingOrder.id, {
+      price: p,
+      size: sz,
+      leverage: editingOrder.reduceOnly ? undefined : editOrdLev,
+      takeProfit: editingOrder.reduceOnly ? undefined : tpVal,
+      takeProfitPct: editingOrder.reduceOnly || !tpVal ? undefined : editOrdTpPct,
+      stopLoss: editingOrder.reduceOnly ? undefined : slVal,
+      stopLossPct: editingOrder.reduceOnly || !slVal ? undefined : editOrdSlPct,
+    });
+    if (err) {
+      setEditOrdError(err);
+    } else {
+      setEditOrderId(null);
     }
   };
 
@@ -288,11 +440,15 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                     return (
                       <tr key={pos.side}>
                         <td>
-                          <span
-                            className={`side-pill ${pos.side === 'LONG' ? 'pill-long' : 'pill-short'}`}
+                          <button
+                            type="button"
+                            className={`side-pill side-pill-clickable ${pos.side === 'LONG' ? 'pill-long' : 'pill-short'}`}
+                            title={tr('点击调整该持仓杠杆与保证金', 'Click to adjust position leverage & margin')}
+                            onClick={() => openLevEditModal(pos.side)}
                           >
                             {pos.side === 'LONG' ? tr('多', 'LONG') : tr('空', 'SHORT')} {pos.leverage}x
-                          </span>{' '}
+                            <Edit3 size={10} />
+                          </button>{' '}
                           <b>{assetSpec.symbol}</b>
                         </td>
                         <td>
@@ -326,15 +482,27 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                         </td>
                         <td>
                           <span className="text-up">
-                            {pos.takeProfit ? fmtPrice(pos.takeProfit) : '--'}
+                            {pos.takeProfit
+                              ? `${fmtPrice(pos.takeProfit)}${
+                                  pos.takeProfitPct && pos.takeProfitPct < 100
+                                    ? ` (${pos.takeProfitPct}%)`
+                                    : ''
+                                }`
+                              : '--'}
                           </span>
                           {' / '}
                           <span className="text-down">
-                            {pos.stopLoss ? fmtPrice(pos.stopLoss) : '--'}
+                            {pos.stopLoss
+                              ? `${fmtPrice(pos.stopLoss)}${
+                                  pos.stopLossPct && pos.stopLossPct < 100
+                                    ? ` (${pos.stopLossPct}%)`
+                                    : ''
+                                }`
+                              : '--'}
                           </span>
                           <button
                             className="table-inline-btn"
-                            title={tr('修改触发式止盈止损', 'Edit TP / SL')}
+                            title={tr('修改触发式止盈止损（支持分仓百分比）', 'Edit TP / SL (supports partial %)')}
                             onClick={() => openEditModal(pos.side)}
                           >
                             <Edit3 size={12} /> {tr('修改', 'Edit')}
@@ -420,22 +588,43 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                         ) : (
                           <>
                             <span className="text-up">
-                              {o.takeProfit ? fmtPrice(o.takeProfit) : '--'}
+                              {o.takeProfit
+                                ? `${fmtPrice(o.takeProfit)}${
+                                    o.takeProfitPct && o.takeProfitPct < 100
+                                      ? ` (${o.takeProfitPct}%)`
+                                      : ''
+                                  }`
+                                : '--'}
                             </span>
                             {' / '}
                             <span className="text-down">
-                              {o.stopLoss ? fmtPrice(o.stopLoss) : '--'}
+                              {o.stopLoss
+                                ? `${fmtPrice(o.stopLoss)}${
+                                    o.stopLossPct && o.stopLossPct < 100
+                                      ? ` (${o.stopLossPct}%)`
+                                      : ''
+                                  }`
+                                : '--'}
                             </span>
                           </>
                         )}
                       </td>
                       <td>
-                        <button
-                          className="table-inline-btn danger"
-                          onClick={() => onCancelOrder(o.id)}
-                        >
-                          {tr('撤单', 'Cancel')}
-                        </button>
+                        <div className="order-row-actions">
+                          <button
+                            className="table-inline-btn"
+                            title={tr('修改该限价委托的价格、数量或参数', 'Edit limit order price, size, or TP/SL')}
+                            onClick={() => openEditOrderModal(o)}
+                          >
+                            <Edit3 size={12} /> {tr('修改', 'Edit')}
+                          </button>
+                          <button
+                            className="table-inline-btn danger"
+                            onClick={() => onCancelOrder(o.id)}
+                          >
+                            {tr('撤单', 'Cancel')}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -659,10 +848,10 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
       </div>
       )}
 
-      {/* Edit TP / SL Modal */}
+      {/* Edit TP / SL Modal (supports partial close %) */}
       {editingSide && editingPos && (
         <div className="modal-backdrop" onClick={() => setEditingSide(null)}>
-          <div className="mini-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="mini-modal tpsl-edit-modal" onClick={(e) => e.stopPropagation()}>
             <h3>
               {tr('设置触发式止盈止损', 'Edit Position TP / SL')} (
               {editingPos.side === 'LONG' ? tr('多仓', 'Long') : tr('空仓', 'Short')} @{' '}
@@ -670,38 +859,92 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
             </h3>
             <p className="mini-modal-sub">
               {tr(
-                `当前标记价格：${fmtPrice(markPrice)} ${assetSpec.quoteUnit}（留空表示取消，触发后按市价平全仓）`,
-                `Mark price: ${fmtPrice(markPrice)} ${assetSpec.quoteUnit} (leave blank to clear; triggers full market close)`
+                `当前标记价：${fmtPrice(markPrice)} ${assetSpec.quoteUnit} · 持仓 ${editingPos.size} ${assetSpec.baseUnit}（支持自定义止盈/止损平仓百分比）`,
+                `Mark: ${fmtPrice(markPrice)} ${assetSpec.quoteUnit} · Size ${editingPos.size} ${assetSpec.baseUnit} (supports partial close %)`
               )}
             </p>
             <form noValidate onSubmit={handleSaveTpSl}>
               <div className="mini-field">
-                <label>{tr('止盈触发价 (TP)', 'Take Profit (TP)')}</label>
+                <div className="field-top">
+                  <label>{tr('止盈触发价 (TP)', 'Take Profit (TP)')}</label>
+                  {parseFloat(tpInput) > 0 && (() => {
+                    const tpPrice = parseFloat(tpInput);
+                    const qty = (editingPos.size * tpPctInput) / 100;
+                    const dir = editingPos.side === 'LONG' ? 1 : -1;
+                    const est = (tpPrice - editingPos.entryPrice) * qty * dir;
+                    return (
+                      <span className={est >= 0 ? 'text-up' : 'text-down'}>
+                        {tr(`平 ${tpPctInput}%`, `${tpPctInput}%`)} ({formatAssetQty(qty, session.symbol)}{' '}
+                        {assetSpec.baseUnit}) · {formatUSDT(est, true)} {assetSpec.quoteUnit}
+                      </span>
+                    );
+                  })()}
+                </div>
                 <input
                   type="number"
                   step="any"
                   value={tpInput}
-                  onChange={(e) => setTpInput(e.target.value)}
+                  onChange={(e) => {
+                    setTpInput(e.target.value);
+                    setEditError(null);
+                  }}
                   placeholder={
                     editingPos.side === 'LONG'
                       ? tr(`需高于 ${fmtPrice(markPrice)}`, `Above ${fmtPrice(markPrice)}`)
                       : tr(`需低于 ${fmtPrice(markPrice)}`, `Below ${fmtPrice(markPrice)}`)
                   }
                 />
+                {parseFloat(tpInput) > 0 && (
+                  <PercentSlider
+                    value={tpPctInput}
+                    min={1}
+                    tone="tp"
+                    compact
+                    ariaLabel={tr('止盈平仓百分比', 'Take Profit close percentage')}
+                    onChange={setTpPctInput}
+                  />
+                )}
               </div>
               <div className="mini-field">
-                <label>{tr('止损触发价 (SL)', 'Stop Loss (SL)')}</label>
+                <div className="field-top">
+                  <label>{tr('止损触发价 (SL)', 'Stop Loss (SL)')}</label>
+                  {parseFloat(slInput) > 0 && (() => {
+                    const slPrice = parseFloat(slInput);
+                    const qty = (editingPos.size * slPctInput) / 100;
+                    const dir = editingPos.side === 'LONG' ? 1 : -1;
+                    const est = (slPrice - editingPos.entryPrice) * qty * dir;
+                    return (
+                      <span className={est >= 0 ? 'text-up' : 'text-down'}>
+                        {tr(`平 ${slPctInput}%`, `${slPctInput}%`)} ({formatAssetQty(qty, session.symbol)}{' '}
+                        {assetSpec.baseUnit}) · {formatUSDT(est, true)} {assetSpec.quoteUnit}
+                      </span>
+                    );
+                  })()}
+                </div>
                 <input
                   type="number"
                   step="any"
                   value={slInput}
-                  onChange={(e) => setSlInput(e.target.value)}
+                  onChange={(e) => {
+                    setSlInput(e.target.value);
+                    setEditError(null);
+                  }}
                   placeholder={
                     editingPos.side === 'LONG'
                       ? tr(`需低于 ${fmtPrice(markPrice)}`, `Below ${fmtPrice(markPrice)}`)
                       : tr(`需高于 ${fmtPrice(markPrice)}`, `Above ${fmtPrice(markPrice)}`)
                   }
                 />
+                {parseFloat(slInput) > 0 && (
+                  <PercentSlider
+                    value={slPctInput}
+                    min={1}
+                    tone="sl"
+                    compact
+                    ariaLabel={tr('止损平仓百分比', 'Stop Loss close percentage')}
+                    onChange={setSlPctInput}
+                  />
+                )}
               </div>
               {editError && <div className="order-error-msg">{editError}</div>}
               <div className="mini-modal-actions">
@@ -716,6 +959,337 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
           </div>
         </div>
       )}
+
+      {/* Adjust Open Position Leverage Modal (Binance-style dynamic margin recalc) */}
+      {levEditSide && levEditPos && (() => {
+        const nextMargin = (levEditPos.size * levEditPos.entryPrice) / Math.max(1, levEditVal);
+        const deltaMargin = nextMargin - levEditPos.margin;
+        const avail = computeAvailableBalance(session);
+        const posMode = levEditPos.marginMode ?? session.marginMode ?? 'ISOLATED';
+        const nextLiq =
+          posMode === 'ISOLATED'
+            ? computeLiquidationPrice(levEditPos.side, levEditPos.entryPrice, levEditVal, 'ISOLATED')
+            : levEditPos.liquidationPrice;
+        return (
+          <div className="modal-backdrop" onClick={() => setLevEditSide(null)}>
+            <div className="mini-modal lev-edit-modal" onClick={(e) => e.stopPropagation()}>
+              <h3>
+                {tr('调整持仓杠杆', 'Adjust Position Leverage')} (
+                {levEditPos.side === 'LONG' ? tr('多仓', 'Long') : tr('空仓', 'Short')} ·{' '}
+                {assetSpec.symbol})
+              </h3>
+              <p className="mini-modal-sub">
+                {tr(
+                  '调低杠杆将从可用余额追加保证金；调高杠杆将释放多余保证金回可用余额（强平价同步更新）。',
+                  'Lowering leverage locks extra margin from available balance; raising leverage releases margin back to available balance.'
+                )}
+              </p>
+              <form noValidate onSubmit={handleSavePositionLeverage}>
+                <div className="lev-modal-stepper">
+                  <button
+                    type="button"
+                    className="lev-step-btn"
+                    disabled={levEditVal <= 1}
+                    onClick={() => {
+                      setLevEditVal((v) => Math.max(1, v - 1));
+                      setLevEditError(null);
+                    }}
+                  >
+                    −
+                  </button>
+                  <strong>{levEditVal}x</strong>
+                  <button
+                    type="button"
+                    className="lev-step-btn"
+                    disabled={levEditVal >= 100}
+                    onClick={() => {
+                      setLevEditVal((v) => Math.min(100, v + 1));
+                      setLevEditError(null);
+                    }}
+                  >
+                    +
+                  </button>
+                </div>
+
+                <div className="lev-modal-range-box">
+                  <input
+                    type="range"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={levEditVal}
+                    onChange={(e) => {
+                      setLevEditVal(Number(e.target.value));
+                      setLevEditError(null);
+                    }}
+                  />
+                  <div className="lev-modal-quick-row">
+                    {POS_LEVERAGE_TICKS.map((tk) => (
+                      <button
+                        key={tk}
+                        type="button"
+                        className={levEditVal === tk ? 'active' : ''}
+                        onClick={() => {
+                          setLevEditVal(tk);
+                          setLevEditError(null);
+                        }}
+                      >
+                        {tk}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="lev-modal-preview">
+                  <div>
+                    <span>{tr('当前 / 调整后保证金', 'Margin (Before → After)')}</span>
+                    <b>
+                      {formatUSDT(levEditPos.margin)} → {formatUSDT(nextMargin)} {assetSpec.quoteUnit}
+                    </b>
+                  </div>
+                  <div>
+                    <span>{tr('保证金变动', 'Margin Delta')}</span>
+                    <b className={deltaMargin > 0 ? 'text-warn' : deltaMargin < 0 ? 'text-up' : ''}>
+                      {deltaMargin > 0
+                        ? tr(
+                            `需追加 +${formatUSDT(deltaMargin)}（可用 ${formatUSDT(avail)}）`,
+                            `Lock +${formatUSDT(deltaMargin)} (Avail ${formatUSDT(avail)})`
+                          )
+                        : deltaMargin < 0
+                          ? tr(
+                              `释放 ${formatUSDT(Math.abs(deltaMargin))} 至可用余额`,
+                              `Release +${formatUSDT(Math.abs(deltaMargin))} to available`
+                            )
+                          : tr('无变化', 'No change')}
+                    </b>
+                  </div>
+                  <div>
+                    <span>{tr('预计强平参考价', 'Est. Liq. Price')}</span>
+                    <b className="text-warn">
+                      {nextLiq > 0 ? fmtPrice(nextLiq) : tr('无强平', 'None')}
+                    </b>
+                  </div>
+                </div>
+
+                {levEditError && <div className="order-error-msg">{levEditError}</div>}
+
+                <div className="mini-modal-actions">
+                  <button type="button" onClick={() => setLevEditSide(null)}>
+                    {tr('取消', 'Cancel')}
+                  </button>
+                  <button type="submit" className="primary">
+                    {tr('确认调整', 'Confirm')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Edit Open Limit Order Modal (Binance-style inline order modification) */}
+      {editingOrder && (() => {
+        const previewPrice = parseFloat(editOrdPriceStr) > 0 ? parseFloat(editOrdPriceStr) : editingOrder.price;
+        const previewSize = parseFloat(editOrdSizeStr) > 0 ? parseFloat(editOrdSizeStr) : 0;
+        const previewMargin = editingOrder.reduceOnly
+          ? 0
+          : (previewSize * previewPrice) / Math.max(1, editOrdLev);
+        const marginDelta = previewMargin - editingOrder.reservedMargin;
+        return (
+          <div className="modal-backdrop" onClick={() => setEditOrderId(null)}>
+            <div className="mini-modal edit-order-modal" onClick={(e) => e.stopPropagation()}>
+              <h3>
+                {tr('修改限价委托', 'Modify Limit Order')} (
+                {editingOrder.reduceOnly
+                  ? editingOrder.side === 'SHORT'
+                    ? tr('限价平多', 'Limit Close Long')
+                    : tr('限价平空', 'Limit Close Short')
+                  : editingOrder.side === 'LONG'
+                    ? tr('限价买多', 'Limit Long')
+                    : tr('限价卖空', 'Limit Short')}
+                )
+              </h3>
+              <p className="mini-modal-sub">
+                {tr('当前市价', 'Mark')} <b>{fmtPrice(markPrice)}</b> ·{' '}
+                {editingOrder.reduceOnly
+                  ? tr(
+                      `最大可设平仓量 ${editOrderMaxSize} ${assetSpec.baseUnit}`,
+                      `Max closable ${editOrderMaxSize} ${assetSpec.baseUnit}`
+                    )
+                  : tr(
+                      `原冻结保证金 ${formatUSDT(editingOrder.reservedMargin)} ${assetSpec.quoteUnit}`,
+                      `Current margin ${formatUSDT(editingOrder.reservedMargin)} ${assetSpec.quoteUnit}`
+                    )}
+              </p>
+
+              <form noValidate onSubmit={handleSaveEditOrder}>
+                <div className="mini-field">
+                  <div className="field-top">
+                    <label>
+                      {tr(`委托价格 (${assetSpec.quoteUnit})`, `Limit Price (${assetSpec.quoteUnit})`)}
+                    </label>
+                    <span className="mini-field-hint">
+                      {editingOrder.side === 'LONG'
+                        ? tr(`须低于 ${fmtPrice(markPrice)}`, `Below ${fmtPrice(markPrice)}`)
+                        : tr(`须高于 ${fmtPrice(markPrice)}`, `Above ${fmtPrice(markPrice)}`)}
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    step="any"
+                    value={editOrdPriceStr}
+                    onChange={(e) => {
+                      setEditOrdPriceStr(e.target.value);
+                      setEditOrdError(null);
+                    }}
+                  />
+                </div>
+
+                <div className="mini-field">
+                  <div className="field-top">
+                    <label>{tr(`委托数量 (${assetSpec.baseUnit})`, `Order Size (${assetSpec.baseUnit})`)}</label>
+                    <span className="mini-field-hint">
+                      ≈ {formatUSDT(previewSize * previewPrice)} {assetSpec.quoteUnit}
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={editOrdSizeStr}
+                    onChange={(e) => {
+                      setEditOrdSizeStr(e.target.value);
+                      setEditOrdError(null);
+                    }}
+                  />
+                  <PercentSlider
+                    value={editOrderSliderPct}
+                    min={0}
+                    compact
+                    disabled={editOrderMaxSize <= 0}
+                    ariaLabel={tr('委托数量比例', 'Order size percentage')}
+                    onChange={handleSelectEditOrderPct}
+                  />
+                </div>
+
+                {!editingOrder.reduceOnly && (
+                  <>
+                    <div className="mini-field">
+                      <div className="field-top">
+                        <label>{tr('委托杠杆倍数', 'Order Leverage')}</label>
+                        <div className="lev-stepper-box">
+                          <button
+                            type="button"
+                            className="lev-step-btn"
+                            disabled={editOrdLev <= 1}
+                            onClick={() => setEditOrdLev((v) => Math.max(1, v - 1))}
+                          >
+                            −
+                          </button>
+                          <strong className="lev-readout">{editOrdLev}x</strong>
+                          <button
+                            type="button"
+                            className="lev-step-btn"
+                            disabled={editOrdLev >= 100}
+                            onClick={() => setEditOrdLev((v) => Math.min(100, v + 1))}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                      <div className="lev-modal-quick-row">
+                        {POS_LEVERAGE_TICKS.map((tk) => (
+                          <button
+                            key={tk}
+                            type="button"
+                            className={editOrdLev === tk ? 'active' : ''}
+                            onClick={() => setEditOrdLev(tk)}
+                          >
+                            {tk}x
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="edit-ord-tpsl-grid">
+                      <div className="mini-field">
+                        <label>{tr('预设止盈 (TP)', 'Preset TP')}</label>
+                        <input
+                          type="number"
+                          step="any"
+                          value={editOrdTpStr}
+                          onChange={(e) => {
+                            setEditOrdTpStr(e.target.value);
+                            setEditOrdError(null);
+                          }}
+                          placeholder={tr('选填', 'Optional')}
+                        />
+                        {parseFloat(editOrdTpStr) > 0 && (
+                          <PercentSlider
+                            value={editOrdTpPct}
+                            min={1}
+                            tone="tp"
+                            compact
+                            ariaLabel={tr('预设止盈比例', 'Preset TP %')}
+                            onChange={setEditOrdTpPct}
+                          />
+                        )}
+                      </div>
+                      <div className="mini-field">
+                        <label>{tr('预设止损 (SL)', 'Preset SL')}</label>
+                        <input
+                          type="number"
+                          step="any"
+                          value={editOrdSlStr}
+                          onChange={(e) => {
+                            setEditOrdSlStr(e.target.value);
+                            setEditOrdError(null);
+                          }}
+                          placeholder={tr('选填', 'Optional')}
+                        />
+                        {parseFloat(editOrdSlStr) > 0 && (
+                          <PercentSlider
+                            value={editOrdSlPct}
+                            min={1}
+                            tone="sl"
+                            compact
+                            ariaLabel={tr('预设止损比例', 'Preset SL %')}
+                            onChange={setEditOrdSlPct}
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="lev-modal-preview">
+                      <div>
+                        <span>{tr('预计冻结保证金', 'Est. Reserved Margin')}</span>
+                        <b>
+                          {formatUSDT(previewMargin)} {assetSpec.quoteUnit}{' '}
+                          <small className={marginDelta > 0 ? 'text-warn' : 'text-up'}>
+                            ({marginDelta >= 0 ? '+' : ''}
+                            {formatUSDT(marginDelta)})
+                          </small>
+                        </b>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {editOrdError && <div className="order-error-msg">{editOrdError}</div>}
+
+                <div className="mini-modal-actions">
+                  <button type="button" onClick={() => setEditOrderId(null)}>
+                    {tr('取消', 'Cancel')}
+                  </button>
+                  <button type="submit" className="primary">
+                    {tr('保存修改', 'Save Changes')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Dedicated Limit Close Order Modal */}
       {limitCloseSide && limitClosePos && (
@@ -808,18 +1382,26 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                   }}
                   placeholder={tr(`输入平仓 ${assetSpec.baseUnit} 数量`, `Enter ${assetSpec.baseUnit} size`)}
                 />
-                <div className="pct-slider-btns">
-                  {[25, 50, 75, 100].map((pct) => (
-                    <button
-                      key={pct}
-                      type="button"
-                      className={limitClosePct === pct ? 'active' : ''}
-                      onClick={() => handleSelectLimitClosePct(pct)}
-                    >
-                      {pct}%
-                    </button>
-                  ))}
-                </div>
+                <PercentSlider
+                  value={
+                    limitClosePct !== null
+                      ? limitClosePct
+                      : maxClosableSize > 0 && parseFloat(limitCloseSizeStr) > 0
+                        ? Math.max(
+                            0,
+                            Math.min(
+                              100,
+                              Math.round((parseFloat(limitCloseSizeStr) / maxClosableSize) * 100)
+                            )
+                          )
+                        : 0
+                  }
+                  min={0}
+                  compact
+                  disabled={maxClosableSize <= 0}
+                  ariaLabel={tr('限价平仓比例', 'Limit close percentage')}
+                  onChange={handleSelectLimitClosePct}
+                />
               </div>
 
               {limitClosePreview && (

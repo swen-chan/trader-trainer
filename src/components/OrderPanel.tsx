@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { HelpCircle } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { MacroModalViewId, MacroMonitorWidget } from './MacroMonitorWidget';
+import { PercentSlider } from './PercentSlider';
 import {
   MAKER_FEE_RATE,
   TAKER_FEE_RATE,
@@ -41,12 +42,15 @@ interface OrderPanelProps {
   prefillOrder?: OrderPrefillRequest | null;
   onInspectMacro: (viewId: MacroModalViewId) => void;
   onChangeMarginMode: (mode: MarginMode) => string | undefined;
+  onAdjustPositionLeverage?: (side: OrderSide, newLeverage: number) => string | undefined;
   onSubmitMarket: (params: {
     side: OrderSide;
     size: number;
     leverage: number;
     takeProfit?: number;
+    takeProfitPct?: number;
     stopLoss?: number;
+    stopLossPct?: number;
     reduceOnly?: boolean;
     positionSide?: OrderSide;
   }) => string | undefined;
@@ -56,7 +60,9 @@ interface OrderPanelProps {
     size: number;
     leverage: number;
     takeProfit?: number;
+    takeProfitPct?: number;
     stopLoss?: number;
+    stopLossPct?: number;
     reduceOnly?: boolean;
     positionSide?: OrderSide;
   }) => string | undefined;
@@ -100,6 +106,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   prefillOrder,
   onInspectMacro,
   onChangeMarginMode,
+  onAdjustPositionLeverage,
   onSubmitMarket,
   onSubmitLimit,
 }) => {
@@ -126,7 +133,9 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   const [activePct, setActivePct] = useState<number | null>(null);
   const [withTpSl, setWithTpSl] = useState<boolean>(false);
   const [tpStr, setTpStr] = useState<string>('');
+  const [tpPct, setTpPct] = useState<number>(100);
   const [slStr, setSlStr] = useState<string>('');
+  const [slPct, setSlPct] = useState<number>(100);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const reduceOnly = orderIntent === 'CLOSE';
@@ -222,39 +231,51 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     }
   };
 
-  const handleSelectPct = (pct: number) => {
-    setActivePct(pct);
-    setErrorMsg(null);
+  const computeOrderInputForPct = (pct: number, targetLev: number): string => {
+    if (pct <= 0) return '';
     if (reduceOnly) {
       const maxRem = maxReduceOnlyBtc;
-      if (maxRem <= 0) {
-        setSizeInputStr('');
-        return;
-      }
+      if (maxRem <= 0) return '';
       const targetQty = pct >= 100 ? maxRem : floorAssetQty((maxRem * pct) / 100, session.symbol);
       if (sizeUnit === 'USDT') {
-        setSizeInputStr(targetQty > 0 && execPrice > 0 ? (targetQty * execPrice).toFixed(2) : '');
-      } else {
-        setSizeInputStr(
-          targetQty > 0
-            ? pct >= 100
-              ? String(targetQty)
-              : formatAssetQty(targetQty, session.symbol)
-            : ''
-        );
+        return targetQty > 0 && execPrice > 0 ? (targetQty * execPrice).toFixed(2) : '';
       }
-      return;
+      return targetQty > 0
+        ? pct >= 100
+          ? String(targetQty)
+          : formatAssetQty(targetQty, session.symbol)
+        : '';
     }
-    if (execPrice <= 0) return;
-    const usableForMargin = availableBalance / (1 + leverage * TAKER_FEE_RATE * 1.05);
+    if (execPrice <= 0) return '';
+    const usableForMargin = availableBalance / (1 + targetLev * TAKER_FEE_RATE * 1.05);
     const targetMargin = (usableForMargin * pct) / 100;
-    const qty = floorAssetQty((targetMargin * leverage) / execPrice, session.symbol);
+    const qty = floorAssetQty((targetMargin * targetLev) / execPrice, session.symbol);
     if (sizeUnit === 'USDT') {
-      setSizeInputStr(qty > 0 ? (qty * execPrice).toFixed(2) : '');
-    } else {
-      setSizeInputStr(qty > 0 ? formatAssetQty(qty, session.symbol) : '');
+      return qty > 0 ? (qty * execPrice).toFixed(2) : '';
     }
+    return qty > 0 ? formatAssetQty(qty, session.symbol) : '';
   };
+
+  const handleSelectPct = (pct: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    setActivePct(clamped > 0 ? clamped : null);
+    setErrorMsg(null);
+    setSizeInputStr(computeOrderInputForPct(clamped, leverage));
+  };
+
+  const sliderDisplayPct = useMemo(() => {
+    if (activePct !== null) return activePct;
+    if (sizeBtc <= 0) return 0;
+    if (reduceOnly) {
+      if (maxReduceOnlyBtc <= 0) return 0;
+      return Math.max(0, Math.min(100, Math.round((sizeBtc / maxReduceOnlyBtc) * 100)));
+    }
+    if (execPrice <= 0 || availableBalance <= 0) return 0;
+    const usableForMargin = availableBalance / (1 + leverage * TAKER_FEE_RATE * 1.05);
+    if (usableForMargin <= 0) return 0;
+    const estM = (sizeBtc * execPrice) / Math.max(1, leverage);
+    return Math.max(0, Math.min(100, Math.round((estM / usableForMargin) * 100)));
+  }, [activePct, sizeBtc, reduceOnly, maxReduceOnlyBtc, execPrice, availableBalance, leverage]);
 
   const tpVal = withTpSl && parseFloat(tpStr) > 0 ? parseFloat(tpStr) : undefined;
   const slVal = withTpSl && parseFloat(slStr) > 0 ? parseFloat(slStr) : undefined;
@@ -262,7 +283,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   const handlePlace = (side: OrderSide) => {
     setErrorMsg(null);
     if (sizeBtc <= 0) {
-      setErrorMsg(tr('请输入下单数量或点击仓位比例快捷按钮', 'Enter order size or pick a % button'));
+      setErrorMsg(tr('请输入下单数量或拖动仓位比例滑轴', 'Enter order size or drag the size slider'));
       return;
     }
     const targetPosSide: OrderSide = reduceOnly ? (side === 'SHORT' ? 'LONG' : 'SHORT') : side;
@@ -272,7 +293,9 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         size: sizeBtc,
         leverage,
         takeProfit: reduceOnly ? undefined : tpVal,
+        takeProfitPct: reduceOnly || !tpVal ? undefined : tpPct,
         stopLoss: reduceOnly ? undefined : slVal,
+        stopLossPct: reduceOnly || !slVal ? undefined : slPct,
         reduceOnly,
         positionSide: targetPosSide,
       });
@@ -294,7 +317,9 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         size: sizeBtc,
         leverage,
         takeProfit: reduceOnly ? undefined : tpVal,
+        takeProfitPct: reduceOnly || !tpVal ? undefined : tpPct,
         stopLoss: reduceOnly ? undefined : slVal,
+        stopLossPct: reduceOnly || !slVal ? undefined : slPct,
         reduceOnly,
         positionSide: targetPosSide,
       });
@@ -309,11 +334,13 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
 
   const tpSlPreview = useMemo(() => {
     if (!withTpSl || execPrice <= 0 || sizeBtc <= 0) return null;
-    const tpDiff = tpVal ? Math.abs(tpVal - execPrice) * sizeBtc : null;
-    const slDiff = slVal ? Math.abs(execPrice - slVal) * sizeBtc : null;
-    const rr = tpDiff && slDiff && slDiff > 0 ? tpDiff / slDiff : null;
+    const tpDiff = tpVal ? Math.abs(tpVal - execPrice) * sizeBtc * (tpPct / 100) : null;
+    const slDiff = slVal ? Math.abs(execPrice - slVal) * sizeBtc * (slPct / 100) : null;
+    const fullTpDiff = tpVal ? Math.abs(tpVal - execPrice) * sizeBtc : null;
+    const fullSlDiff = slVal ? Math.abs(execPrice - slVal) * sizeBtc : null;
+    const rr = fullTpDiff && fullSlDiff && fullSlDiff > 0 ? fullTpDiff / fullSlDiff : null;
     return { tpDiff, slDiff, rr };
-  }, [withTpSl, execPrice, sizeBtc, tpVal, slVal]);
+  }, [withTpSl, execPrice, sizeBtc, tpVal, slVal, tpPct, slPct]);
 
   const lockedOrderMargin = useMemo(
     () => session.openOrders.reduce((acc, o) => acc + o.reservedMargin, 0),
@@ -337,8 +364,24 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   const applyLeverage = (nextLev: number) => {
     const clamped = Math.max(1, Math.min(100, Math.round(nextLev)));
     setLeverage(clamped);
-    setActivePct(null);
     setErrorMsg(null);
+    // If user picked a % via the slider, recalculate notional for the new leverage (Binance behavior);
+    // if user typed a fixed value/size manually, keep it fixed so Initial Margin dynamically updates!
+    if (!reduceOnly && activePct !== null && activePct > 0) {
+      setSizeInputStr(computeOrderInputForPct(activePct, clamped));
+    }
+  };
+
+  const activePositions = getActivePositions(session);
+  const diffLeveragePositions = activePositions.filter((p) => p.leverage !== leverage);
+
+  const handleSyncLeverageToPositions = (targetSide: OrderSide) => {
+    if (!onAdjustPositionLeverage) return;
+    setErrorMsg(null);
+    const err = onAdjustPositionLeverage(targetSide, leverage);
+    if (err) {
+      setErrorMsg(err);
+    }
   };
 
   return (
@@ -498,6 +541,8 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
               step={1}
               value={sliderPos}
               onChange={(e) => applyLeverage(sliderToLeverage(Number(e.target.value)))}
+              onMouseUp={(e) => e.currentTarget.blur()}
+              onTouchEnd={(e) => e.currentTarget.blur()}
               className={`lev-range-input ${levRiskClass}`}
               aria-label="调节合约杠杆倍数"
             />
@@ -511,7 +556,10 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                   key={tk}
                   className={`lev-tick-mark ${leverage === tk ? 'active' : ''}`}
                   style={{ left: `${pct}%` }}
-                  onClick={() => applyLeverage(tk)}
+                  onClick={(e) => {
+                    applyLeverage(tk);
+                    e.currentTarget.blur();
+                  }}
                 >
                   <span className="lev-tick-dot" />
                   <span>{tk}x</span>
@@ -520,6 +568,37 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             })}
           </div>
         </div>
+        {onAdjustPositionLeverage && diffLeveragePositions.length > 0 && (
+          <div className="lev-sync-pos-bar">
+            {diffLeveragePositions.map((pos) => {
+              const newM = (pos.size * pos.entryPrice) / leverage;
+              const delta = newM - pos.margin;
+              return (
+                <button
+                  key={pos.side}
+                  type="button"
+                  className="lev-sync-pos-btn"
+                  onClick={() => handleSyncLeverageToPositions(pos.side)}
+                  title={tr(
+                    `将当前${pos.side === 'LONG' ? '多仓' : '空仓'}杠杆从 ${pos.leverage}x 调为 ${leverage}x，保证金 ${delta >= 0 ? '+' : ''}${delta.toFixed(2)} ${assetSpec.quoteUnit}`,
+                    `Adjust ${pos.side} position leverage ${pos.leverage}x → ${leverage}x (margin ${delta >= 0 ? '+' : ''}${delta.toFixed(2)} ${assetSpec.quoteUnit})`
+                  )}
+                >
+                  <span>
+                    {tr(
+                      `同步${pos.side === 'LONG' ? '多仓' : '空仓'}至 ${leverage}x`,
+                      `Apply ${leverage}x to ${pos.side}`
+                    )}
+                  </span>
+                  <small className={delta > 0 ? 'text-warn' : 'text-up'}>
+                    {tr('保证金', 'Margin')} {delta >= 0 ? '+' : ''}
+                    {formatUSDT(delta)}
+                  </small>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
       )}
 
@@ -683,18 +762,13 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             {sizeUnit === 'USDT' ? assetSpec.quoteUnit : assetSpec.baseUnit}
           </span>
         </div>
-        <div className="pct-slider-btns">
-          {[25, 50, 75, 100].map((pct) => (
-            <button
-              key={pct}
-              type="button"
-              className={activePct === pct ? 'active' : ''}
-              onClick={() => handleSelectPct(pct)}
-            >
-              {pct}%
-            </button>
-          ))}
-        </div>
+        <PercentSlider
+          value={sliderDisplayPct}
+          min={0}
+          disabled={reduceOnly ? maxReduceOnlyBtc <= 0 : availableBalance <= 0}
+          ariaLabel={tr('拖动选择下单仓位比例', 'Drag to adjust order size percentage')}
+          onChange={handleSelectPct}
+        />
       </div>
 
       {/* TP / SL Toggle (Open mode only) */}
@@ -713,9 +787,16 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
 
       {withTpSl && !reduceOnly && (
         <div className="tpsl-inputs-box">
-          <div className="tpsl-grid">
-            <div>
-              <label>{tr('止盈触发价 (TP)', 'Take Profit (TP)')}</label>
+          <div className="tpsl-stack">
+            <div className="tpsl-leg-row">
+              <div className="field-top">
+                <label>{tr('止盈触发价 (TP)', 'Take Profit (TP)')}</label>
+                {tpVal && (
+                  <span className="tpsl-pct-hint text-up">
+                    {tr(`平仓 ${tpPct}%`, `Close ${tpPct}%`)}
+                  </span>
+                )}
+              </div>
               <input
                 type="number"
                 step="any"
@@ -723,9 +804,26 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                 onChange={(e) => setTpStr(e.target.value)}
                 placeholder={tr('选填', 'Optional')}
               />
+              {tpVal && (
+                <PercentSlider
+                  value={tpPct}
+                  min={1}
+                  tone="tp"
+                  compact
+                  ariaLabel={tr('止盈平仓比例', 'Take Profit close percentage')}
+                  onChange={setTpPct}
+                />
+              )}
             </div>
-            <div>
-              <label>{tr('止损触发价 (SL)', 'Stop Loss (SL)')}</label>
+            <div className="tpsl-leg-row">
+              <div className="field-top">
+                <label>{tr('止损触发价 (SL)', 'Stop Loss (SL)')}</label>
+                {slVal && (
+                  <span className="tpsl-pct-hint text-down">
+                    {tr(`平仓 ${slPct}%`, `Close ${slPct}%`)}
+                  </span>
+                )}
+              </div>
               <input
                 type="number"
                 step="any"
@@ -733,6 +831,16 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                 onChange={(e) => setSlStr(e.target.value)}
                 placeholder={tr('选填', 'Optional')}
               />
+              {slVal && (
+                <PercentSlider
+                  value={slPct}
+                  min={1}
+                  tone="sl"
+                  compact
+                  ariaLabel={tr('止损平仓比例', 'Stop Loss close percentage')}
+                  onChange={setSlPct}
+                />
+              )}
             </div>
           </div>
           {tpSlPreview && (tpSlPreview.tpDiff || tpSlPreview.slDiff) && (
