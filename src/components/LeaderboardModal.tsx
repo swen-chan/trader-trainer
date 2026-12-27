@@ -275,7 +275,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   <th>{tr('盈亏比', 'Payoff')}</th>
                   <th>{tr('提交时间', 'Submitted')}</th>
                   {(onSpectateEntry || onChallengeEntry) && (
-                    <th style={{ textAlign: 'right' }}>{tr('观摩 / 挑战', 'Watch / Duel')}</th>
+                    <th className="lb-actions-th" style={{ textAlign: 'right' }}>
+                      {tr('观摩 / 挑战', 'Watch / Duel')}
+                    </th>
                   )}
                 </tr>
               </thead>
@@ -307,7 +309,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                               ? tr('战役', 'CAMP')
                               : tr('随机', 'RAND')}
                           </span>
-                          <span>
+                          <span
+                            className="lb-session-name"
+                            title={localizeSessionName(item.sessionLabel, lang, item.scenarioId)}
+                          >
                             {localizeSessionName(item.sessionLabel, lang, item.scenarioId)}
                           </span>
                         </div>

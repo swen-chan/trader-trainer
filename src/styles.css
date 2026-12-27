@@ -3388,13 +3388,13 @@ input {
 }
 
 .leaderboard-modal {
-  width: 920px;
+  width: 1180px;
   max-width: 96vw;
   max-height: 90vh;
   background: var(--bg-panel);
   border: 1px solid #39414d;
   border-radius: 12px;
-  padding: 20px 24px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -3524,7 +3524,17 @@ input {
 .lb-session-cell {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
+}
+
+.lb-session-name {
+  display: inline-block;
+  max-width: 230px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 
 .lb-mode-pill {
@@ -9478,9 +9488,35 @@ input {
 }
 
 /* ================= SPECTATOR CINEMA REPLAY & LEADERBOARD ACTIONS ================= */
-.lb-actions-cell {
+.lb-table th,
+.lb-table td {
+  padding: 8px 8px;
+  font-size: 12px;
+}
+
+.lb-table .lb-actions-th,
+.lb-table .lb-actions-cell {
+  position: sticky;
+  right: 0;
   text-align: right;
   white-space: nowrap;
+  padding-right: 18px;
+  padding-left: 12px;
+  background: #0d1015;
+  box-shadow: -8px 0 12px -8px rgba(0, 0, 0, 0.7);
+}
+
+.lb-actions-th {
+  background: #11151d;
+  z-index: 3;
+}
+
+.lb-table tbody tr:hover .lb-actions-cell {
+  background: #151a24;
+}
+
+.lb-table tbody tr.lb-my-row .lb-actions-cell {
+  background: #1a1812;
 }
 
 .lb-watch-btn,
