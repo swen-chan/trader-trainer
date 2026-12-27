@@ -81,7 +81,9 @@ import { getMacroEventsForRange } from './data/macroCalendar';
 import { deleteSession, listSessions, saveSession } from './data/storage';
 import { getBucketTime, getCurrentMarkPrice, lowerBoundTime } from './engine/aggregator';
 import {
+  UpdateLimitOrderParams,
   WEEKEND_GAP_SECONDS,
+  adjustPositionLeverage,
   cancelLimitOrder,
   computeAccountEquity,
   computeTotalUnrealizedPnl,
@@ -93,6 +95,7 @@ import {
   placeMarketOrder,
   processMinuteBar,
   setSessionMarginMode,
+  updateLimitOrder,
   updateLimitOrderPrice,
   updatePositionTpSl,
 } from './engine/matchingEngine';
@@ -2480,11 +2483,45 @@ export const App: React.FC = () => {
                 );
                 return undefined;
               }}
-              onUpdateTpSl={(tp?: number, sl?: number, side?: OrderSide) => {
-                const res = updatePositionTpSl(activeSession, markPrice, tp, sl, side);
+              onUpdateTpSl={(
+                tp?: number,
+                sl?: number,
+                side?: OrderSide,
+                tpPct?: number,
+                slPct?: number
+              ) => {
+                const res = updatePositionTpSl(
+                  activeSession,
+                  markPrice,
+                  tp,
+                  sl,
+                  side,
+                  tpPct,
+                  slPct
+                );
                 if (res.error) return res.error;
                 setActiveSession(res.session);
                 pushToast(tr('持仓止盈/止损已更新', 'Position TP/SL updated'), 'success');
+                return undefined;
+              }}
+              onAdjustPositionLeverage={(side: OrderSide, newLeverage: number) => {
+                const res = adjustPositionLeverage(activeSession, side, newLeverage, markPrice);
+                if (res.error) return res.error;
+                setActiveSession(res.session);
+                pushToast(
+                  tr(
+                    `${side === 'LONG' ? '多仓' : '空仓'}杠杆已调整为 ${newLeverage}x，保证金与强平价已同步更新`,
+                    `${side === 'LONG' ? 'Long' : 'Short'} leverage updated to ${newLeverage}x (margin & liq. recalculated)`
+                  ),
+                  'success'
+                );
+                return undefined;
+              }}
+              onUpdateLimitOrder={(orderId: string, updates: UpdateLimitOrderParams) => {
+                const res = updateLimitOrder(activeSession, orderId, updates, markPrice);
+                if (res.error) return res.error;
+                setActiveSession(res.session);
+                pushToast(tr('限价委托已修改', 'Limit order updated'), 'success');
                 return undefined;
               }}
               onCancelOrder={(orderId: string) => {
@@ -2561,6 +2598,19 @@ export const App: React.FC = () => {
                   `Switched to ${mode === 'CROSS' ? 'Cross' : 'Isolated'} Margin`
                 ),
                 'info'
+              );
+              return undefined;
+            }}
+            onAdjustPositionLeverage={(side: OrderSide, newLeverage: number) => {
+              const res = adjustPositionLeverage(activeSession, side, newLeverage, markPrice);
+              if (res.error) return res.error;
+              setActiveSession(res.session);
+              pushToast(
+                tr(
+                  `${side === 'LONG' ? '多仓' : '空仓'}杠杆已调整为 ${newLeverage}x，保证金与强平价已同步更新`,
+                  `${side === 'LONG' ? 'Long' : 'Short'} leverage updated to ${newLeverage}x (margin & liq. recalculated)`
+                ),
+                'success'
               );
               return undefined;
             }}
@@ -2754,6 +2804,24 @@ export const App: React.FC = () => {
                         );
                         return undefined;
                       }}
+                      onAdjustPositionLeverage={(side: OrderSide, newLeverage: number) => {
+                        const res = adjustPositionLeverage(
+                          activeSession,
+                          side,
+                          newLeverage,
+                          markPrice
+                        );
+                        if (res.error) return res.error;
+                        setActiveSession(res.session);
+                        pushToast(
+                          tr(
+                            `${side === 'LONG' ? '多仓' : '空仓'}杠杆已调整为 ${newLeverage}x，保证金与强平价已同步更新`,
+                            `${side === 'LONG' ? 'Long' : 'Short'} leverage updated to ${newLeverage}x (margin & liq. recalculated)`
+                          ),
+                          'success'
+                        );
+                        return undefined;
+                      }}
                       onSubmitMarket={(params) => {
                         const res = placeMarketOrder(activeSession, { ...params, markPrice });
                         if (res.error) return res.error;
@@ -2869,11 +2937,50 @@ export const App: React.FC = () => {
                         );
                         return undefined;
                       }}
-                      onUpdateTpSl={(tp?: number, sl?: number, side?: OrderSide) => {
-                        const res = updatePositionTpSl(activeSession, markPrice, tp, sl, side);
+                      onUpdateTpSl={(
+                        tp?: number,
+                        sl?: number,
+                        side?: OrderSide,
+                        tpPct?: number,
+                        slPct?: number
+                      ) => {
+                        const res = updatePositionTpSl(
+                          activeSession,
+                          markPrice,
+                          tp,
+                          sl,
+                          side,
+                          tpPct,
+                          slPct
+                        );
                         if (res.error) return res.error;
                         setActiveSession(res.session);
                         pushToast(tr('持仓止盈/止损已更新', 'Position TP/SL updated'), 'success');
+                        return undefined;
+                      }}
+                      onAdjustPositionLeverage={(side: OrderSide, newLeverage: number) => {
+                        const res = adjustPositionLeverage(
+                          activeSession,
+                          side,
+                          newLeverage,
+                          markPrice
+                        );
+                        if (res.error) return res.error;
+                        setActiveSession(res.session);
+                        pushToast(
+                          tr(
+                            `${side === 'LONG' ? '多仓' : '空仓'}杠杆已调整为 ${newLeverage}x，保证金与强平价已同步更新`,
+                            `${side === 'LONG' ? 'Long' : 'Short'} leverage updated to ${newLeverage}x (margin & liq. recalculated)`
+                          ),
+                          'success'
+                        );
+                        return undefined;
+                      }}
+                      onUpdateLimitOrder={(orderId: string, updates: UpdateLimitOrderParams) => {
+                        const res = updateLimitOrder(activeSession, orderId, updates, markPrice);
+                        if (res.error) return res.error;
+                        setActiveSession(res.session);
+                        pushToast(tr('限价委托已修改', 'Limit order updated'), 'success');
                         return undefined;
                       }}
                       onCancelOrder={(orderId: string) => {

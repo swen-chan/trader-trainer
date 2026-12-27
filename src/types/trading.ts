@@ -57,7 +57,11 @@ export interface Position {
   /** Estimated liquidation price in USDT (0 if unliquidatable e.g. 1x long) */
   liquidationPrice: number;
   takeProfit?: number;
+  /** Percentage of position to close when TP triggers (1..100; omitted = 100%) */
+  takeProfitPct?: number;
   stopLoss?: number;
+  /** Percentage of position to close when SL triggers (1..100; omitted = 100%) */
+  stopLossPct?: number;
   openedAt: number;
 }
 
@@ -74,7 +78,9 @@ export interface LimitOrder {
   /** Target position slot ('LONG' | 'SHORT'); inferred from side + reduceOnly if omitted */
   positionSide?: OrderSide;
   takeProfit?: number;
+  takeProfitPct?: number;
   stopLoss?: number;
+  stopLossPct?: number;
   createdAt: number;
 }
 

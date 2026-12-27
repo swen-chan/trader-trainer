@@ -2492,15 +2492,17 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           ? pillDrag.liveY
           : candleSeries.priceToCoordinate(pos.takeProfit);
         if (tpY !== null) {
+          const tpRatio = pos.takeProfitPct && pos.takeProfitPct < 100 ? pos.takeProfitPct / 100 : 1;
           const estPnl =
-            (isLong ? effPrice - pos.entryPrice : pos.entryPrice - effPrice) * pos.size;
+            (isLong ? effPrice - pos.entryPrice : pos.entryPrice - effPrice) * pos.size * tpRatio;
+          const tpPctTag = pos.takeProfitPct && pos.takeProfitPct < 100 ? ` ${pos.takeProfitPct}%` : '';
           pushIfVisible({
             key: `pill-tp-${pos.side}`,
             kind: 'TP',
             positionSide: pos.side,
             y: Number(tpY),
             price: effPrice,
-            tag: sideBadge ? `TP ${sideBadge}` : 'TP',
+            tag: `${sideBadge ? `TP ${sideBadge}` : 'TP'}${tpPctTag}`,
             metricText: `${estPnl >= 0 ? '+' : '-'}$${formatUSDT(Math.abs(estPnl))}`,
             metricTone: estPnl >= 0 ? 'up' : 'down',
             tone: 'tp',
@@ -2518,15 +2520,17 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           ? pillDrag.liveY
           : candleSeries.priceToCoordinate(pos.stopLoss);
         if (slY !== null) {
+          const slRatio = pos.stopLossPct && pos.stopLossPct < 100 ? pos.stopLossPct / 100 : 1;
           const estPnl =
-            (isLong ? effPrice - pos.entryPrice : pos.entryPrice - effPrice) * pos.size;
+            (isLong ? effPrice - pos.entryPrice : pos.entryPrice - effPrice) * pos.size * slRatio;
+          const slPctTag = pos.stopLossPct && pos.stopLossPct < 100 ? ` ${pos.stopLossPct}%` : '';
           pushIfVisible({
             key: `pill-sl-${pos.side}`,
             kind: 'SL',
             positionSide: pos.side,
             y: Number(slY),
             price: effPrice,
-            tag: sideBadge ? `SL ${sideBadge}` : 'SL',
+            tag: `${sideBadge ? `SL ${sideBadge}` : 'SL'}${slPctTag}`,
             metricText: `${estPnl >= 0 ? '+' : '-'}$${formatUSDT(Math.abs(estPnl))}`,
             metricTone: estPnl >= 0 ? 'up' : 'down',
             tone: 'sl',
