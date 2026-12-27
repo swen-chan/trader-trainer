@@ -9494,12 +9494,14 @@ input {
   font-size: 12px;
 }
 
-.lb-actions-th,
-.lb-actions-cell {
+.lb-table .lb-actions-th,
+.lb-table .lb-actions-cell {
   position: sticky;
   right: 0;
   text-align: right;
   white-space: nowrap;
+  padding-right: 18px;
+  padding-left: 12px;
   background: #0d1015;
   box-shadow: -8px 0 12px -8px rgba(0, 0, 0, 0.7);
 }
