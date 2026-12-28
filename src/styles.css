@@ -10790,6 +10790,27 @@ input {
   gap: 8px;
 }
 
+.swiss-rules-strip {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(10, 12, 16, 0.55);
+}
+
+.swiss-rules-strip .swiss-discipline-toggle {
+  margin: 0;
+  padding: 9px 12px;
+}
+
+@media (max-width: 780px) {
+  .swiss-rules-strip {
+    grid-template-columns: 1fr;
+    padding: 12px 14px;
+  }
+}
+
 .tool-btn.slippage-toggle-btn {
   gap: 5px;
 }
