@@ -2,6 +2,19 @@
 
 All notable changes to **Trader Trainer** will be documented in this file.
 
+## [0.7.3] - 2026-12-28
+
+**Indexed Price Mode (Base 100 · `0.0001` Precision)** — Optional proportional price normalization that maps the session start price to `100.0000`, letting experienced traders drill pure price-action structure without subconscious historical price anchoring.
+
+### Added
+- **Optional Indexed Price Toggle (`Base 100`)**:
+  - Added an **Indexed Price (Base 100)** toggle on both the homepage trading-rules strip and the live terminal topbar (default OFF; toggleable anytime mid-session).
+  - Normalizes the session opening price to **`100.0000`** with **`0.0001` (4-decimal)** precision across candlesticks, EMA/MA, MACD, price axes, order inputs, draggable TP/SL/Limit lines, drawings, and engine notifications.
+  - Proportionally maps displayed quantities to **Indexed Units (`U`)** (`displayQty × displayPrice === realQty × realPrice`) so notional value, margin, and USD PnL remain 100% invariant while preventing reverse-engineering of real asset prices.
+  - Underlying matching, equity curves, leaderboard verification, and spectator cinema replays continue to run on 100% real historical market prices.
+- **Automatic Real-Price Reveal at Settlement**:
+  - Completing a session automatically restores real prices and highlights the full reveal (`100.00 → 118.40`, real range `60,000.0 → 71,040.0 USDT`) in the Settlement banner.
+
 ## [0.7.2] - 2026-12-28
 
 **Dynamic Half-Spread Limit Penetration & Realistic Resting-Order Queueing** — Upgrades Limit Order matching under Volatility Spread & Slippage mode to model real-world "touch without fill" during macro spikes without requiring an L2 order book.
