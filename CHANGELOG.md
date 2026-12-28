@@ -2,6 +2,27 @@
 
 All notable changes to **Trader Trainer** will be documented in this file.
 
+## [0.7.2] - 2026-12-28
+
+**Dynamic Half-Spread Limit Penetration & Realistic Resting-Order Queueing** — Upgrades Limit Order matching under Volatility Spread & Slippage mode to model real-world "touch without fill" during macro spikes without requiring an L2 order book.
+
+### Added
+- **Spread-Penetration Limit Fills (No L2 Order Book Needed)**:
+  - When **Volatility Spread & Slippage** is enabled, resting Limit Orders now require genuine Bid/Ask half-spread penetration (`Ask = mid × (1 + halfSpread) ≤ Buy Limit`, `Bid = mid × (1 - halfSpread) ≥ Sell Limit`) to execute.
+  - Calm candles (`1.0x`) fill nearly identically to mid-price touches, while high-volatility / CPI / NFP / FOMC release bars (`5x–12x`) realistically reproduce razor-thin touches that fail to fill — while still remaining 100% deterministic for Leaderboard verification and Spectator Cinema Replays.
+  - Filled Maker limit orders continue to execute at the exact limit price (or better on a true gap-open) with zero adverse slippage.
+- **Live Limit Penetration Buffer Indicator**:
+  - Switching the Order Panel to **Limit** mode displays the live **Limit Penetration** / **Macro Limit Buffer** (`multiplier` and `±halfSpread%`) with an explanatory tooltip.
+
+### Fixed
+- **Resting Limit Orders Placed at `Last` Price**:
+  - When **Volatility Spread & Slippage** is enabled, placing a Buy or Sell Limit right at `Last` (`markPrice`) now stays resting in **Open Orders** (since `Bid < Last < Ask`) instead of immediately converting to a Taker Market fill.
+  - Marketable limit orders that intentionally cross `Ask` / `Bid` now inherit active 1m bar spread/slippage and display a clear crossing-spread toast.
+
+## [0.7.1] - 2026-12-28
+
+**Toggleable Volatility Spread & Slippage, Direct Self-Replay & Replay Verification Fix** — Live toggleable dynamic spread/slippage scaled by 1m volatility and macro shocks (accessible on both the launcher rules strip and terminal topbar), instant self-replay from Settlement & Archives, widened Leaderboard with sticky Watch/Duel column, and 1m replay verification off-by-one fix.
+
 ## [0.5.0] - 2026-12-23
 
 **1-Click Quick Play, Instant Battle Card Settlement, Dynamic X Cards & Resizable Workspace** — Faster jump-in replay with hidden-event reveals and instant replay loops, battle-card-first settlement with automatic global ranking and live X card previews, top horizontal market news ticker, resizable account & macro panels, and paginated global leaderboard.
