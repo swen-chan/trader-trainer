@@ -16,6 +16,12 @@ import {
   TradeRecord,
 } from '../types/trading';
 import { floorAssetQty, getAssetSpec, roundAssetPrice } from '../data/assets';
+import {
+  formatDisplayPriceRaw,
+  formatDisplayQty,
+  getDisplayBaseUnit,
+  getPriceScaleFactor,
+} from '../utils/priceScale';
 
 export const MAKER_FEE_RATE = 0.0002; // 0.02%
 export const TAKER_FEE_RATE = 0.0005; // 0.05%
@@ -856,9 +862,9 @@ export function placeLimitOrder(
 
     // Strict logical guard for Limit Close:
     // Close Short (limit buy) MUST be strictly below markPrice; Close Long (limit sell) MUST be strictly above markPrice.
+    const msgScale = getPriceScaleFactor(prevSession);
     if (markPrice > 0) {
-      const spec = getAssetSpec(prevSession.symbol);
-      const markText = markPrice.toFixed(spec.priceDecimals);
+      const markText = formatDisplayPriceRaw(markPrice, prevSession.symbol, msgScale);
       if (targetPosSide === 'SHORT' && price >= markPrice) {
         return {
           session: prevSession,
@@ -881,13 +887,16 @@ export function placeLimitOrder(
 
     const pendingClose = getPendingReduceOnlySize(prevSession, targetPosSide);
     const maxClosable = Number((targetPos.size - pendingClose).toFixed(6));
-    const unit = getAssetSpec(prevSession.symbol).baseUnit;
+    const unit = getDisplayBaseUnit(prevSession.symbol, msgScale);
     if (size > maxClosable + 1e-6) {
+      const posQtyText = formatDisplayQty(targetPos.size, prevSession.symbol, msgScale);
+      const pendQtyText = formatDisplayQty(pendingClose, prevSession.symbol, msgScale);
+      const maxQtyText = formatDisplayQty(Math.max(0, maxClosable), prevSession.symbol, msgScale);
       return {
         session: prevSession,
         error: msg(
-          `超出可平仓数量：当前持仓 ${targetPos.size} ${unit}，已挂平仓单 ${pendingClose} ${unit}，最多还可挂 ${Math.max(0, maxClosable)} ${unit}`,
-          `Exceeds closable size: position ${targetPos.size} ${unit}, pending ${pendingClose} ${unit}, max ${Math.max(0, maxClosable)} ${unit}`
+          `超出可平仓数量：当前持仓 ${posQtyText} ${unit}，已挂平仓单 ${pendQtyText} ${unit}，最多还可挂 ${maxQtyText} ${unit}`,
+          `Exceeds closable size: position ${posQtyText} ${unit}, pending ${pendQtyText} ${unit}, max ${maxQtyText} ${unit}`
         ),
       };
     }
@@ -1045,8 +1054,9 @@ export function updateLimitOrder(
       : existing.leverage;
 
   // Prevent accidentally crossing markPrice into immediate market fill
+  const msgScale = getPriceScaleFactor(prevSession);
   if (markPrice > 0) {
-    const markText = markPrice.toFixed(spec.priceDecimals);
+    const markText = formatDisplayPriceRaw(markPrice, prevSession.symbol, msgScale);
     if (existing.side === 'LONG' && roundedPrice >= markPrice) {
       return {
         session: prevSession,
@@ -1427,7 +1437,10 @@ export function processMinuteBar(
       const hit = candidates[0];
 
       const spec = getAssetSpec(session.symbol);
-      const fmtP = (v: number) => v.toFixed(spec.priceDecimals);
+      const displayScale = getPriceScaleFactor(session);
+      const fmtP = (v: number) => formatDisplayPriceRaw(v, session.symbol, displayScale);
+      const priceSuffix = displayScale !== 1 ? '' : ` ${spec.quoteUnit}`;
+      const qtyUnit = getDisplayBaseUnit(session.symbol, displayScale);
 
       if (hit.kind === 'LIQ' && hit.positionSide) {
         const hitPos = getPositionBySide(session, hit.positionSide);
@@ -1474,12 +1487,12 @@ export function processMinuteBar(
             time: nextClock,
             message: isGapFill
               ? msg(
-                  `${modeLabel}${sideLabel}跳空强平（按开盘价成交）@ ${fmtP(hit.price)} ${spec.quoteUnit}`,
-                  `${modeLabel} ${sideLabel} liquidated on gap open @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+                  `${modeLabel}${sideLabel}跳空强平（按开盘价成交）@ ${fmtP(hit.price)}${priceSuffix}`,
+                  `${modeLabel} ${sideLabel} liquidated on gap open @ ${fmtP(hit.price)}${priceSuffix}`
                 )
               : msg(
-                  `${modeLabel}${sideLabel}已触发强平 @ ${fmtP(hit.price)} ${spec.quoteUnit}`,
-                  `${modeLabel} ${sideLabel} liquidated @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+                  `${modeLabel}${sideLabel}已触发强平 @ ${fmtP(hit.price)}${priceSuffix}`,
+                  `${modeLabel} ${sideLabel} liquidated @ ${fmtP(hit.price)}${priceSuffix}`
                 ),
             shouldPause: true,
           });
@@ -1543,12 +1556,12 @@ export function processMinuteBar(
             time: nextClock,
             message: isGapFill
               ? msg(
-                  `${sideLabel}${pctLabelZh}已触发（跳空按开盘价成交）@ ${fmtP(execPrice)} ${spec.quoteUnit}（原止损 ${fmtP(origSl)}）${slipNoteZh}`,
-                  `${sideLabel} ${pctLabelEn} triggered (Gap fill at open) @ ${fmtP(execPrice)} ${spec.quoteUnit} (SL ${fmtP(origSl)})${slipNoteEn}`
+                  `${sideLabel}${pctLabelZh}已触发（跳空按开盘价成交）@ ${fmtP(execPrice)}${priceSuffix}（原止损 ${fmtP(origSl)}）${slipNoteZh}`,
+                  `${sideLabel} ${pctLabelEn} triggered (Gap fill at open) @ ${fmtP(execPrice)}${priceSuffix} (SL ${fmtP(origSl)})${slipNoteEn}`
                 )
               : msg(
-                  `${sideLabel}${pctLabelZh}已触发 @ ${fmtP(execPrice)} ${spec.quoteUnit}${slipNoteZh}`,
-                  `${sideLabel} ${pctLabelEn} triggered @ ${fmtP(execPrice)} ${spec.quoteUnit}${slipNoteEn}`
+                  `${sideLabel}${pctLabelZh}已触发 @ ${fmtP(execPrice)}${priceSuffix}${slipNoteZh}`,
+                  `${sideLabel} ${pctLabelEn} triggered @ ${fmtP(execPrice)}${priceSuffix}${slipNoteEn}`
                 ),
             shouldPause: autoPause.onTpSl || isGapFill,
           });
@@ -1613,12 +1626,12 @@ export function processMinuteBar(
             time: nextClock,
             message: isGapFill
               ? msg(
-                  `${sideLabel}${pctLabelZh}已触发（跳空按开盘价成交）@ ${fmtP(execPrice)} ${spec.quoteUnit}${slipNoteZh}`,
-                  `${sideLabel} ${pctLabelEn} triggered (Gap fill at open) @ ${fmtP(execPrice)} ${spec.quoteUnit}${slipNoteEn}`
+                  `${sideLabel}${pctLabelZh}已触发（跳空按开盘价成交）@ ${fmtP(execPrice)}${priceSuffix}${slipNoteZh}`,
+                  `${sideLabel} ${pctLabelEn} triggered (Gap fill at open) @ ${fmtP(execPrice)}${priceSuffix}${slipNoteEn}`
                 )
               : msg(
-                  `${sideLabel}${pctLabelZh}已触发 @ ${fmtP(execPrice)} ${spec.quoteUnit}${slipNoteZh}`,
-                  `${sideLabel} ${pctLabelEn} triggered @ ${fmtP(execPrice)} ${spec.quoteUnit}${slipNoteEn}`
+                  `${sideLabel}${pctLabelZh}已触发 @ ${fmtP(execPrice)}${priceSuffix}${slipNoteZh}`,
+                  `${sideLabel} ${pctLabelEn} triggered @ ${fmtP(execPrice)}${priceSuffix}${slipNoteEn}`
                 ),
             shouldPause: autoPause.onTpSl,
           });
@@ -1653,7 +1666,7 @@ export function processMinuteBar(
             triggers.push({
               type: 'ORDER_FILLED',
               time: nextClock,
-              message: `${label}: ${ord.size} ${spec.baseUnit} @ ${fmtP(fillPrice)}`,
+              message: `${label}: ${formatDisplayQty(ord.size, session.symbol, displayScale)} ${qtyUnit} @ ${fmtP(fillPrice)}`,
               shouldPause: autoPause.onOrderFill,
             });
           }
@@ -1666,8 +1679,8 @@ export function processMinuteBar(
             type: 'ALERT_CROSSED',
             time: nextClock,
             message: msg(
-              `价格触碰预警线 @ ${fmtP(hit.price)} ${spec.quoteUnit}`,
-              `Price alert hit @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+              `价格触碰预警线 @ ${fmtP(hit.price)}${priceSuffix}`,
+              `Price alert hit @ ${fmtP(hit.price)}${priceSuffix}`
             ),
             shouldPause: autoPause.onPriceAlert,
           });

@@ -15,6 +15,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Scale,
   Settings2,
   SkipForward,
   Square,
@@ -49,6 +50,23 @@ import {
 import { computeArchiveAnalytics } from './engine/analytics';
 import { initTelemetry, trackEvent } from './data/telemetryService';
 import { formatAssetPrice, getAssetSpec, normalizeSymbol } from './data/assets';
+import {
+  formatDisplayPrice,
+  formatDisplayQty,
+  getDisplayBaseUnit,
+  getPriceScaleFactor,
+  isIndexedScale,
+  resolveSessionStartAnchor,
+  scaleCandles,
+  scaleDrawings,
+  scaleOpenOrders,
+  scalePosition,
+  scalePositions,
+  scaleTrades,
+  toDisplayPrice,
+  toRealPrice,
+  unscaleDrawings,
+} from './utils/priceScale';
 import {
   formatRelativeDayClock,
   getScenarioById,
@@ -420,6 +438,63 @@ export const App: React.FC = () => {
     return computeVolatilityExecutionCost(activeSession.symbol, currentMinuteBar, macroEvents);
   }, [activeSession?.symbol, currentMinuteBar, macroEvents]);
 
+  const effectivePriceAnchor = useMemo(() => {
+    if (!activeSession) return undefined;
+    if (activeSession.indexedPriceAnchor && activeSession.indexedPriceAnchor > 0) {
+      return activeSession.indexedPriceAnchor;
+    }
+    if (!dataset) return undefined;
+    return resolveSessionStartAnchor(dataset.minuteBars, activeSession.startTime);
+  }, [activeSession, dataset]);
+
+  const displayPriceScale = useMemo(
+    () => getPriceScaleFactor(activeSession, effectivePriceAnchor),
+    [activeSession, effectivePriceAnchor]
+  );
+  const isIndexedPrice = isIndexedScale(displayPriceScale);
+
+  const scaledMinuteBars = useMemo(
+    () => (dataset ? scaleCandles(dataset.minuteBars, displayPriceScale) : []),
+    [dataset, displayPriceScale]
+  );
+  const scaledLeftPreWarm = useMemo(
+    () =>
+      dataset && activeSession
+        ? scaleCandles(dataset.preWarm[activeSession.leftTimeframe], displayPriceScale)
+        : [],
+    [dataset, activeSession?.leftTimeframe, displayPriceScale]
+  );
+  const scaledRightPreWarm = useMemo(
+    () =>
+      dataset && activeSession
+        ? scaleCandles(dataset.preWarm[activeSession.rightTimeframe], displayPriceScale)
+        : [],
+    [dataset, activeSession?.rightTimeframe, displayPriceScale]
+  );
+  const scaledActivePosition = useMemo(
+    () => (activeSession ? scalePosition(activeSession.position, displayPriceScale) : null),
+    [activeSession?.position, displayPriceScale]
+  );
+  const scaledActivePositions = useMemo(
+    () =>
+      activeSession
+        ? scalePositions(getActivePositions(activeSession), displayPriceScale)
+        : [],
+    [activeSession, displayPriceScale]
+  );
+  const scaledOpenOrders = useMemo(
+    () => (activeSession ? scaleOpenOrders(activeSession.openOrders, displayPriceScale) : []),
+    [activeSession?.openOrders, displayPriceScale]
+  );
+  const scaledTrades = useMemo(
+    () => (activeSession ? scaleTrades(activeSession.trades, displayPriceScale) : []),
+    [activeSession?.trades, displayPriceScale]
+  );
+  const scaledDrawings = useMemo(
+    () => (activeSession ? scaleDrawings(activeSession.drawings, displayPriceScale) : []),
+    [activeSession?.drawings, displayPriceScale]
+  );
+
   // Opening 3.5-second rapid fly-through animation for newly created sessions
   useEffect(() => {
     if (warmupClock === null || !activeSession || !dataset) return;
@@ -472,6 +547,7 @@ export const App: React.FC = () => {
     calendarEnabled: boolean;
     positionMode?: PositionMode;
     volatilitySlippageEnabled?: boolean;
+    indexedPriceEnabled?: boolean;
   }) => {
     setSpectatorState(null);
     const startSec = Math.floor(Date.parse(`${cfg.startDate}T00:00:00Z`) / 1000);
@@ -506,6 +582,7 @@ export const App: React.FC = () => {
       !getAssetSpec(sym).is24x7 && firstActiveBarIdx < ds.minuteBars.length
         ? ds.minuteBars[firstActiveBarIdx].time
         : startSec;
+    const anchorPrice = resolveSessionStartAnchor(ds.minuteBars, effectiveStartSec);
 
     const leftTf: Timeframe = cfg.pinnedTimeframes.includes('15m')
       ? '15m'
@@ -553,6 +630,8 @@ export const App: React.FC = () => {
         onMacroEvent: true,
       },
       volatilitySlippageEnabled: Boolean(cfg.volatilitySlippageEnabled),
+      indexedPriceEnabled: Boolean(cfg.indexedPriceEnabled),
+      indexedPriceAnchor: anchorPrice,
       calendarEnabled: cfg.calendarEnabled,
       notifiedMacroIds: [],
       challengeTarget: cfg.challengeTarget,
@@ -605,6 +684,7 @@ export const App: React.FC = () => {
       calendarEnabled: activeSession.calendarEnabled,
       positionMode: activeSession.positionMode ?? 'HEDGE',
       volatilitySlippageEnabled: Boolean(activeSession.volatilitySlippageEnabled),
+      indexedPriceEnabled: Boolean(activeSession.indexedPriceEnabled),
     });
   };
 
@@ -630,6 +710,7 @@ export const App: React.FC = () => {
       calendarEnabled: false,
       positionMode: activeSession.positionMode ?? 'HEDGE',
       volatilitySlippageEnabled: Boolean(activeSession.volatilitySlippageEnabled),
+      indexedPriceEnabled: Boolean(activeSession.indexedPriceEnabled),
     });
   };
 
@@ -682,6 +763,8 @@ export const App: React.FC = () => {
       symbol: sym,
       dataSource: saved.dataSource ?? ds.source,
       pinnedTimeframes: upgradedPinned,
+      indexedPriceAnchor:
+        saved.indexedPriceAnchor ?? resolveSessionStartAnchor(ds.minuteBars, saved.startTime),
     };
 
     setDataset(ds);
@@ -866,10 +949,12 @@ export const App: React.FC = () => {
           gapPct >= 0
             ? tr(`高开 +${gapPct.toFixed(2)}%`, `gapped UP +${gapPct.toFixed(2)}%`)
             : tr(`低开 ${gapPct.toFixed(2)}%`, `gapped DOWN ${gapPct.toFixed(2)}%`);
+        const nextScale = getPriceScaleFactor(next, effectivePriceAnchor);
+        const openText = formatDisplayPrice(openBar.open, next.symbol, nextScale);
         pushToast(
           tr(
-            `新一周正式开盘：${getAssetSpec(next.symbol).symbol} ${dirText}（开盘价 ${formatAssetPrice(openBar.open, next.symbol)}）`,
-            `Market reopened: ${getAssetSpec(next.symbol).symbol} ${dirText} (Open ${formatAssetPrice(openBar.open, next.symbol)})`
+            `新一周正式开盘：${getAssetSpec(next.symbol).symbol} ${dirText}（开盘价 ${openText}）`,
+            `Market reopened: ${getAssetSpec(next.symbol).symbol} ${dirText} (Open ${openText})`
           ),
           Math.abs(gapPct) >= 0.5 ? 'warn' : 'info'
         );
@@ -1635,7 +1720,12 @@ export const App: React.FC = () => {
   const maskBlindDates = Boolean(
     activeSession.isBlindReveal && activeSession.status !== 'COMPLETED'
   );
-  const fmtActivePrice = (v: number) => formatAssetPrice(v, activeSession.symbol);
+  const fmtActivePrice = (v: number) =>
+    formatDisplayPrice(v, activeSession.symbol, displayPriceScale);
+  const fmtActiveQty = (q: number) =>
+    formatDisplayQty(q, activeSession.symbol, displayPriceScale);
+  const activeQtyUnit = getDisplayBaseUnit(activeSession.symbol, displayPriceScale);
+  const chartMarkPrice = toDisplayPrice(markPrice, displayPriceScale);
   const activePositions = getActivePositions(activeSession);
   const equity = computeAccountEquity(activeSession, markPrice);
   const unrealized = computeTotalUnrealizedPnl(activeSession, markPrice);
@@ -2263,6 +2353,47 @@ export const App: React.FC = () => {
               <span className="slip-mult-tag">{liveVolQuote.multiplier.toFixed(1)}x</span>
             )}
           </button>
+
+          <button
+            type="button"
+            className={`tool-btn indexed-toggle-btn ${isIndexedPrice ? 'active' : ''}`}
+            disabled={activeSession.status === 'COMPLETED'}
+            onClick={(e) => {
+              const nextOn = !activeSession.indexedPriceEnabled;
+              setActiveSession({
+                ...activeSession,
+                indexedPriceEnabled: nextOn,
+                indexedPriceAnchor: effectivePriceAnchor ?? activeSession.indexedPriceAnchor,
+              });
+              pushToast(
+                nextOn
+                  ? tr(
+                      '已开启「等比价格」— 开局价统一归 100.00，屏蔽真实价位记忆（结算自动揭晓）',
+                      'Indexed Price ON — start normalized to 100.00 to mask historical price memory (revealed at settlement)'
+                    )
+                  : tr(
+                      '已关闭等比价格 — 恢复显示真实历史价格',
+                      'Indexed Price OFF — real market prices restored'
+                    ),
+                'info'
+              );
+              e.currentTarget.blur();
+            }}
+            title={
+              isIndexedPrice
+                ? tr(
+                    '等比价格已开启（点击随时切回真实价）· 开局价统一映射为 100.00，按比例缩放走势与仓位单位，结算揭晓真实价位',
+                    'Indexed Price ON (click to show real prices) · Session start normalized to 100.00, scaling chart & units proportionally until settlement reveal'
+                  )
+                : tr(
+                    '开启「等比价格」· 将开局价格统一归为 100.00，专注裸 K 结构训练，避免靠价位背出历史走势',
+                    'Enable Indexed Price · Normalize session start to 100.00 for pure price-action drills without historical price anchoring'
+                  )
+            }
+          >
+            <Scale size={13} />
+            <span>{tr('等比 100', 'Base 100')}</span>
+          </button>
         </div>
 
         {/* Right Account Summary & Settle Button */}
@@ -2395,33 +2526,39 @@ export const App: React.FC = () => {
               timeframe={activeSession.leftTimeframe}
               pinnedTimeframes={activeSession.pinnedTimeframes}
               onChangeTimeframe={(tf) => setActiveSession({ ...activeSession, leftTimeframe: tf })}
-              preWarmBars={dataset.preWarm[activeSession.leftTimeframe]}
-              minuteBars={dataset.minuteBars}
+              preWarmBars={scaledLeftPreWarm}
+              minuteBars={scaledMinuteBars}
               currentClock={effectiveClock}
-              markPrice={markPrice}
+              markPrice={chartMarkPrice}
               indicators={activeSession.indicators}
-              position={activeSession.position}
-              positions={activePositions}
-              openOrders={activeSession.openOrders}
-              trades={activeSession.trades}
-              drawings={activeSession.drawings}
+              position={scaledActivePosition}
+              positions={scaledActivePositions}
+              openOrders={scaledOpenOrders}
+              trades={scaledTrades}
+              drawings={scaledDrawings}
               activeTool={drawingTool}
               magnetMode={effectiveMagnetMode}
-              onAddDrawing={(d: DrawingItem) =>
+              onAddDrawing={(d: DrawingItem) => {
+                const realDrawing = unscaleDrawings([d], displayPriceScale, activeSession.symbol)[0];
                 setActiveSession((prev) =>
-                  prev ? { ...prev, drawings: [...prev.drawings, d] } : prev
-                )
-              }
-              onUpdateDrawing={(updated: DrawingItem) =>
+                  prev ? { ...prev, drawings: [...prev.drawings, realDrawing] } : prev
+                );
+              }}
+              onUpdateDrawing={(updated: DrawingItem) => {
+                const realUpdated = unscaleDrawings(
+                  [updated],
+                  displayPriceScale,
+                  activeSession.symbol
+                )[0];
                 setActiveSession((prev) =>
                   prev
                     ? {
                         ...prev,
-                        drawings: prev.drawings.map((d) => (d.id === updated.id ? updated : d)),
+                        drawings: prev.drawings.map((d) => (d.id === realUpdated.id ? realUpdated : d)),
                       }
                     : prev
-                )
-              }
+                );
+              }}
               onRemoveDrawing={(id: string) =>
                 setActiveSession((prev) =>
                   prev ? { ...prev, drawings: prev.drawings.filter((d) => d.id !== id) } : prev
@@ -2429,7 +2566,11 @@ export const App: React.FC = () => {
               }
               onResetTool={() => setDrawingTool('CURSOR')}
               onUpdateTpSl={(tp?: number, sl?: number, side?: OrderSide) => {
-                const res = updatePositionTpSl(activeSession, markPrice, tp, sl, side);
+                const realTp =
+                  tp !== undefined ? toRealPrice(tp, displayPriceScale, activeSession.symbol) : undefined;
+                const realSl =
+                  sl !== undefined ? toRealPrice(sl, displayPriceScale, activeSession.symbol) : undefined;
+                const res = updatePositionTpSl(activeSession, markPrice, realTp, realSl, side);
                 if (res.error) {
                   pushToast(res.error, 'warn');
                   return res.error;
@@ -2439,7 +2580,8 @@ export const App: React.FC = () => {
                 return undefined;
               }}
               onModifyLimitOrder={(orderId: string, newPrice: number) => {
-                const res = updateLimitOrderPrice(activeSession, orderId, newPrice, markPrice);
+                const realNewPrice = toRealPrice(newPrice, displayPriceScale, activeSession.symbol);
+                const res = updateLimitOrderPrice(activeSession, orderId, realNewPrice, markPrice);
                 if (res.error) {
                   pushToast(res.error, 'warn');
                   return res.error;
@@ -2447,8 +2589,8 @@ export const App: React.FC = () => {
                 setActiveSession(res.session);
                 pushToast(
                   tr(
-                    `限价委托已改价至 ${fmtActivePrice(newPrice)}`,
-                    `Limit order moved to ${fmtActivePrice(newPrice)}`
+                    `限价委托已改价至 ${fmtActivePrice(realNewPrice)}`,
+                    `Limit order moved to ${fmtActivePrice(realNewPrice)}`
                   ),
                   'success'
                 );
@@ -2459,7 +2601,13 @@ export const App: React.FC = () => {
                 pushToast(tr('限价委托已撤销', 'Limit order cancelled'), 'info');
               }}
               onPrefillOrderFromRR={(params: RRPrefillParams) => {
-                setPrefillOrder((prev) => ({ seq: (prev?.seq ?? 0) + 1, ...params }));
+                const realParams: RRPrefillParams = {
+                  side: params.side,
+                  entryPrice: toRealPrice(params.entryPrice, displayPriceScale, activeSession.symbol),
+                  takeProfit: toRealPrice(params.takeProfit, displayPriceScale, activeSession.symbol),
+                  stopLoss: toRealPrice(params.stopLoss, displayPriceScale, activeSession.symbol),
+                };
+                setPrefillOrder((prev) => ({ seq: (prev?.seq ?? 0) + 1, ...realParams }));
                 if (isMobile) setMobileSheet('TRADE');
                 pushToast(
                   tr(
@@ -2484,6 +2632,7 @@ export const App: React.FC = () => {
               focusRequest={focusRequest}
               maskDates={maskBlindDates}
               sessionStartTime={activeSession.startTime}
+              isIndexedPrice={isIndexedPrice}
             />
 
             {!isMobile && activeSession.layoutMode === 'DUAL' && (
@@ -2495,33 +2644,41 @@ export const App: React.FC = () => {
                 onChangeTimeframe={(tf) =>
                   setActiveSession({ ...activeSession, rightTimeframe: tf })
                 }
-                preWarmBars={dataset.preWarm[activeSession.rightTimeframe]}
-                minuteBars={dataset.minuteBars}
+                preWarmBars={scaledRightPreWarm}
+                minuteBars={scaledMinuteBars}
                 currentClock={effectiveClock}
-                markPrice={markPrice}
+                markPrice={chartMarkPrice}
                 indicators={activeSession.indicators}
-                position={activeSession.position}
-                positions={activePositions}
-                openOrders={activeSession.openOrders}
-                trades={activeSession.trades}
-                drawings={activeSession.drawings}
+                position={scaledActivePosition}
+                positions={scaledActivePositions}
+                openOrders={scaledOpenOrders}
+                trades={scaledTrades}
+                drawings={scaledDrawings}
                 activeTool={drawingTool}
                 magnetMode={effectiveMagnetMode}
-                onAddDrawing={(d: DrawingItem) =>
+                onAddDrawing={(d: DrawingItem) => {
+                  const realDrawing = unscaleDrawings([d], displayPriceScale, activeSession.symbol)[0];
                   setActiveSession((prev) =>
-                    prev ? { ...prev, drawings: [...prev.drawings, d] } : prev
-                  )
-                }
-                onUpdateDrawing={(updated: DrawingItem) =>
+                    prev ? { ...prev, drawings: [...prev.drawings, realDrawing] } : prev
+                  );
+                }}
+                onUpdateDrawing={(updated: DrawingItem) => {
+                  const realUpdated = unscaleDrawings(
+                    [updated],
+                    displayPriceScale,
+                    activeSession.symbol
+                  )[0];
                   setActiveSession((prev) =>
                     prev
                       ? {
                           ...prev,
-                          drawings: prev.drawings.map((d) => (d.id === updated.id ? updated : d)),
+                          drawings: prev.drawings.map((d) =>
+                            d.id === realUpdated.id ? realUpdated : d
+                          ),
                         }
                       : prev
-                  )
-                }
+                  );
+                }}
                 onRemoveDrawing={(id: string) =>
                   setActiveSession((prev) =>
                     prev ? { ...prev, drawings: prev.drawings.filter((d) => d.id !== id) } : prev
@@ -2529,7 +2686,11 @@ export const App: React.FC = () => {
                 }
                 onResetTool={() => setDrawingTool('CURSOR')}
                 onUpdateTpSl={(tp?: number, sl?: number, side?: OrderSide) => {
-                  const res = updatePositionTpSl(activeSession, markPrice, tp, sl, side);
+                  const realTp =
+                    tp !== undefined ? toRealPrice(tp, displayPriceScale, activeSession.symbol) : undefined;
+                  const realSl =
+                    sl !== undefined ? toRealPrice(sl, displayPriceScale, activeSession.symbol) : undefined;
+                  const res = updatePositionTpSl(activeSession, markPrice, realTp, realSl, side);
                   if (res.error) {
                     pushToast(res.error, 'warn');
                     return res.error;
@@ -2539,7 +2700,8 @@ export const App: React.FC = () => {
                   return undefined;
                 }}
                 onModifyLimitOrder={(orderId: string, newPrice: number) => {
-                  const res = updateLimitOrderPrice(activeSession, orderId, newPrice, markPrice);
+                  const realNewPrice = toRealPrice(newPrice, displayPriceScale, activeSession.symbol);
+                  const res = updateLimitOrderPrice(activeSession, orderId, realNewPrice, markPrice);
                   if (res.error) {
                     pushToast(res.error, 'warn');
                     return res.error;
@@ -2547,8 +2709,8 @@ export const App: React.FC = () => {
                   setActiveSession(res.session);
                   pushToast(
                     tr(
-                      `限价委托已改价至 ${fmtActivePrice(newPrice)}`,
-                      `Limit order moved to ${fmtActivePrice(newPrice)}`
+                      `限价委托已改价至 ${fmtActivePrice(realNewPrice)}`,
+                      `Limit order moved to ${fmtActivePrice(realNewPrice)}`
                     ),
                     'success'
                   );
@@ -2559,7 +2721,13 @@ export const App: React.FC = () => {
                   pushToast(tr('限价委托已撤销', 'Limit order cancelled'), 'info');
                 }}
                 onPrefillOrderFromRR={(params: RRPrefillParams) => {
-                  setPrefillOrder((prev) => ({ seq: (prev?.seq ?? 0) + 1, ...params }));
+                  const realParams: RRPrefillParams = {
+                    side: params.side,
+                    entryPrice: toRealPrice(params.entryPrice, displayPriceScale, activeSession.symbol),
+                    takeProfit: toRealPrice(params.takeProfit, displayPriceScale, activeSession.symbol),
+                    stopLoss: toRealPrice(params.stopLoss, displayPriceScale, activeSession.symbol),
+                  };
+                  setPrefillOrder((prev) => ({ seq: (prev?.seq ?? 0) + 1, ...realParams }));
                   pushToast(
                     tr(
                       '已将盈亏比点位填入下单面板（请设置仓位后下单）',
@@ -2583,6 +2751,7 @@ export const App: React.FC = () => {
                 focusRequest={focusRequest}
                 maskDates={maskBlindDates}
                 sessionStartTime={activeSession.startTime}
+                isIndexedPrice={isIndexedPrice}
               />
             )}
             </div>
@@ -2610,6 +2779,7 @@ export const App: React.FC = () => {
               <BottomAccountPanel
                 session={activeSession}
                 markPrice={markPrice}
+                priceScale={displayPriceScale}
                 macroEvents={macroEvents}
                 heightPx={bottomPanelHeight}
                 isCollapsed={bottomPanelCollapsed}
@@ -2645,8 +2815,8 @@ export const App: React.FC = () => {
                       : '';
                   pushToast(
                     tr(
-                      `已市价平${targetPos.side === 'LONG' ? '多' : '空'} ${pct}% (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintZh})`,
-                      `Market closed ${pct}% ${targetPos.side === 'LONG' ? 'Long' : 'Short'} (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintEn})`
+                      `已市价平${targetPos.side === 'LONG' ? '多' : '空'} ${pct}% (${fmtActiveQty(sizeToClose)} ${activeQtyUnit} @ ${fmtActivePrice(fillP)}${slipHintZh})`,
+                      `Market closed ${pct}% ${targetPos.side === 'LONG' ? 'Long' : 'Short'} (${fmtActiveQty(sizeToClose)} ${activeQtyUnit} @ ${fmtActivePrice(fillP)}${slipHintEn})`
                     ),
                     'info'
                   );
@@ -2669,8 +2839,8 @@ export const App: React.FC = () => {
                 setActiveSession(res.session);
                 pushToast(
                   tr(
-                    `已挂限价平仓单: ${targetPos.side === 'LONG' ? '卖出平多' : '买入平空'} ${size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(price)}`,
-                    `Limit Close ${targetPos.side === 'LONG' ? 'Long' : 'Short'}: ${size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(price)}`
+                    `已挂限价平仓单: ${targetPos.side === 'LONG' ? '卖出平多' : '买入平空'} ${fmtActiveQty(size)} ${activeQtyUnit} @ ${fmtActivePrice(price)}`,
+                    `Limit Close ${targetPos.side === 'LONG' ? 'Long' : 'Short'}: ${fmtActiveQty(size)} ${activeQtyUnit} @ ${fmtActivePrice(price)}`
                   ),
                   'success'
                 );
@@ -2780,6 +2950,7 @@ export const App: React.FC = () => {
               activeSession.status === 'COMPLETED'
             }
             volQuote={activeSession.volatilitySlippageEnabled ? liveVolQuote : null}
+            priceScale={displayPriceScale}
             prefillOrder={prefillOrder}
             onInspectMacro={(viewId) => setInspectedMacroAsset(viewId)}
             onChangeMarginMode={(mode: MarginMode) => {
@@ -2842,8 +3013,8 @@ export const App: React.FC = () => {
                   : 'Open Short';
               pushToast(
                 tr(
-                  `市价${actionTextZh} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintZh}`,
-                  `Market ${actionTextEn} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintEn}`
+                  `市价${actionTextZh} ${fmtActiveQty(params.size)} ${activeQtyUnit} @ ${fmtActivePrice(fillP)}${slipHintZh}`,
+                  `Market ${actionTextEn} ${fmtActiveQty(params.size)} ${activeQtyUnit} @ ${fmtActivePrice(fillP)}${slipHintEn}`
                 ),
                 'success'
               );
@@ -2870,8 +3041,8 @@ export const App: React.FC = () => {
                     : '';
                 pushToast(
                   tr(
-                    `限价单穿过盘口，已按市价立即成交: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintZh}`,
-                    `Limit crossed spread — filled immediately as Taker: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintEn}`
+                    `限价单穿过盘口，已按市价立即成交: ${fmtActiveQty(params.size)} ${activeQtyUnit} @ ${fmtActivePrice(fillP)}${slipHintZh}`,
+                    `Limit crossed spread — filled immediately as Taker: ${fmtActiveQty(params.size)} ${activeQtyUnit} @ ${fmtActivePrice(fillP)}${slipHintEn}`
                   ),
                   'success'
                 );
@@ -2886,7 +3057,7 @@ export const App: React.FC = () => {
                         : params.side === 'LONG'
                           ? '买多'
                           : '卖空'
-                    } ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`,
+                    } ${fmtActiveQty(params.size)} ${activeQtyUnit} @ ${fmtActivePrice(params.price)}`,
                     `Limit ${
                       params.reduceOnly
                         ? params.side === 'SHORT'
@@ -2895,7 +3066,7 @@ export const App: React.FC = () => {
                         : params.side === 'LONG'
                           ? 'Long'
                           : 'Short'
-                    } placed: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`
+                    } placed: ${fmtActiveQty(params.size)} ${activeQtyUnit} @ ${fmtActivePrice(params.price)}`
                   ),
                   'info'
                 );
@@ -2926,7 +3097,7 @@ export const App: React.FC = () => {
                 ))}
                 {activePositions.length === 1 && (
                   <span className="mpq-size">
-                    {activePositions[0].size} {activeAssetSpec.baseUnit} · {tr('均价', 'Entry')}{' '}
+                    {fmtActiveQty(activePositions[0].size)} {activeQtyUnit} · {tr('均价', 'Entry')}{' '}
                     {fmtActivePrice(activePositions[0].entryPrice)}
                   </span>
                 )}
@@ -3019,6 +3190,7 @@ export const App: React.FC = () => {
                         activeSession.status === 'COMPLETED'
                       }
                       volQuote={activeSession.volatilitySlippageEnabled ? liveVolQuote : null}
+                      priceScale={displayPriceScale}
                       prefillOrder={prefillOrder}
                       onInspectMacro={(viewId) => {
                         setMobileSheet('NONE');
@@ -3090,8 +3262,8 @@ export const App: React.FC = () => {
                             : 'Open Short';
                         pushToast(
                           tr(
-                            `市价${actionTextZh} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintZh}`,
-                            `Market ${actionTextEn} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintEn}`
+                            `市价${actionTextZh} ${fmtActiveQty(params.size)} ${activeQtyUnit} @ ${fmtActivePrice(fillP)}${slipHintZh}`,
+                            `Market ${actionTextEn} ${fmtActiveQty(params.size)} ${activeQtyUnit} @ ${fmtActivePrice(fillP)}${slipHintEn}`
                           ),
                           'success'
                         );
@@ -3119,8 +3291,8 @@ export const App: React.FC = () => {
                               : '';
                           pushToast(
                             tr(
-                              `限价单穿过盘口，已按市价立即成交: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintZh}`,
-                              `Limit crossed spread — filled immediately as Taker: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintEn}`
+                              `限价单穿过盘口，已按市价立即成交: ${fmtActiveQty(params.size)} ${activeQtyUnit} @ ${fmtActivePrice(fillP)}${slipHintZh}`,
+                              `Limit crossed spread — filled immediately as Taker: ${fmtActiveQty(params.size)} ${activeQtyUnit} @ ${fmtActivePrice(fillP)}${slipHintEn}`
                             ),
                             'success'
                           );
@@ -3135,7 +3307,7 @@ export const App: React.FC = () => {
                                   : params.side === 'LONG'
                                     ? '买多'
                                     : '卖空'
-                              } ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`,
+                              } ${fmtActiveQty(params.size)} ${activeQtyUnit} @ ${fmtActivePrice(params.price)}`,
                               `Limit ${
                                 params.reduceOnly
                                   ? params.side === 'SHORT'
@@ -3144,7 +3316,7 @@ export const App: React.FC = () => {
                                   : params.side === 'LONG'
                                     ? 'Long'
                                     : 'Short'
-                              } placed: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`
+                              } placed: ${fmtActiveQty(params.size)} ${activeQtyUnit} @ ${fmtActivePrice(params.price)}`
                             ),
                             'info'
                           );
@@ -3156,6 +3328,7 @@ export const App: React.FC = () => {
                     <BottomAccountPanel
                       session={activeSession}
                       markPrice={markPrice}
+                      priceScale={displayPriceScale}
                       macroEvents={macroEvents}
                       onClosePositionPct={(pct: number, side: OrderSide) => {
                         const targetPos = getPositionBySide(activeSession, side);
@@ -3180,8 +3353,8 @@ export const App: React.FC = () => {
                           const fillP = res.fillPrice ?? markPrice;
                           pushToast(
                             tr(
-                              `已市价平${targetPos.side === 'LONG' ? '多' : '空'} ${pct}% (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)})`,
-                              `Market closed ${pct}% ${targetPos.side === 'LONG' ? 'Long' : 'Short'} (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)})`
+                              `已市价平${targetPos.side === 'LONG' ? '多' : '空'} ${pct}% (${fmtActiveQty(sizeToClose)} ${activeQtyUnit} @ ${fmtActivePrice(fillP)})`,
+                              `Market closed ${pct}% ${targetPos.side === 'LONG' ? 'Long' : 'Short'} (${fmtActiveQty(sizeToClose)} ${activeQtyUnit} @ ${fmtActivePrice(fillP)})`
                             ),
                             'info'
                           );
@@ -3204,8 +3377,8 @@ export const App: React.FC = () => {
                         setActiveSession(res.session);
                         pushToast(
                           tr(
-                            `已挂限价平仓单: ${targetPos.side === 'LONG' ? '卖出平多' : '买入平空'} ${size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(price)}`,
-                            `Limit Close ${targetPos.side === 'LONG' ? 'Long' : 'Short'}: ${size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(price)}`
+                            `已挂限价平仓单: ${targetPos.side === 'LONG' ? '卖出平多' : '买入平空'} ${fmtActiveQty(size)} ${activeQtyUnit} @ ${fmtActivePrice(price)}`,
+                            `Limit Close ${targetPos.side === 'LONG' ? 'Long' : 'Short'}: ${fmtActiveQty(size)} ${activeQtyUnit} @ ${fmtActivePrice(price)}`
                           ),
                           'success'
                         );
@@ -3536,7 +3709,7 @@ export const App: React.FC = () => {
                     {activePositions
                       .map(
                         (p) =>
-                          `${p.side === 'LONG' ? tr('多单', 'LONG') : tr('空单', 'SHORT')} ${p.size} ${activeAssetSpec.baseUnit} (SL ${
+                          `${p.side === 'LONG' ? tr('多单', 'LONG') : tr('空单', 'SHORT')} ${fmtActiveQty(p.size)} ${activeQtyUnit} (SL ${
                             p.stopLoss ? fmtActivePrice(p.stopLoss) : tr('未设', 'None')
                           })`
                       )
@@ -3608,7 +3781,8 @@ export const App: React.FC = () => {
               <div>
                 <span>{tr('收盘标记价', 'Close Price')}</span>
                 <strong>
-                  {fmtActivePrice(weekendPause.closePrice)} {activeAssetSpec.quoteUnit}
+                  {fmtActivePrice(weekendPause.closePrice)}
+                  {isIndexedPrice ? '' : ` ${activeAssetSpec.quoteUnit}`}
                 </strong>
               </div>
               <div>
@@ -3622,7 +3796,7 @@ export const App: React.FC = () => {
                     {activePositions
                       .map(
                         (p) =>
-                          `${p.side === 'LONG' ? tr('多单', 'LONG') : tr('空单', 'SHORT')} ${p.size} ${activeAssetSpec.baseUnit} (${p.leverage}x)`
+                          `${p.side === 'LONG' ? tr('多单', 'LONG') : tr('空单', 'SHORT')} ${fmtActiveQty(p.size)} ${activeQtyUnit} (${p.leverage}x)`
                       )
                       .join(' · ')}
                   </strong>

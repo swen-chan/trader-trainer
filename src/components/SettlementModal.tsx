@@ -510,8 +510,40 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                   ? revealedScenario.summaryEn ?? revealedScenario.summary
                   : revealedScenario.summary}
               </p>
+              {session.indexedPriceEnabled &&
+                session.indexedPriceAnchor &&
+                session.indexedPriceAnchor > 0 &&
+                markPrice > 0 && (
+                  <p className="reveal-price-line">
+                    {tr(
+                      `等比价格揭晓：100.00 → ${((markPrice / session.indexedPriceAnchor) * 100).toFixed(2)}（真实价格 ${formatAssetPrice(session.indexedPriceAnchor, session.symbol)} → ${formatAssetPrice(markPrice, session.symbol)} ${assetSpec.quoteUnit}）`,
+                      `Indexed Price Revealed: 100.00 → ${((markPrice / session.indexedPriceAnchor) * 100).toFixed(2)} (Real ${formatAssetPrice(session.indexedPriceAnchor, session.symbol)} → ${formatAssetPrice(markPrice, session.symbol)} ${assetSpec.quoteUnit})`
+                    )}
+                  </p>
+                )}
             </div>
           )}
+
+          {!revealedScenario &&
+            session.indexedPriceEnabled &&
+            session.indexedPriceAnchor &&
+            session.indexedPriceAnchor > 0 &&
+            markPrice > 0 && (
+              <div className="settlement-reveal-banner is-price-only">
+                <div className="reveal-top">
+                  <span className="reveal-pill">
+                    <Sparkles size={12} />
+                    {tr('等比价格揭晓', 'PRICE REVEALED')}
+                  </span>
+                  <strong className="reveal-headline">
+                    {tr(
+                      `${assetSpec.symbol}：100.00 → ${((markPrice / session.indexedPriceAnchor) * 100).toFixed(2)}（真实区间 ${formatAssetPrice(session.indexedPriceAnchor, session.symbol)} → ${formatAssetPrice(markPrice, session.symbol)} ${assetSpec.quoteUnit}）`,
+                      `${assetSpec.symbol}: 100.00 → ${((markPrice / session.indexedPriceAnchor) * 100).toFixed(2)} (Real ${formatAssetPrice(session.indexedPriceAnchor, session.symbol)} → ${formatAssetPrice(markPrice, session.symbol)} ${assetSpec.quoteUnit})`
+                    )}
+                  </strong>
+                </div>
+              </div>
+            )}
 
           {/* Centerpiece High-Res Battle Card */}
           <div className="settlement-card-canvas-wrap">
