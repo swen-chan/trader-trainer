@@ -558,12 +558,12 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 <small>
                   {volatilitySlippage
                     ? tr(
-                        '已开启 · 按 1m 波动与数据放大点差/滑点（盘中可切）',
-                        'ON · Scales spread & slippage on spikes/data (toggle live)'
+                        '已开启 · 波动放大滑点 + 限价单穿价成交（盘中可切）',
+                        'ON · Volatility slip + half-spread limit fills (toggle live)'
                       )
                     : tr(
-                        '默认关闭（零滑点）· 开启可锤炼窄止损抗扫能力',
-                        'Default OFF (zero slip) · Stress-test tight stops'
+                        '默认关闭（零滑点）· 开启可练抗扫止损与限价穿价',
+                        'Default OFF (zero slip) · Stress-test stops & limit fills'
                       )}
                 </small>
               </span>

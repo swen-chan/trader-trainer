@@ -954,14 +954,33 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           </b>
         </div>
         {session.volatilitySlippageEnabled && volQuote && (
-          <div className={`order-slippage-row ${volQuote.isHighVol || volQuote.isMacroShock ? 'is-hot' : ''}`}>
+          <div
+            className={`order-slippage-row ${volQuote.isHighVol || volQuote.isMacroShock ? 'is-hot' : ''}`}
+            title={
+              orderType === 'LIMIT'
+                ? tr(
+                    '限价单不吃不利滑点，但需 K 线穿透半个动态点差（买单 Ask≤挂单 / 卖单 Bid≥挂单）才成交，模拟数据窗口擦边未成交',
+                    'Limit orders incur zero adverse slippage, but require Bid/Ask half-spread penetration (Ask ≤ Buy Limit / Bid ≥ Sell Limit) to fill — modeling touch-without-fill on spikes'
+                  )
+                : tr(
+                    '市价单与止损触发将按当前 1m 波动率及宏观数据窗口放大点差与滑点',
+                    'Market orders and stop-loss fills incur dynamic spread & slippage scaled by 1m volatility and macro release windows'
+                  )
+            }
+          >
             <span>
-              {volQuote.isMacroShock
-                ? tr('数据窗口点差/滑点', 'Macro Shock Spread')
-                : tr('动态点差 / 滑点', 'Dynamic Spread / Slip')}
+              {orderType === 'LIMIT'
+                ? volQuote.isMacroShock
+                  ? tr('数据窗口穿价缓冲', 'Macro Limit Buffer')
+                  : tr('限价穿价缓冲', 'Limit Penetration')
+                : volQuote.isMacroShock
+                  ? tr('数据窗口点差/滑点', 'Macro Shock Spread')
+                  : tr('动态点差 / 滑点', 'Dynamic Spread / Slip')}
             </span>
             <b>
-              {volQuote.multiplier.toFixed(1)}x ({(volQuote.totalAdversePct * 100).toFixed(3)}%)
+              {orderType === 'LIMIT'
+                ? `${volQuote.multiplier.toFixed(1)}x (±${(volQuote.halfSpreadPct * 100).toFixed(3)}%)`
+                : `${volQuote.multiplier.toFixed(1)}x (${(volQuote.totalAdversePct * 100).toFixed(3)}%)`}
             </b>
           </div>
         )}

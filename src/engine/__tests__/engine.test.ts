@@ -1059,7 +1059,7 @@ describe('Perpetual futures matching engine', () => {
     expect(slTrade!.price).toBeLessThan(2490.2); // slipped below stop trigger
     expect(slTrade!.slippageCost!).toBeGreaterThan(0);
 
-    // Resting Maker Limit order fills at exact limit price with zero slippage even on spikeBar
+    // Resting Maker Limit order that gets cleanly penetrated past half-spread fills at exact limit price with zero slippage
     const limSession = createMockSession(t0);
     limSession.symbol = 'XAUUSD';
     limSession.volatilitySlippageEnabled = true;
@@ -1074,5 +1074,103 @@ describe('Perpetual futures matching engine', () => {
     processMinuteBar(placedLim.session, spikeBar, nfpEvents);
     expect(placedLim.session.trades[0].price).toBe(2495);
     expect(placedLim.session.trades[0].slippageCost).toBeUndefined();
+
+    // Touch-without-fill: on spikeBar (low=2491, high=2514, NFP 12x halfSpread ~0.072% ≈ $1.80),
+    // a Buy Limit at 2492.00 is touched by mid (2491 < 2492), but Ask = 2491 * (1 + halfSpread) ≈ 2492.79 > 2492.00
+    // so with Volatility Spread ON it does NOT fill, whereas with OFF it fills!
+    const touchOnSession = createMockSession(t0);
+    touchOnSession.symbol = 'XAUUSD';
+    touchOnSession.volatilitySlippageEnabled = true;
+    const buyTouchOn = placeLimitOrder(touchOnSession, {
+      side: 'LONG',
+      price: 2492,
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+    });
+    const sellTouchOn = placeLimitOrder(buyTouchOn.session, {
+      side: 'SHORT',
+      price: 2513,
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+    });
+    expect(sellTouchOn.error).toBeUndefined();
+    const touchOnTriggers = processMinuteBar(sellTouchOn.session, spikeBar, nfpEvents);
+    expect(touchOnTriggers.some((t) => t.type === 'ORDER_FILLED')).toBe(false);
+    expect(sellTouchOn.session.openOrders).toHaveLength(2);
+    expect(sellTouchOn.session.trades).toHaveLength(0);
+
+    // Same razor-thin touches with Volatility Spread OFF fill both limit orders cleanly
+    const touchOffSession = createMockSession(t0);
+    touchOffSession.symbol = 'XAUUSD';
+    touchOffSession.volatilitySlippageEnabled = false;
+    const buyTouchOff = placeLimitOrder(touchOffSession, {
+      side: 'LONG',
+      price: 2492,
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+    });
+    const sellTouchOff = placeLimitOrder(buyTouchOff.session, {
+      side: 'SHORT',
+      price: 2513,
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+    });
+    const touchOffTriggers = processMinuteBar(sellTouchOff.session, spikeBar, nfpEvents);
+    expect(touchOffTriggers.filter((t) => t.type === 'ORDER_FILLED')).toHaveLength(2);
+    expect(sellTouchOff.session.openOrders).toHaveLength(0);
+
+    // Placing a Limit order right at markPrice ("挂现价") when Volatility Spread is ON
+    // must rest in Open Orders (since mid < Ask for Buy Limit and mid > Bid for Sell Limit),
+    // instead of immediately executing as a Taker Market order!
+    const atLastSession = createMockSession(t0);
+    atLastSession.symbol = 'XAUUSD';
+    atLastSession.volatilitySlippageEnabled = true;
+    const buyAtLast = placeLimitOrder(atLastSession, {
+      side: 'LONG',
+      price: 2500,
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+      currentBar: calmBar,
+      macroEvents: [],
+    });
+    expect(buyAtLast.error).toBeUndefined();
+    expect(buyAtLast.filledImmediately).toBeUndefined();
+    expect(buyAtLast.session.openOrders).toHaveLength(1);
+    expect(buyAtLast.session.trades).toHaveLength(0);
+
+    const sellAtLast = placeLimitOrder(buyAtLast.session, {
+      side: 'SHORT',
+      price: 2500,
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+      currentBar: calmBar,
+      macroEvents: [],
+    });
+    expect(sellAtLast.error).toBeUndefined();
+    expect(sellAtLast.filledImmediately).toBeUndefined();
+    expect(sellAtLast.session.openOrders).toHaveLength(2);
+    expect(sellAtLast.session.trades).toHaveLength(0);
+
+    // Crossing Ask (e.g. Buy Limit 2510 when mark is 2500) still fills immediately as Taker with spread/slippage
+    const crossingBuy = placeLimitOrder(atLastSession, {
+      side: 'LONG',
+      price: 2510,
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+      currentBar: calmBar,
+      macroEvents: [],
+    });
+    expect(crossingBuy.error).toBeUndefined();
+    expect(crossingBuy.filledImmediately).toBe(true);
+    expect(crossingBuy.fillPrice!).toBeGreaterThan(2500);
+    expect(crossingBuy.session.openOrders).toHaveLength(0);
+    expect(crossingBuy.session.trades).toHaveLength(1);
   });
 });
