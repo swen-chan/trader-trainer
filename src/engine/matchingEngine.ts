@@ -811,8 +811,16 @@ export function placeLimitOrder(
     stopLossPct?: number;
     reduceOnly?: boolean;
     positionSide?: OrderSide;
+    currentBar?: Candle | null;
+    macroEvents?: MacroEvent[];
   }
-): { session: ReplaySession; error?: string } {
+): {
+  session: ReplaySession;
+  error?: string;
+  filledImmediately?: boolean;
+  fillPrice?: number;
+  slippageCost?: number;
+} {
   const {
     side,
     price,
@@ -902,12 +910,30 @@ export function placeLimitOrder(
     if (err) return { session: prevSession, error: err };
   }
 
-  // Immediate marketable limit order fills as Taker at markPrice
-  const isImmediatelyMarketable =
-    (side === 'LONG' && price >= markPrice) || (side === 'SHORT' && price <= markPrice);
+  // Immediate marketable limit order fills as Taker:
+  // - When Volatility Spread & Slippage is ON, a limit order only crosses the book if it reaches
+  //   Ask (for Buy Limit) or Bid (for Sell Limit). Hanging a limit right at mid/Last stays resting
+  //   on the book as a Maker order waiting for half-spread penetration!
+  // - When OFF (zero spread), Ask = Bid = markPrice, so price >= markPrice (Buy) or <= markPrice (Sell) fills immediately.
+  let isImmediatelyMarketable: boolean;
+  if (prevSession.volatilitySlippageEnabled && markPrice > 0) {
+    const volQuote = computeVolatilityExecutionCost(
+      prevSession.symbol,
+      params.currentBar,
+      params.macroEvents ?? []
+    );
+    const askPrice = markPrice * (1 + volQuote.halfSpreadPct);
+    const bidPrice = markPrice * (1 - volQuote.halfSpreadPct);
+    isImmediatelyMarketable =
+      (side === 'LONG' && price >= askPrice - 1e-8) ||
+      (side === 'SHORT' && price <= bidPrice + 1e-8);
+  } else {
+    isImmediatelyMarketable =
+      (side === 'LONG' && price >= markPrice) || (side === 'SHORT' && price <= markPrice);
+  }
 
   if (isImmediatelyMarketable) {
-    return placeMarketOrder(prevSession, {
+    const mktRes = placeMarketOrder(prevSession, {
       side,
       markPrice,
       size,
@@ -918,7 +944,13 @@ export function placeLimitOrder(
       stopLossPct,
       reduceOnly,
       positionSide: targetPosSide,
+      currentBar: params.currentBar,
+      macroEvents: params.macroEvents,
     });
+    return {
+      ...mktRes,
+      filledImmediately: !mktRes.error,
+    };
   }
 
   const next = structuredClone(prevSession);

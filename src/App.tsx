@@ -2850,32 +2850,56 @@ export const App: React.FC = () => {
               return undefined;
             }}
             onSubmitLimit={(params) => {
-              const res = placeLimitOrder(activeSession, { ...params, markPrice });
+              const res = placeLimitOrder(activeSession, {
+                ...params,
+                markPrice,
+                currentBar: currentMinuteBar,
+                macroEvents,
+              });
               if (res.error) return res.error;
               setActiveSession(res.session);
-              pushToast(
-                tr(
-                  `已提交限价委托: ${
-                    params.reduceOnly
-                      ? params.side === 'SHORT'
-                        ? '卖出平多'
-                        : '买入平空'
-                      : params.side === 'LONG'
-                        ? '买多'
-                        : '卖空'
-                  } ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`,
-                  `Limit ${
-                    params.reduceOnly
-                      ? params.side === 'SHORT'
-                        ? 'Close Long'
-                        : 'Close Short'
-                      : params.side === 'LONG'
-                        ? 'Long'
-                        : 'Short'
-                  } placed: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`
-                ),
-                'info'
-              );
+              if (res.filledImmediately) {
+                const fillP = res.fillPrice ?? markPrice;
+                const slipHintZh =
+                  res.slippageCost && res.slippageCost >= 0.01
+                    ? `（滑点 -${formatUSDT(res.slippageCost)}）`
+                    : '';
+                const slipHintEn =
+                  res.slippageCost && res.slippageCost >= 0.01
+                    ? ` (slip -${formatUSDT(res.slippageCost)})`
+                    : '';
+                pushToast(
+                  tr(
+                    `限价单穿过盘口，已按市价立即成交: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintZh}`,
+                    `Limit crossed spread — filled immediately as Taker: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintEn}`
+                  ),
+                  'success'
+                );
+              } else {
+                pushToast(
+                  tr(
+                    `已提交限价委托: ${
+                      params.reduceOnly
+                        ? params.side === 'SHORT'
+                          ? '卖出平多'
+                          : '买入平空'
+                        : params.side === 'LONG'
+                          ? '买多'
+                          : '卖空'
+                    } ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`,
+                    `Limit ${
+                      params.reduceOnly
+                        ? params.side === 'SHORT'
+                          ? 'Close Long'
+                          : 'Close Short'
+                        : params.side === 'LONG'
+                          ? 'Long'
+                          : 'Short'
+                    } placed: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`
+                  ),
+                  'info'
+                );
+              }
               return undefined;
             }}
           />
@@ -3074,33 +3098,57 @@ export const App: React.FC = () => {
                         return undefined;
                       }}
                       onSubmitLimit={(params) => {
-                        const res = placeLimitOrder(activeSession, { ...params, markPrice });
+                        const res = placeLimitOrder(activeSession, {
+                          ...params,
+                          markPrice,
+                          currentBar: currentMinuteBar,
+                          macroEvents,
+                        });
                         if (res.error) return res.error;
                         setActiveSession(res.session);
                         setMobileSheet('NONE');
-                        pushToast(
-                          tr(
-                            `已提交限价委托: ${
-                              params.reduceOnly
-                                ? params.side === 'SHORT'
-                                  ? '卖出平多'
-                                  : '买入平空'
-                                : params.side === 'LONG'
-                                  ? '买多'
-                                  : '卖空'
-                            } ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`,
-                            `Limit ${
-                              params.reduceOnly
-                                ? params.side === 'SHORT'
-                                  ? 'Close Long'
-                                  : 'Close Short'
-                                : params.side === 'LONG'
-                                  ? 'Long'
-                                  : 'Short'
-                            } placed: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`
-                          ),
-                          'info'
-                        );
+                        if (res.filledImmediately) {
+                          const fillP = res.fillPrice ?? markPrice;
+                          const slipHintZh =
+                            res.slippageCost && res.slippageCost >= 0.01
+                              ? `（滑点 -${formatUSDT(res.slippageCost)}）`
+                              : '';
+                          const slipHintEn =
+                            res.slippageCost && res.slippageCost >= 0.01
+                              ? ` (slip -${formatUSDT(res.slippageCost)})`
+                              : '';
+                          pushToast(
+                            tr(
+                              `限价单穿过盘口，已按市价立即成交: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintZh}`,
+                              `Limit crossed spread — filled immediately as Taker: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintEn}`
+                            ),
+                            'success'
+                          );
+                        } else {
+                          pushToast(
+                            tr(
+                              `已提交限价委托: ${
+                                params.reduceOnly
+                                  ? params.side === 'SHORT'
+                                    ? '卖出平多'
+                                    : '买入平空'
+                                  : params.side === 'LONG'
+                                    ? '买多'
+                                    : '卖空'
+                              } ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`,
+                              `Limit ${
+                                params.reduceOnly
+                                  ? params.side === 'SHORT'
+                                    ? 'Close Long'
+                                    : 'Close Short'
+                                  : params.side === 'LONG'
+                                    ? 'Long'
+                                    : 'Short'
+                              } placed: ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(params.price)}`
+                            ),
+                            'info'
+                          );
+                        }
                         return undefined;
                       }}
                     />

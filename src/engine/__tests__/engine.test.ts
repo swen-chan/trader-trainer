@@ -1122,5 +1122,55 @@ describe('Perpetual futures matching engine', () => {
     const touchOffTriggers = processMinuteBar(sellTouchOff.session, spikeBar, nfpEvents);
     expect(touchOffTriggers.filter((t) => t.type === 'ORDER_FILLED')).toHaveLength(2);
     expect(sellTouchOff.session.openOrders).toHaveLength(0);
+
+    // Placing a Limit order right at markPrice ("挂现价") when Volatility Spread is ON
+    // must rest in Open Orders (since mid < Ask for Buy Limit and mid > Bid for Sell Limit),
+    // instead of immediately executing as a Taker Market order!
+    const atLastSession = createMockSession(t0);
+    atLastSession.symbol = 'XAUUSD';
+    atLastSession.volatilitySlippageEnabled = true;
+    const buyAtLast = placeLimitOrder(atLastSession, {
+      side: 'LONG',
+      price: 2500,
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+      currentBar: calmBar,
+      macroEvents: [],
+    });
+    expect(buyAtLast.error).toBeUndefined();
+    expect(buyAtLast.filledImmediately).toBeUndefined();
+    expect(buyAtLast.session.openOrders).toHaveLength(1);
+    expect(buyAtLast.session.trades).toHaveLength(0);
+
+    const sellAtLast = placeLimitOrder(buyAtLast.session, {
+      side: 'SHORT',
+      price: 2500,
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+      currentBar: calmBar,
+      macroEvents: [],
+    });
+    expect(sellAtLast.error).toBeUndefined();
+    expect(sellAtLast.filledImmediately).toBeUndefined();
+    expect(sellAtLast.session.openOrders).toHaveLength(2);
+    expect(sellAtLast.session.trades).toHaveLength(0);
+
+    // Crossing Ask (e.g. Buy Limit 2510 when mark is 2500) still fills immediately as Taker with spread/slippage
+    const crossingBuy = placeLimitOrder(atLastSession, {
+      side: 'LONG',
+      price: 2510,
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+      currentBar: calmBar,
+      macroEvents: [],
+    });
+    expect(crossingBuy.error).toBeUndefined();
+    expect(crossingBuy.filledImmediately).toBe(true);
+    expect(crossingBuy.fillPrice!).toBeGreaterThan(2500);
+    expect(crossingBuy.session.openOrders).toHaveLength(0);
+    expect(crossingBuy.session.trades).toHaveLength(1);
   });
 });
