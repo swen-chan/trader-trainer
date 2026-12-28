@@ -74,8 +74,8 @@ describe('priceScale (Indexed Base-100 Mode)', () => {
 
     expect(toDisplayPrice(60000, scale)).toBeCloseTo(100, 6);
     expect(toDisplayPrice(80000, scale)).toBeCloseTo(133.333333, 4);
-    expect(formatDisplayPrice(60000, 'BTCUSDT', scale)).toBe('100.00');
-    expect(formatDisplayPrice(80000, 'BTCUSDT', scale)).toBe('133.33');
+    expect(formatDisplayPrice(60000, 'BTCUSDT', scale)).toBe('100.0000');
+    expect(formatDisplayPrice(80000, 'BTCUSDT', scale)).toBe('133.3333');
     expect(toRealPrice(133.3333333333, scale, 'BTCUSDT')).toBeCloseTo(80000, 1);
 
     const completed = makeSession({
@@ -189,8 +189,8 @@ describe('priceScale (Indexed Base-100 Mode)', () => {
       []
     );
     const allMsgs = triggers.map((t) => t.message).join(' | ');
-    expect(allMsgs).toContain('95.00');
-    expect(allMsgs).toContain('105.00');
+    expect(allMsgs).toContain('95.0000');
+    expect(allMsgs).toContain('105.0000');
     expect(allMsgs).not.toContain('57000');
     expect(allMsgs).not.toContain('63000');
   });

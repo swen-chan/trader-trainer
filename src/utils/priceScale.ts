@@ -16,7 +16,7 @@ import {
 } from '../data/assets';
 
 export const INDEXED_BASE_PRICE = 100;
-export const INDEXED_PRICE_DECIMALS = 2;
+export const INDEXED_PRICE_DECIMALS = 4;
 export const INDEXED_QTY_UNIT = 'U';
 
 type IndexableSession = Pick<
@@ -108,7 +108,7 @@ export function formatDisplayPrice(
 ): string {
   if (scale === 1) return formatAssetPrice(realPrice, symbol);
   const val = realPrice * scale;
-  if (!Number.isFinite(val)) return '0.00';
+  if (!Number.isFinite(val)) return (0).toFixed(INDEXED_PRICE_DECIMALS);
   return val.toLocaleString('en-US', {
     minimumFractionDigits: INDEXED_PRICE_DECIMALS,
     maximumFractionDigits: INDEXED_PRICE_DECIMALS,
