@@ -1210,7 +1210,10 @@ export function recordEquitySnapshot(session: ReplaySession, markPrice: number):
 
 interface SegmentCandidate {
   kind: 'LIQ' | 'SL' | 'TP' | 'LIMIT' | 'ALERT';
+  /** Execution price before SL/TP adverse slippage */
   price: number;
+  /** Mid-price along [curP, endP] where the event triggers (defaults to price) */
+  triggerMid?: number;
   positionSide?: OrderSide;
   orderId?: string;
   drawingId?: string;
@@ -1269,15 +1272,27 @@ export function processMinuteBar(
           const halfSpread = volQuote ? volQuote.halfSpreadPct : 0;
           if (pos.side === 'LONG' && Math.min(curP, endP) * (1 - halfSpread) <= pos.stopLoss) {
             const curBid = curP * (1 - halfSpread);
-            const fillP = curBid <= pos.stopLoss ? curBid : pos.stopLoss;
-            candidates.push({ kind: 'SL', price: fillP, positionSide: pos.side });
+            const triggeredAtStart = curBid <= pos.stopLoss;
+            const fillP = triggeredAtStart ? curBid : pos.stopLoss;
+            const triggerMid = triggeredAtStart
+              ? curP
+              : halfSpread > 0
+                ? pos.stopLoss / (1 - halfSpread)
+                : pos.stopLoss;
+            candidates.push({ kind: 'SL', price: fillP, triggerMid, positionSide: pos.side });
           } else if (
             pos.side === 'SHORT' &&
             Math.max(curP, endP) * (1 + halfSpread) >= pos.stopLoss
           ) {
             const curAsk = curP * (1 + halfSpread);
-            const fillP = curAsk >= pos.stopLoss ? curAsk : pos.stopLoss;
-            candidates.push({ kind: 'SL', price: fillP, positionSide: pos.side });
+            const triggeredAtStart = curAsk >= pos.stopLoss;
+            const fillP = triggeredAtStart ? curAsk : pos.stopLoss;
+            const triggerMid = triggeredAtStart
+              ? curP
+              : halfSpread > 0
+                ? pos.stopLoss / (1 + halfSpread)
+                : pos.stopLoss;
+            candidates.push({ kind: 'SL', price: fillP, triggerMid, positionSide: pos.side });
           }
         }
         // Take-Profit check
@@ -1292,17 +1307,69 @@ export function processMinuteBar(
         }
       }
 
-      // Open Limit Orders check (with true gap-open price improvement if market gaps past limit)
+      // Open Limit Orders check:
+      // - Normal mode (halfSpread = 0): fills on mid-price touch (with gap-open price improvement).
+      // - Volatility Spread & Slippage ON (halfSpread > 0): requires Bid/Ask half-spread penetration
+      //   (Ask <= Buy Limit, Bid >= Sell Limit) so razor-thin touches during macro spikes realistically
+      //   reproduce "touch without fill" without an L2 order book; filled Maker orders still execute
+      //   at the exact limit price (or better on a true gap-open) with zero adverse slippage.
+      const limitHalfSpread = volQuote ? volQuote.halfSpreadPct : 0;
       for (const ord of session.openOrders) {
-        if (ord.side === 'LONG' && Math.min(curP, endP) <= ord.price) {
-          const fillP = curP <= ord.price ? curP : ord.price;
-          if (isPriceInSegment(fillP, curP, endP)) {
-            candidates.push({ kind: 'LIMIT', price: fillP, orderId: ord.id });
+        if (
+          ord.side === 'LONG' &&
+          Math.min(curP, endP) * (1 + limitHalfSpread) <= ord.price + 1e-8
+        ) {
+          const curAsk = curP * (1 + limitHalfSpread);
+          if (curAsk <= ord.price + 1e-8) {
+            const fillP =
+              limitHalfSpread > 0
+                ? Math.min(ord.price, roundAssetPrice(curAsk, session.symbol))
+                : curP;
+            candidates.push({
+              kind: 'LIMIT',
+              price: fillP,
+              triggerMid: curP,
+              orderId: ord.id,
+            });
+          } else {
+            const triggerMid =
+              limitHalfSpread > 0 ? ord.price / (1 + limitHalfSpread) : ord.price;
+            if (isPriceInSegment(triggerMid, curP, endP)) {
+              candidates.push({
+                kind: 'LIMIT',
+                price: ord.price,
+                triggerMid,
+                orderId: ord.id,
+              });
+            }
           }
-        } else if (ord.side === 'SHORT' && Math.max(curP, endP) >= ord.price) {
-          const fillP = curP >= ord.price ? curP : ord.price;
-          if (isPriceInSegment(fillP, curP, endP)) {
-            candidates.push({ kind: 'LIMIT', price: fillP, orderId: ord.id });
+        } else if (
+          ord.side === 'SHORT' &&
+          Math.max(curP, endP) * (1 - limitHalfSpread) >= ord.price - 1e-8
+        ) {
+          const curBid = curP * (1 - limitHalfSpread);
+          if (curBid >= ord.price - 1e-8) {
+            const fillP =
+              limitHalfSpread > 0
+                ? Math.max(ord.price, roundAssetPrice(curBid, session.symbol))
+                : curP;
+            candidates.push({
+              kind: 'LIMIT',
+              price: fillP,
+              triggerMid: curP,
+              orderId: ord.id,
+            });
+          } else {
+            const triggerMid =
+              limitHalfSpread > 0 ? ord.price / (1 - limitHalfSpread) : ord.price;
+            if (isPriceInSegment(triggerMid, curP, endP)) {
+              candidates.push({
+                kind: 'LIMIT',
+                price: ord.price,
+                triggerMid,
+                orderId: ord.id,
+              });
+            }
           }
         }
       }
@@ -1319,8 +1386,12 @@ export function processMinuteBar(
 
       if (candidates.length === 0) break;
 
-      // Pick the candidate closest to curP along the path
-      candidates.sort((a, b) => Math.abs(a.price - curP) - Math.abs(b.price - curP));
+      // Pick the candidate closest to curP along the mid-price path
+      candidates.sort(
+        (a, b) =>
+          Math.abs((a.triggerMid ?? a.price) - curP) -
+          Math.abs((b.triggerMid ?? b.price) - curP)
+      );
       const hit = candidates[0];
 
       const spec = getAssetSpec(session.symbol);
@@ -1571,7 +1642,7 @@ export function processMinuteBar(
         }
       }
 
-      curP = hit.price;
+      curP = hit.triggerMid ?? hit.price;
     }
   }
 
