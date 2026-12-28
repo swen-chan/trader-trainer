@@ -4,6 +4,7 @@ import { buildTradeTrajectories } from '../tradeTrajectories';
 import {
   adjustPositionLeverage,
   computeAvailableBalance,
+  computeVolatilityExecutionCost,
   findUpcomingWeekendClose,
   isFridayPreWeekendWindow,
   placeLimitOrder,
@@ -976,5 +977,102 @@ describe('Perpetual futures matching engine', () => {
       40000
     );
     expect(tooBig.error).toBeDefined();
+  });
+
+  it('scales spread & slippage with 1m volatility and macro shocks, sweeps tight SL, and keeps limit Maker immune', () => {
+    const t0 = 1710000000;
+    const calmBar: Candle = {
+      time: t0 + 60,
+      open: 2500,
+      high: 2501,
+      low: 2499.5,
+      close: 2500.5,
+      volume: 50,
+    };
+    const spikeBar: Candle = {
+      time: t0 + 120,
+      open: 2500,
+      high: 2514,
+      low: 2491,
+      close: 2496,
+      volume: 600,
+    };
+    const nfpEvents = [
+      {
+        id: 'nfp_1',
+        time: t0 + 120,
+        title: 'US Non-Farm Payrolls',
+        category: 'NFP' as const,
+        impact: 3 as const,
+        previous: '200K',
+        forecast: '190K',
+        actual: '275K',
+      },
+    ];
+
+    const calmQuote = computeVolatilityExecutionCost('XAUUSD', calmBar, []);
+    const spikeQuote = computeVolatilityExecutionCost('XAUUSD', spikeBar, nfpEvents);
+    expect(calmQuote.multiplier).toBe(1);
+    expect(spikeQuote.isMacroShock).toBe(true);
+    expect(spikeQuote.multiplier).toBeGreaterThan(calmQuote.multiplier * 4);
+    expect(spikeQuote.totalAdversePct).toBeGreaterThan(calmQuote.totalAdversePct * 4);
+
+    // Compare identical tight SL (2491.50, just above bar low 2491 -> wait: use 2490.20, BELOW bar low 2491!)
+    // With slippage OFF: low=2491 never touches SL=2490.20 -> position survives!
+    const offSession = createMockSession(t0);
+    offSession.symbol = 'XAUUSD';
+    offSession.volatilitySlippageEnabled = false;
+    const offOpen = placeMarketOrder(offSession, {
+      side: 'LONG',
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+      stopLoss: 2490.2,
+      currentBar: calmBar,
+    });
+    expect(offOpen.error).toBeUndefined();
+    const offTriggers = processMinuteBar(offOpen.session, spikeBar, nfpEvents);
+    expect(offTriggers.some((t) => t.type === 'SL_HIT')).toBe(false);
+    expect(offOpen.session.position).not.toBeNull();
+
+    // With slippage ON: widened Bid spread during NFP spike sweeps tight SL=2490.20 with adverse slippage!
+    const onSession = createMockSession(t0);
+    onSession.symbol = 'XAUUSD';
+    onSession.volatilitySlippageEnabled = true;
+    const onOpen = placeMarketOrder(onSession, {
+      side: 'LONG',
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+      stopLoss: 2490.2,
+      currentBar: calmBar,
+    });
+    expect(onOpen.error).toBeUndefined();
+    expect(onOpen.fillPrice!).toBeGreaterThan(2500); // paid Ask + spread
+    expect(onOpen.slippageCost!).toBeGreaterThan(0);
+
+    const onTriggers = processMinuteBar(onOpen.session, spikeBar, nfpEvents);
+    expect(onTriggers.some((t) => t.type === 'SL_HIT')).toBe(true);
+    expect(onOpen.session.position).toBeNull();
+    const slTrade = onOpen.session.trades.find((t) => t.action === 'SL');
+    expect(slTrade).toBeDefined();
+    expect(slTrade!.price).toBeLessThan(2490.2); // slipped below stop trigger
+    expect(slTrade!.slippageCost!).toBeGreaterThan(0);
+
+    // Resting Maker Limit order fills at exact limit price with zero slippage even on spikeBar
+    const limSession = createMockSession(t0);
+    limSession.symbol = 'XAUUSD';
+    limSession.volatilitySlippageEnabled = true;
+    const placedLim = placeLimitOrder(limSession, {
+      side: 'LONG',
+      price: 2495,
+      markPrice: 2500,
+      size: 1,
+      leverage: 10,
+    });
+    expect(placedLim.error).toBeUndefined();
+    processMinuteBar(placedLim.session, spikeBar, nfpEvents);
+    expect(placedLim.session.trades[0].price).toBe(2495);
+    expect(placedLim.session.trades[0].slippageCost).toBeUndefined();
   });
 });

@@ -109,6 +109,8 @@ export interface TradeRecord {
   realizedPnl: number;
   grossPnl: number;
   balanceAfter: number;
+  /** Extra execution cost (in quote currency) from volatility-scaled spread & slippage */
+  slippageCost?: number;
   note?: string;
 }
 
@@ -228,6 +230,8 @@ export interface ReplaySession {
   rightTimeframe: Timeframe;
   indicators: IndicatorConfig;
   autoPause: AutoPauseConfig;
+  /** Optional realistic execution mode: scales spread & slippage with 1m bar volatility and macro release windows */
+  volatilitySlippageEnabled?: boolean;
   calendarEnabled: boolean;
   notifiedMacroIds: string[];
   /** Optional post-session trader journal / review note */

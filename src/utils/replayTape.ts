@@ -161,7 +161,7 @@ export function expandReplayTapeTrades(tape: ReplayTape): TradeRecord[] {
 export function verifyReplayTapeAgainstCandles(
   tape: ReplayTape,
   minuteBars: Candle[],
-  tolerancePct = 0.006
+  tolerancePct = 0.01
 ): boolean {
   if (tape.trades.length === 0 || minuteBars.length === 0) return false;
   for (const tr of tape.trades) {

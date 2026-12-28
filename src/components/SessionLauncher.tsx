@@ -61,6 +61,7 @@ interface SessionLauncherProps {
     pinnedTimeframes: Timeframe[];
     calendarEnabled: boolean;
     positionMode: PositionMode;
+    volatilitySlippageEnabled?: boolean;
   }) => void;
   onResumeSession: (session: ReplaySession) => void;
   onWatchArchiveReplay?: (session: ReplaySession) => void;
@@ -164,6 +165,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   const [selectedYear, setSelectedYear] = useState<YearChoice>('ALL');
   const [durationDays, setDurationDays] = useState<number>(7);
   const [oneWayDiscipline, setOneWayDiscipline] = useState<boolean>(false);
+  const [volatilitySlippage, setVolatilitySlippage] = useState<boolean>(false);
   const [exportedAllOk, setExportedAllOk] = useState<boolean>(false);
   const symbolScenarios = useMemo(
     () => getScenariosForSymbol(selectedSymbol),
@@ -244,6 +246,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
       pinnedTimeframes: DEFAULT_PINNED_TIMEFRAMES,
       calendarEnabled: false,
       positionMode: oneWayDiscipline ? 'ONE_WAY' : 'HEDGE',
+      volatilitySlippageEnabled: volatilitySlippage,
     });
   };
 
@@ -269,6 +272,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
         pinnedTimeframes: DEFAULT_PINNED_TIMEFRAMES,
         calendarEnabled: false,
         positionMode: oneWayDiscipline ? 'ONE_WAY' : 'HEDGE',
+        volatilitySlippageEnabled: volatilitySlippage,
       });
     } else {
       const preset =
@@ -283,6 +287,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
         pinnedTimeframes: DEFAULT_PINNED_TIMEFRAMES,
         calendarEnabled: false,
         positionMode: oneWayDiscipline ? 'ONE_WAY' : 'HEDGE',
+        volatilitySlippageEnabled: volatilitySlippage,
       });
     }
   };
@@ -442,6 +447,11 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 {oneWayDiscipline && (
                   <span className="quickplay-mode-pill">
                     {tr('单向持仓', 'ONE-WAY')}
+                  </span>
+                )}
+                {volatilitySlippage && (
+                  <span className="quickplay-mode-pill is-slippage">
+                    {tr('波动滑点', 'SLIPPAGE')}
                   </span>
                 )}
               </div>
@@ -652,7 +662,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
               </div>
             )}
 
-            {/* Position Discipline Toggle (Default OFF = Hedge Mode: 1 Long + 1 Short) */}
+            {/* Position Discipline & Volatility Slippage Toggles */}
             <div className="swiss-discipline-row">
               <label className={`swiss-discipline-toggle ${oneWayDiscipline ? 'active' : ''}`}>
                 <input
@@ -676,6 +686,33 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                       : tr(
                           '默认关闭（双向持仓）· 允许同时持有一多一空并分别调节仓位',
                           'Default OFF (Hedge Mode) · Hold Long & Short simultaneously'
+                        )}
+                  </small>
+                </span>
+              </label>
+
+              <label className={`swiss-discipline-toggle ${volatilitySlippage ? 'active' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={volatilitySlippage}
+                  onChange={(e) => setVolatilitySlippage(e.target.checked)}
+                />
+                <span className="disc-switch-track" aria-hidden="true">
+                  <span className="disc-switch-thumb" />
+                </span>
+                <span className="disc-copy">
+                  <strong>
+                    {tr('动态点差与波动滑点', 'Volatility Spread & Slippage')}
+                  </strong>
+                  <small>
+                    {volatilitySlippage
+                      ? tr(
+                          '已开启 · 按 1m 波动率与数据发布放大点差/滑点（限价单免疫，盘中可随时切换）',
+                          'ON · Expands spread & slippage on 1m spikes & macro releases (limit orders exempt; toggle anytime)'
+                        )
+                      : tr(
+                          '默认关闭（理想零滑点）· 开启后可训练真实数据行情下的窄止损抗扫能力',
+                          'Default OFF (zero slippage) · Turn ON to stress-test tight stops against real spread spikes'
                         )}
                   </small>
                 </span>
