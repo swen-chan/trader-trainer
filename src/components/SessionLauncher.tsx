@@ -517,6 +517,59 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
             </div>
           </div>
 
+          {/* Always-Visible Trading Rules Strip (Applies to Quick Play & Custom Runs) */}
+          <div className="swiss-rules-strip">
+            <label className={`swiss-discipline-toggle ${oneWayDiscipline ? 'active' : ''}`}>
+              <input
+                type="checkbox"
+                checked={oneWayDiscipline}
+                onChange={(e) => setOneWayDiscipline(e.target.checked)}
+              />
+              <span className="disc-switch-track" aria-hidden="true">
+                <span className="disc-switch-thumb" />
+              </span>
+              <span className="disc-copy">
+                <strong>{tr('单向持仓纪律', 'One-Way Discipline')}</strong>
+                <small>
+                  {oneWayDiscipline
+                    ? tr(
+                        '已开启 · 禁止多空对锁，仅持单向仓位',
+                        'ON · No hedging lock — one direction at a time'
+                      )
+                    : tr(
+                        '默认关闭（双向）· 允许同时持有一多一空',
+                        'Default OFF (Hedge) · Hold Long & Short simultaneously'
+                      )}
+                </small>
+              </span>
+            </label>
+
+            <label className={`swiss-discipline-toggle ${volatilitySlippage ? 'active' : ''}`}>
+              <input
+                type="checkbox"
+                checked={volatilitySlippage}
+                onChange={(e) => setVolatilitySlippage(e.target.checked)}
+              />
+              <span className="disc-switch-track" aria-hidden="true">
+                <span className="disc-switch-thumb" />
+              </span>
+              <span className="disc-copy">
+                <strong>{tr('动态点差与波动滑点', 'Volatility Spread & Slippage')}</strong>
+                <small>
+                  {volatilitySlippage
+                    ? tr(
+                        '已开启 · 按 1m 波动与数据放大点差/滑点（盘中可切）',
+                        'ON · Scales spread & slippage on spikes/data (toggle live)'
+                      )
+                    : tr(
+                        '默认关闭（零滑点）· 开启可锤炼窄止损抗扫能力',
+                        'Default OFF (zero slip) · Stress-test tight stops'
+                      )}
+                </small>
+              </span>
+            </label>
+          </div>
+
           {/* Collapsible Custom / Historic Campaigns Drawer */}
           <button
             type="button"
@@ -528,8 +581,8 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
               <SlidersHorizontal size={13} />
               <span>
                 {tr(
-                  '自定义行情、年份跨度与持仓模式',
-                  'Custom Market, Span & Position Mode'
+                  '自定义行情与年份跨度',
+                  'Custom Market & Span'
                 )}
               </span>
             </span>
@@ -661,63 +714,6 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 </div>
               </div>
             )}
-
-            {/* Position Discipline & Volatility Slippage Toggles */}
-            <div className="swiss-discipline-row">
-              <label className={`swiss-discipline-toggle ${oneWayDiscipline ? 'active' : ''}`}>
-                <input
-                  type="checkbox"
-                  checked={oneWayDiscipline}
-                  onChange={(e) => setOneWayDiscipline(e.target.checked)}
-                />
-                <span className="disc-switch-track" aria-hidden="true">
-                  <span className="disc-switch-thumb" />
-                </span>
-                <span className="disc-copy">
-                  <strong>
-                    {tr('单向持仓纪律', 'One-Way Discipline')}
-                  </strong>
-                  <small>
-                    {oneWayDiscipline
-                      ? tr(
-                          '已开启 · 禁止多空对锁，同一时间仅持单向仓位',
-                          'ON · No hedging lock — hold one direction at a time'
-                        )
-                      : tr(
-                          '默认关闭（双向持仓）· 允许同时持有一多一空并分别调节仓位',
-                          'Default OFF (Hedge Mode) · Hold Long & Short simultaneously'
-                        )}
-                  </small>
-                </span>
-              </label>
-
-              <label className={`swiss-discipline-toggle ${volatilitySlippage ? 'active' : ''}`}>
-                <input
-                  type="checkbox"
-                  checked={volatilitySlippage}
-                  onChange={(e) => setVolatilitySlippage(e.target.checked)}
-                />
-                <span className="disc-switch-track" aria-hidden="true">
-                  <span className="disc-switch-thumb" />
-                </span>
-                <span className="disc-copy">
-                  <strong>
-                    {tr('动态点差与波动滑点', 'Volatility Spread & Slippage')}
-                  </strong>
-                  <small>
-                    {volatilitySlippage
-                      ? tr(
-                          '已开启 · 按 1m 波动率与数据发布放大点差/滑点（限价单免疫，盘中可随时切换）',
-                          'ON · Expands spread & slippage on 1m spikes & macro releases (limit orders exempt; toggle anytime)'
-                        )
-                      : tr(
-                          '默认关闭（理想零滑点）· 开启后可训练真实数据行情下的窄止损抗扫能力',
-                          'Default OFF (zero slippage) · Turn ON to stress-test tight stops against real spread spikes'
-                        )}
-                  </small>
-                </span>
-              </label>
-            </div>
 
             {/* Deck Action Footer */}
             <div className="swiss-deck-footer">
