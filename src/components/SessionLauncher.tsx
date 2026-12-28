@@ -62,6 +62,7 @@ interface SessionLauncherProps {
     calendarEnabled: boolean;
     positionMode: PositionMode;
     volatilitySlippageEnabled?: boolean;
+    indexedPriceEnabled?: boolean;
   }) => void;
   onResumeSession: (session: ReplaySession) => void;
   onWatchArchiveReplay?: (session: ReplaySession) => void;
@@ -166,6 +167,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   const [durationDays, setDurationDays] = useState<number>(7);
   const [oneWayDiscipline, setOneWayDiscipline] = useState<boolean>(false);
   const [volatilitySlippage, setVolatilitySlippage] = useState<boolean>(false);
+  const [indexedPrice, setIndexedPrice] = useState<boolean>(false);
   const [exportedAllOk, setExportedAllOk] = useState<boolean>(false);
   const symbolScenarios = useMemo(
     () => getScenariosForSymbol(selectedSymbol),
@@ -247,6 +249,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
       calendarEnabled: false,
       positionMode: oneWayDiscipline ? 'ONE_WAY' : 'HEDGE',
       volatilitySlippageEnabled: volatilitySlippage,
+      indexedPriceEnabled: indexedPrice,
     });
   };
 
@@ -273,6 +276,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
         calendarEnabled: false,
         positionMode: oneWayDiscipline ? 'ONE_WAY' : 'HEDGE',
         volatilitySlippageEnabled: volatilitySlippage,
+        indexedPriceEnabled: indexedPrice,
       });
     } else {
       const preset =
@@ -288,6 +292,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
         calendarEnabled: false,
         positionMode: oneWayDiscipline ? 'ONE_WAY' : 'HEDGE',
         volatilitySlippageEnabled: volatilitySlippage,
+        indexedPriceEnabled: indexedPrice,
       });
     }
   };
@@ -454,6 +459,11 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                     {tr('波动滑点', 'SLIPPAGE')}
                   </span>
                 )}
+                {indexedPrice && (
+                  <span className="quickplay-mode-pill is-indexed">
+                    {tr('等比 100', 'BASE 100')}
+                  </span>
+                )}
               </div>
               <h2>
                 <span>
@@ -564,6 +574,31 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                     : tr(
                         '默认关闭（零滑点）· 开启可练抗扫止损与限价穿价',
                         'Default OFF (zero slip) · Stress-test stops & limit fills'
+                      )}
+                </small>
+              </span>
+            </label>
+
+            <label className={`swiss-discipline-toggle ${indexedPrice ? 'active' : ''}`}>
+              <input
+                type="checkbox"
+                checked={indexedPrice}
+                onChange={(e) => setIndexedPrice(e.target.checked)}
+              />
+              <span className="disc-switch-track" aria-hidden="true">
+                <span className="disc-switch-thumb" />
+              </span>
+              <span className="disc-copy">
+                <strong>{tr('等比价格', 'Indexed Price (Base 100)')}</strong>
+                <small>
+                  {indexedPrice
+                    ? tr(
+                        '已开启 · 开局价统一归 100，结算揭晓真实价（盘中可切）',
+                        'ON · Start normalized to 100.00; reveals at settlement'
+                      )
+                    : tr(
+                        '默认关闭（真实价）· 开启屏蔽历史价位记忆，纯练走势',
+                        'Default OFF (real prices) · Mask historical levels for blind drills'
                       )}
                 </small>
               </span>

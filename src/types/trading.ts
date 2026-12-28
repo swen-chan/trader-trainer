@@ -232,6 +232,10 @@ export interface ReplaySession {
   autoPause: AutoPauseConfig;
   /** Optional realistic execution mode: scales spread & slippage with 1m bar volatility and macro release windows */
   volatilitySlippageEnabled?: boolean;
+  /** Optional proportional/indexed price mode: normalizes session start price to 100.00 during active play */
+  indexedPriceEnabled?: boolean;
+  /** Real market anchor price at session.startTime used to scale prices to base 100.00 */
+  indexedPriceAnchor?: number;
   calendarEnabled: boolean;
   notifiedMacroIds: string[];
   /** Optional post-session trader journal / review note */

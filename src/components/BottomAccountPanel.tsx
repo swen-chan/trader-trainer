@@ -19,12 +19,16 @@ import {
   OrderSide,
   ReplaySession,
 } from '../types/trading';
+import { floorAssetQty, getAssetSpec } from '../data/assets';
 import {
-  floorAssetQty,
-  formatAssetPrice,
-  formatAssetQty,
-  getAssetSpec,
-} from '../data/assets';
+  formatDisplayPrice,
+  formatDisplayPriceRaw,
+  formatDisplayQty,
+  getDisplayBaseUnit,
+  isIndexedScale,
+  toRealPrice,
+  toRealQty,
+} from '../utils/priceScale';
 import { formatRelativeDayClock } from '../data/scenarios';
 import {
   formatPct,
@@ -40,6 +44,8 @@ const POS_LEVERAGE_TICKS = [1, 3, 5, 10, 25, 50, 100];
 interface BottomAccountPanelProps {
   session: ReplaySession;
   markPrice: number;
+  /** Display scale factor for Indexed Price mode (1 when real prices, 100/anchor when indexed) */
+  priceScale?: number;
   macroEvents: MacroEvent[];
   heightPx?: number;
   isCollapsed?: boolean;
@@ -70,6 +76,7 @@ type BottomTab = 'POSITION' | 'ORDERS' | 'HISTORY' | 'DRAWINGS' | 'CALENDAR';
 export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
   session,
   markPrice,
+  priceScale = 1,
   macroEvents,
   heightPx,
   isCollapsed = false,
@@ -87,7 +94,11 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
 }) => {
   const { lang, tr } = useI18n();
   const assetSpec = getAssetSpec(session.symbol);
-  const fmtPrice = (v: number) => formatAssetPrice(v, session.symbol);
+  const isIndexed = isIndexedScale(priceScale);
+  const displayBaseUnit = getDisplayBaseUnit(session.symbol, priceScale);
+  const fmtPrice = (v: number) => formatDisplayPrice(v, session.symbol, priceScale);
+  const fmtPriceRaw = (v: number) => formatDisplayPriceRaw(v, session.symbol, priceScale);
+  const fmtQty = (q: number) => formatDisplayQty(q, session.symbol, priceScale);
   const maskDates = Boolean(session.isBlindReveal && session.status !== 'COMPLETED');
   const fmtTime = (ts: number) =>
     maskDates ? formatRelativeDayClock(ts, session.startTime, true) : formatUTC(ts);
@@ -141,9 +152,9 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
   const openEditModal = (side: OrderSide) => {
     const target = getPositionBySide(session, side);
     if (!target) return;
-    setTpInput(target.takeProfit ? String(target.takeProfit) : '');
+    setTpInput(target.takeProfit ? fmtPriceRaw(target.takeProfit) : '');
     setTpPctInput(target.takeProfitPct ?? 100);
-    setSlInput(target.stopLoss ? String(target.stopLoss) : '');
+    setSlInput(target.stopLoss ? fmtPriceRaw(target.stopLoss) : '');
     setSlPctInput(target.stopLossPct ?? 100);
     setEditError(null);
     setEditingSide(side);
@@ -152,8 +163,14 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
   const handleSaveTpSl = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingSide) return;
-    const tp = parseFloat(tpInput) > 0 ? parseFloat(tpInput) : undefined;
-    const sl = parseFloat(slInput) > 0 ? parseFloat(slInput) : undefined;
+    const tp =
+      parseFloat(tpInput) > 0
+        ? toRealPrice(parseFloat(tpInput), priceScale, session.symbol)
+        : undefined;
+    const sl =
+      parseFloat(slInput) > 0
+        ? toRealPrice(parseFloat(slInput), priceScale, session.symbol)
+        : undefined;
     const err = onUpdateTpSl(
       tp,
       sl,
@@ -189,12 +206,12 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
 
   const openEditOrderModal = (ord: LimitOrder) => {
     setEditOrderId(ord.id);
-    setEditOrdPriceStr(ord.price.toFixed(assetSpec.priceDecimals));
-    setEditOrdSizeStr(String(ord.size));
+    setEditOrdPriceStr(fmtPriceRaw(ord.price));
+    setEditOrdSizeStr(isIndexed ? fmtQty(ord.size) : String(ord.size));
     setEditOrdLev(ord.leverage);
-    setEditOrdTpStr(ord.takeProfit ? String(ord.takeProfit) : '');
+    setEditOrdTpStr(ord.takeProfit ? fmtPriceRaw(ord.takeProfit) : '');
     setEditOrdTpPct(ord.takeProfitPct ?? 100);
-    setEditOrdSlStr(ord.stopLoss ? String(ord.stopLoss) : '');
+    setEditOrdSlStr(ord.stopLoss ? fmtPriceRaw(ord.stopLoss) : '');
     setEditOrdSlPct(ord.stopLossPct ?? 100);
     setEditOrdError(null);
   };
@@ -215,18 +232,21 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
         .reduce((acc, o) => acc + o.size, 0);
       return Math.max(0, Number((pos.size - otherPending).toFixed(6)));
     }
-    const p = parseFloat(editOrdPriceStr) > 0 ? parseFloat(editOrdPriceStr) : editingOrder.price;
+    const pDisplay = parseFloat(editOrdPriceStr);
+    const p =
+      pDisplay > 0 ? toRealPrice(pDisplay, priceScale, session.symbol) : editingOrder.price;
     if (p <= 0) return 0;
     const availPlusOwn = computeAvailableBalance(session) + editingOrder.reservedMargin;
     return floorAssetQty((availPlusOwn * Math.max(1, editOrdLev)) / p, session.symbol);
-  }, [editingOrder, session, editOrdPriceStr, editOrdLev]);
+  }, [editingOrder, session, editOrdPriceStr, editOrdLev, priceScale]);
 
   const editOrderSliderPct = useMemo(() => {
     if (editOrderMaxSize <= 0) return 0;
-    const sz = parseFloat(editOrdSizeStr);
-    if (!(sz > 0)) return 0;
-    return Math.max(0, Math.min(100, Math.round((sz / editOrderMaxSize) * 100)));
-  }, [editOrdSizeStr, editOrderMaxSize]);
+    const rawSz = parseFloat(editOrdSizeStr);
+    if (!(rawSz > 0)) return 0;
+    const realSz = toRealQty(rawSz, priceScale, session.symbol);
+    return Math.max(0, Math.min(100, Math.round((realSz / editOrderMaxSize) * 100)));
+  }, [editOrdSizeStr, editOrderMaxSize, priceScale, session.symbol]);
 
   const handleSelectEditOrderPct = (pct: number) => {
     setEditOrdError(null);
@@ -235,24 +255,39 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
       return;
     }
     if (pct >= 100) {
-      setEditOrdSizeStr(String(Number(editOrderMaxSize.toFixed(6))));
+      setEditOrdSizeStr(
+        isIndexed ? fmtQty(editOrderMaxSize) : String(Number(editOrderMaxSize.toFixed(6)))
+      );
       return;
     }
     const qty = floorAssetQty((editOrderMaxSize * pct) / 100, session.symbol);
-    setEditOrdSizeStr(qty > 0 ? formatAssetQty(qty, session.symbol) : '');
+    setEditOrdSizeStr(qty > 0 ? fmtQty(qty) : '');
   };
 
   const handleSaveEditOrder = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingOrder) return;
-    const p = parseFloat(editOrdPriceStr);
-    const sz = parseFloat(editOrdSizeStr);
+    const pDisplay = parseFloat(editOrdPriceStr);
+    const szDisplay = parseFloat(editOrdSizeStr);
+    const p = pDisplay > 0 ? toRealPrice(pDisplay, priceScale, session.symbol) : 0;
+    const sz =
+      szDisplay > 0
+        ? editOrderSliderPct >= 100 && editOrderMaxSize > 0
+          ? editOrderMaxSize
+          : toRealQty(szDisplay, priceScale, session.symbol)
+        : 0;
     if (!(p > 0) || !(sz > 0)) {
       setEditOrdError(tr('请输入有效的委托价格与数量', 'Enter valid limit price and size'));
       return;
     }
-    const tpVal = parseFloat(editOrdTpStr) > 0 ? parseFloat(editOrdTpStr) : null;
-    const slVal = parseFloat(editOrdSlStr) > 0 ? parseFloat(editOrdSlStr) : null;
+    const tpVal =
+      parseFloat(editOrdTpStr) > 0
+        ? toRealPrice(parseFloat(editOrdTpStr), priceScale, session.symbol)
+        : null;
+    const slVal =
+      parseFloat(editOrdSlStr) > 0
+        ? toRealPrice(parseFloat(editOrdSlStr), priceScale, session.symbol)
+        : null;
     const err = onUpdateLimitOrder(editingOrder.id, {
       price: p,
       size: sz,
@@ -273,10 +308,10 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
     const target = getPositionBySide(session, side);
     if (!target) return;
     const defaultTarget = target.side === 'LONG' ? markPrice * 1.01 : markPrice * 0.99;
-    setLimitClosePriceStr(defaultTarget.toFixed(assetSpec.priceDecimals));
+    setLimitClosePriceStr(fmtPriceRaw(defaultTarget));
     const pending = getPendingReduceOnlySize(session, side);
     const rem = Math.max(0, Number((target.size - pending).toFixed(6)));
-    setLimitCloseSizeStr(rem > 0 ? String(rem) : '');
+    setLimitCloseSizeStr(rem > 0 ? (isIndexed ? fmtQty(rem) : String(rem)) : '');
     setLimitClosePct(rem > 0 ? 100 : null);
     setLimitCloseError(null);
     setLimitCloseSide(side);
@@ -290,24 +325,33 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
       return;
     }
     if (pct >= 100) {
-      setLimitCloseSizeStr(String(Number(maxClosableSize.toFixed(6))));
+      setLimitCloseSizeStr(
+        isIndexed ? fmtQty(maxClosableSize) : String(Number(maxClosableSize.toFixed(6)))
+      );
       return;
     }
     const qty = floorAssetQty((maxClosableSize * pct) / 100, session.symbol);
-    setLimitCloseSizeStr(qty > 0 ? formatAssetQty(qty, session.symbol) : '');
+    setLimitCloseSizeStr(qty > 0 ? fmtQty(qty) : '');
   };
 
   const handleApplyPriceOffsetPct = (offsetPct: number) => {
     if (markPrice <= 0) return;
     const p = markPrice * (1 + offsetPct / 100);
-    setLimitClosePriceStr(Math.max(0.01, p).toFixed(assetSpec.priceDecimals));
+    setLimitClosePriceStr(fmtPriceRaw(Math.max(0.01, p)));
   };
 
   const handleSubmitLimitClose = (e: React.FormEvent) => {
     e.preventDefault();
     if (!limitCloseSide) return;
-    const p = parseFloat(limitClosePriceStr);
-    const sz = parseFloat(limitCloseSizeStr);
+    const pDisplay = parseFloat(limitClosePriceStr);
+    const szDisplay = parseFloat(limitCloseSizeStr);
+    const p = pDisplay > 0 ? toRealPrice(pDisplay, priceScale, session.symbol) : 0;
+    const sz =
+      limitClosePct === 100 && maxClosableSize > 0
+        ? maxClosableSize
+        : szDisplay > 0
+          ? toRealQty(szDisplay, priceScale, session.symbol)
+          : 0;
     if (!(p > 0) || !(sz > 0)) {
       setLimitCloseError(tr('请输入有效的平仓价格与平仓数量', 'Enter valid close price and size'));
       return;
@@ -323,14 +367,21 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
 
   const limitClosePreview = useMemo(() => {
     if (!limitClosePos) return null;
-    const p = parseFloat(limitClosePriceStr);
-    const sz = parseFloat(limitCloseSizeStr);
+    const pDisplay = parseFloat(limitClosePriceStr);
+    const szDisplay = parseFloat(limitCloseSizeStr);
+    const p = pDisplay > 0 ? toRealPrice(pDisplay, priceScale, session.symbol) : 0;
+    const sz =
+      limitClosePct === 100 && maxClosableSize > 0
+        ? maxClosableSize
+        : szDisplay > 0
+          ? toRealQty(szDisplay, priceScale, session.symbol)
+          : 0;
     if (!(p > 0) || !(sz > 0)) return null;
     const dir = limitClosePos.side === 'LONG' ? 1 : -1;
     const gross = (p - limitClosePos.entryPrice) * sz * dir;
     const fee = p * sz * MAKER_FEE_RATE;
     return { net: gross - fee, fee };
-  }, [limitClosePos, limitClosePriceStr, limitCloseSizeStr]);
+  }, [limitClosePos, limitClosePriceStr, limitCloseSizeStr, limitClosePct, maxClosableSize, priceScale, session.symbol]);
 
   const handleSelectTab = (tab: BottomTab) => {
     setActiveTab(tab);
@@ -452,11 +503,11 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                           <b>{assetSpec.symbol}</b>
                         </td>
                         <td>
-                          {pos.size} {assetSpec.baseUnit}
+                          {fmtQty(pos.size)} {displayBaseUnit}
                           {pendingCloseSize > 0 && (
                             <small className="pending-close-hint">
                               {' '}
-                              ({tr('已挂平仓', 'Pending close')} {pendingCloseSize})
+                              ({tr('已挂平仓', 'Pending close')} {fmtQty(pendingCloseSize)})
                             </small>
                           )}
                         </td>
@@ -547,7 +598,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                     <th>{tr('挂单时间 (UTC)', 'Time (UTC)')}</th>
                     <th>{tr('委托类型 / 方向', 'Type / Side')}</th>
                     <th>{tr('委托价格', 'Price')}</th>
-                    <th>{tr(`数量 (${assetSpec.baseUnit})`, `Size (${assetSpec.baseUnit})`)}</th>
+                    <th>{tr(`数量 (${displayBaseUnit})`, `Size (${displayBaseUnit})`)}</th>
                     <th>{tr('冻结保证金', 'Reserved Margin')}</th>
                     <th>{tr('预设止盈 / 止损', 'Preset TP / SL')}</th>
                     <th>{tr('操作', 'Action')}</th>
@@ -577,7 +628,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                       </td>
                       <td>{fmtPrice(o.price)}</td>
                       <td>
-                        {o.size} {assetSpec.baseUnit}
+                        {fmtQty(o.size)} {displayBaseUnit}
                       </td>
                       <td>
                         {formatUSDT(o.reservedMargin)} {assetSpec.quoteUnit}
@@ -672,7 +723,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                         </td>
                         <td>{fmtPrice(t.price)}</td>
                         <td>
-                          {t.size} {assetSpec.baseUnit}
+                          {fmtQty(t.size)} {displayBaseUnit}
                         </td>
                         <td>
                           {formatUSDT(t.fee)} {assetSpec.quoteUnit}
@@ -763,7 +814,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                         </td>
                         <td>
                           {d.type === 'hline'
-                            ? `${fmtPrice(entryP)} ${assetSpec.quoteUnit}`
+                            ? `${fmtPrice(entryP)}${isIndexed ? '' : ` ${assetSpec.quoteUnit}`}`
                             : isRR
                               ? `E ${fmtPrice(entryP)} · TP ${fmtPrice(tpP)} · SL ${fmtPrice(slP)}${rrRatio > 0 ? ` (${rrRatio.toFixed(2)}R)` : ''}`
                               : `${fmtPrice(entryP)} → ${fmtPrice(tpP)}`}
@@ -867,8 +918,8 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
             </h3>
             <p className="mini-modal-sub">
               {tr(
-                `当前标记价：${fmtPrice(markPrice)} ${assetSpec.quoteUnit} · 持仓 ${editingPos.size} ${assetSpec.baseUnit}（支持自定义止盈/止损平仓百分比）`,
-                `Mark: ${fmtPrice(markPrice)} ${assetSpec.quoteUnit} · Size ${editingPos.size} ${assetSpec.baseUnit} (supports partial close %)`
+                `当前标记价：${fmtPrice(markPrice)}${isIndexed ? '' : ` ${assetSpec.quoteUnit}`} · 持仓 ${fmtQty(editingPos.size)} ${displayBaseUnit}（支持自定义止盈/止损平仓百分比）`,
+                `Mark: ${fmtPrice(markPrice)}${isIndexed ? '' : ` ${assetSpec.quoteUnit}`} · Size ${fmtQty(editingPos.size)} ${displayBaseUnit} (supports partial close %)`
               )}
             </p>
             <form noValidate onSubmit={handleSaveTpSl}>
@@ -876,14 +927,14 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                 <div className="field-top">
                   <label>{tr('止盈触发价 (TP)', 'Take Profit (TP)')}</label>
                   {parseFloat(tpInput) > 0 && (() => {
-                    const tpPrice = parseFloat(tpInput);
+                    const tpPrice = toRealPrice(parseFloat(tpInput), priceScale, session.symbol);
                     const qty = (editingPos.size * tpPctInput) / 100;
                     const dir = editingPos.side === 'LONG' ? 1 : -1;
                     const est = (tpPrice - editingPos.entryPrice) * qty * dir;
                     return (
                       <span className={est >= 0 ? 'text-up' : 'text-down'}>
-                        {tr(`平 ${tpPctInput}%`, `${tpPctInput}%`)} ({formatAssetQty(qty, session.symbol)}{' '}
-                        {assetSpec.baseUnit}) · {formatUSDT(est, true)} {assetSpec.quoteUnit}
+                        {tr(`平 ${tpPctInput}%`, `${tpPctInput}%`)} ({fmtQty(qty)}{' '}
+                        {displayBaseUnit}) · {formatUSDT(est, true)} {assetSpec.quoteUnit}
                       </span>
                     );
                   })()}
@@ -917,14 +968,14 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                 <div className="field-top">
                   <label>{tr('止损触发价 (SL)', 'Stop Loss (SL)')}</label>
                   {parseFloat(slInput) > 0 && (() => {
-                    const slPrice = parseFloat(slInput);
+                    const slPrice = toRealPrice(parseFloat(slInput), priceScale, session.symbol);
                     const qty = (editingPos.size * slPctInput) / 100;
                     const dir = editingPos.side === 'LONG' ? 1 : -1;
                     const est = (slPrice - editingPos.entryPrice) * qty * dir;
                     return (
                       <span className={est >= 0 ? 'text-up' : 'text-down'}>
-                        {tr(`平 ${slPctInput}%`, `${slPctInput}%`)} ({formatAssetQty(qty, session.symbol)}{' '}
-                        {assetSpec.baseUnit}) · {formatUSDT(est, true)} {assetSpec.quoteUnit}
+                        {tr(`平 ${slPctInput}%`, `${slPctInput}%`)} ({fmtQty(qty)}{' '}
+                        {displayBaseUnit}) · {formatUSDT(est, true)} {assetSpec.quoteUnit}
                       </span>
                     );
                   })()}
@@ -1097,8 +1148,14 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
 
       {/* Edit Open Limit Order Modal (Binance-style inline order modification) */}
       {editingOrder && (() => {
-        const previewPrice = parseFloat(editOrdPriceStr) > 0 ? parseFloat(editOrdPriceStr) : editingOrder.price;
-        const previewSize = parseFloat(editOrdSizeStr) > 0 ? parseFloat(editOrdSizeStr) : 0;
+        const previewPrice =
+          parseFloat(editOrdPriceStr) > 0
+            ? toRealPrice(parseFloat(editOrdPriceStr), priceScale, session.symbol)
+            : editingOrder.price;
+        const previewSize =
+          parseFloat(editOrdSizeStr) > 0
+            ? toRealQty(parseFloat(editOrdSizeStr), priceScale, session.symbol)
+            : 0;
         const previewMargin = editingOrder.reduceOnly
           ? 0
           : (previewSize * previewPrice) / Math.max(1, editOrdLev);
@@ -1121,8 +1178,8 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                 {tr('当前市价', 'Mark')} <b>{fmtPrice(markPrice)}</b> ·{' '}
                 {editingOrder.reduceOnly
                   ? tr(
-                      `最大可设平仓量 ${editOrderMaxSize} ${assetSpec.baseUnit}`,
-                      `Max closable ${editOrderMaxSize} ${assetSpec.baseUnit}`
+                      `最大可设平仓量 ${fmtQty(editOrderMaxSize)} ${displayBaseUnit}`,
+                      `Max closable ${fmtQty(editOrderMaxSize)} ${displayBaseUnit}`
                     )
                   : tr(
                       `原冻结保证金 ${formatUSDT(editingOrder.reservedMargin)} ${assetSpec.quoteUnit}`,
@@ -1134,7 +1191,9 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                 <div className="mini-field">
                   <div className="field-top">
                     <label>
-                      {tr(`委托价格 (${assetSpec.quoteUnit})`, `Limit Price (${assetSpec.quoteUnit})`)}
+                      {isIndexed
+                        ? tr('委托价格 (等比 100)', 'Limit Price (Base 100)')
+                        : tr(`委托价格 (${assetSpec.quoteUnit})`, `Limit Price (${assetSpec.quoteUnit})`)}
                     </label>
                     <span className="mini-field-hint">
                       {editingOrder.side === 'LONG'
@@ -1155,7 +1214,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
 
                 <div className="mini-field">
                   <div className="field-top">
-                    <label>{tr(`委托数量 (${assetSpec.baseUnit})`, `Order Size (${assetSpec.baseUnit})`)}</label>
+                    <label>{tr(`委托数量 (${displayBaseUnit})`, `Order Size (${displayBaseUnit})`)}</label>
                     <span className="mini-field-hint">
                       ≈ {formatUSDT(previewSize * previewPrice)} {assetSpec.quoteUnit}
                     </span>
@@ -1313,17 +1372,19 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
             <p className="mini-modal-sub">
               {tr('开仓均价', 'Entry')} <b>{fmtPrice(limitClosePos.entryPrice)}</b> ·{' '}
               {tr('当前市价', 'Mark')} <b>{fmtPrice(markPrice)}</b> ·{' '}
-              {tr('剩余可挂', 'Remaining')} <b>{maxClosableSize} {assetSpec.baseUnit}</b>
+              {tr('剩余可挂', 'Remaining')} <b>{fmtQty(maxClosableSize)} {displayBaseUnit}</b>
             </p>
 
             <form noValidate onSubmit={handleSubmitLimitClose}>
               <div className="mini-field">
                 <div className="field-top">
                   <label>
-                    {tr(
-                      `限价平仓价格 (${assetSpec.quoteUnit})`,
-                      `Close Price (${assetSpec.quoteUnit})`
-                    )}
+                    {isIndexed
+                      ? tr('限价平仓价格 (等比 100)', 'Close Price (Base 100)')
+                      : tr(
+                          `限价平仓价格 (${assetSpec.quoteUnit})`,
+                          `Close Price (${assetSpec.quoteUnit})`
+                        )}
                   </label>
                   <div className="quick-price-chips">
                     {limitClosePos.side === 'LONG' ? (
@@ -1374,8 +1435,8 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
               <div className="mini-field">
                 <label>
                   {tr(
-                    `平仓数量 (${assetSpec.baseUnit}) — 支持分批挂多笔不同价位平仓单`,
-                    `Close Size (${assetSpec.baseUnit}) — supports staggered limit close orders`
+                    `平仓数量 (${displayBaseUnit}) — 支持分批挂多笔不同价位平仓单`,
+                    `Close Size (${displayBaseUnit}) — supports staggered limit close orders`
                   )}
                 </label>
                 <input
@@ -1388,7 +1449,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                     setLimitClosePct(null);
                     setLimitCloseError(null);
                   }}
-                  placeholder={tr(`输入平仓 ${assetSpec.baseUnit} 数量`, `Enter ${assetSpec.baseUnit} size`)}
+                  placeholder={tr(`输入平仓 ${displayBaseUnit} 数量`, `Enter ${displayBaseUnit} size`)}
                 />
                 <PercentSlider
                   value={
@@ -1399,7 +1460,11 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                             0,
                             Math.min(
                               100,
-                              Math.round((parseFloat(limitCloseSizeStr) / maxClosableSize) * 100)
+                              Math.round(
+                                (toRealQty(parseFloat(limitCloseSizeStr), priceScale, session.symbol) /
+                                  maxClosableSize) *
+                                  100
+                              )
                             )
                           )
                         : 0

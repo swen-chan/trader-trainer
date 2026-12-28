@@ -39,7 +39,8 @@ import {
   Timeframe,
   TradeRecord,
 } from '../types/trading';
-import { formatAssetPrice, getAssetSpec, roundAssetPrice } from '../data/assets';
+import { formatAssetPrice, getAssetSpec, roundAssetPrice as roundRawAssetPrice } from '../data/assets';
+import { INDEXED_PRICE_DECIMALS } from '../utils/priceScale';
 import { formatRelativeDayClock } from '../data/scenarios';
 import { TradeTrajectory, buildTradeTrajectories } from '../engine/tradeTrajectories';
 import { formatUSDT, tradeActionLabel } from '../utils/format';
@@ -137,6 +138,8 @@ interface ChartPaneProps {
   /** Light mystery mode: formats X-axis & crosshair timestamps relative to sessionStartTime */
   maskDates?: boolean;
   sessionStartTime?: number;
+  /** Proportional/indexed price display mode (session start normalized to 100.00) */
+  isIndexedPrice?: boolean;
 }
 
 interface HoverLegend {
@@ -263,6 +266,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
   focusRequest,
   maskDates = false,
   sessionStartTime = 0,
+  isIndexedPrice = false,
 }) => {
   const effectiveTrajectoryMode: TradeTrajectoryMode =
     trajectoryMode ?? (showTradeTrajectories ? 'ALL' : 'OFF');
@@ -272,7 +276,23 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
   );
   const { lang, tr } = useI18n();
   const assetSpec = getAssetSpec(symbol);
-  const fmtPrice = useCallback((v: number) => formatAssetPrice(v, symbol), [symbol]);
+  const effectivePriceDecimals = isIndexedPrice ? INDEXED_PRICE_DECIMALS : assetSpec.priceDecimals;
+  const effectiveBaseUnit = isIndexedPrice ? 'U' : assetSpec.baseUnit;
+  const roundAssetPrice = useCallback(
+    (v: number, sym: MarketSymbol) =>
+      isIndexedPrice ? Number(v.toFixed(INDEXED_PRICE_DECIMALS)) : roundRawAssetPrice(v, sym),
+    [isIndexedPrice]
+  );
+  const fmtPrice = useCallback(
+    (v: number) =>
+      isIndexedPrice
+        ? v.toLocaleString('en-US', {
+            minimumFractionDigits: INDEXED_PRICE_DECIMALS,
+            maximumFractionDigits: INDEXED_PRICE_DECIMALS,
+          })
+        : formatAssetPrice(v, symbol),
+    [symbol, isIndexedPrice]
+  );
   const containerRef = useRef<HTMLDivElement | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -614,7 +634,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
     };
   }, []);
 
-  const minPriceTick = Math.pow(10, -assetSpec.priceDecimals);
+  const minPriceTick = Math.pow(10, -effectivePriceDecimals);
 
   // Convert local (x, y) pixel in chart container to { time, price, logical }
   const pixelToChartPoint = useCallback(
@@ -633,7 +653,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
         logical,
       };
     },
-    [timeframe, currentClock, symbol]
+    [timeframe, currentClock, symbol, roundAssetPrice]
   );
 
   // Resolve chart point with optional Shift 0°/45°/90° angle lock and OHLC Magnet Snap
@@ -994,7 +1014,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
     const onWinUp = () => {
       const current = pillDragRef.current;
       setPillDrag(null);
-      const minStep = Math.pow(10, -assetSpec.priceDecimals);
+      const minStep = Math.pow(10, -effectivePriceDecimals);
       if (!current || !current.moved || Math.abs(current.livePrice - current.origPrice) < minStep) {
         return;
       }
@@ -1019,21 +1039,15 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       window.removeEventListener('mousemove', onWinMove);
       window.removeEventListener('mouseup', onWinUp);
     };
-  }, [pillDrag !== null, activePositions, onUpdateTpSl, onModifyLimitOrder, symbol, assetSpec.priceDecimals]);
-
-  // Keep candlestick price scale precision in sync with selected asset (e.g., 2 decimals for Gold)
-  useEffect(() => {
-    const cs = candleSeriesRef.current;
-    if (!cs) return;
-    const prec = getAssetSpec(symbol).priceDecimals;
-    cs.applyOptions({
-      priceFormat: {
-        type: 'price',
-        precision: prec,
-        minMove: Math.pow(10, -prec),
-      },
-    });
-  }, [symbol]);
+  }, [
+    pillDrag !== null,
+    activePositions,
+    onUpdateTpSl,
+    onModifyLimitOrder,
+    symbol,
+    effectivePriceDecimals,
+    roundAssetPrice,
+  ]);
 
   // Initialize Lightweight Chart instance once per pane
   useEffect(() => {
@@ -1072,7 +1086,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       },
       rightPriceScale: {
         borderColor: '#1e2329',
-        minimumWidth: 72,
+        minimumWidth: 80,
         scaleMargins: { top: 0.08, bottom: 0.08 },
       },
       timeScale: {
@@ -1084,6 +1098,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       },
     });
 
+    const initPrec = effectivePriceDecimals;
     const candleSeries = chart.addCandlestickSeries({
       upColor: '#00d084',
       downColor: '#f04452',
@@ -1091,7 +1106,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       borderDownColor: '#f04452',
       wickUpColor: '#00d084',
       wickDownColor: '#f04452',
-      priceFormat: { type: 'price', precision: 1, minMove: 0.1 },
+      priceFormat: { type: 'price', precision: initPrec, minMove: Math.pow(10, -initPrec) },
     });
 
     chartRef.current = chart;
@@ -1170,6 +1185,35 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
     };
   }, [refreshOverlay, syncLogicalRangeFrom, syncCrosshairFrom]);
 
+  // Keep candlestick, MA & MACD price scale precision in sync with selected asset / indexed price mode
+  useEffect(() => {
+    const cs = candleSeriesRef.current;
+    if (!cs) return;
+    const prec = effectivePriceDecimals;
+    const fmt = {
+      type: 'price' as const,
+      precision: prec,
+      minMove: Math.pow(10, -prec),
+    };
+    cs.applyOptions({ priceFormat: fmt });
+    for (const maSeries of maSeriesMapRef.current.values()) {
+      maSeries.applyOptions({ priceFormat: fmt });
+    }
+    chartRef.current?.priceScale('right').applyOptions({ autoScale: true });
+    if (macdHistSeriesRef.current && macdDifSeriesRef.current && macdDeaSeriesRef.current) {
+      const macdPrec = isIndexedPrice ? 4 : 2;
+      const macdFmt = {
+        type: 'price' as const,
+        precision: macdPrec,
+        minMove: Math.pow(10, -macdPrec),
+      };
+      macdHistSeriesRef.current.applyOptions({ priceFormat: macdFmt });
+      macdDifSeriesRef.current.applyOptions({ priceFormat: macdFmt });
+      macdDeaSeriesRef.current.applyOptions({ priceFormat: macdFmt });
+      macdChartRef.current?.priceScale('right').applyOptions({ autoScale: true });
+    }
+  }, [symbol, effectivePriceDecimals, isIndexedPrice, showMacd]);
+
   // Show time-axis labels only on the bottom-most visible chart pane (Main, Volume, MACD, or RSI)
   useEffect(() => {
     chartRef.current?.timeScale().applyOptions({ visible: !showVolume && !showMacd && !showRsi });
@@ -1231,7 +1275,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       },
       rightPriceScale: {
         borderColor: '#1e2329',
-        minimumWidth: 72,
+        minimumWidth: 80,
         scaleMargins: { top: 0.22, bottom: 0.04 },
       },
       timeScale: {
@@ -1328,7 +1372,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       },
       rightPriceScale: {
         borderColor: '#1e2329',
-        minimumWidth: 72,
+        minimumWidth: 80,
         scaleMargins: { top: 0.16, bottom: 0.12 },
       },
       timeScale: {
@@ -1469,7 +1513,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       },
       rightPriceScale: {
         borderColor: '#1e2329',
-        minimumWidth: 72,
+        minimumWidth: 80,
         scaleMargins: { top: 0.14, bottom: 0.12 },
       },
       timeScale: {
@@ -1609,7 +1653,11 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           lastValueVisible: showAxisLabels,
           title: showAxisLabels ? labelTitle : '',
           crosshairMarkerVisible: false,
-          priceFormat: { type: 'price', precision: 1, minMove: 0.1 },
+          priceFormat: {
+            type: 'price',
+            precision: effectivePriceDecimals,
+            minMove: Math.pow(10, -effectivePriceDecimals),
+          },
         });
         maSeriesMapRef.current.set(ma.id, lineSeries);
       } else {
@@ -2561,7 +2609,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
           ? tr('开多', 'Open L')
           : tr('开空', 'Open S');
 
-      let metricText = `${compactOrdSize} ${assetSpec.baseUnit}`;
+      let metricText = `${compactOrdSize} ${effectiveBaseUnit}`;
       let metricTone: 'up' | 'down' | 'neutral' = 'neutral';
       const matchingPos = ord.reduceOnly
         ? activePositions.find((p) => p.side === targetPosSide)

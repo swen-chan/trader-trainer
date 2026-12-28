@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { HelpCircle } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { MacroModalViewId, MacroMonitorWidget } from './MacroMonitorWidget';
@@ -15,13 +15,18 @@ import {
   getPositionMode,
 } from '../engine/matchingEngine';
 import { MarginMode, OrderSide, OrderType, ReplaySession } from '../types/trading';
-import {
-  floorAssetQty,
-  formatAssetPrice,
-  formatAssetQty,
-  getAssetSpec,
-} from '../data/assets';
+import { floorAssetQty, getAssetSpec } from '../data/assets';
 import { formatUSDT } from '../utils/format';
+import {
+  formatDisplayPrice,
+  formatDisplayPriceRaw,
+  formatDisplayQty,
+  getDisplayBaseUnit,
+  getDisplayPriceDecimals,
+  isIndexedScale,
+  toRealPrice,
+  toRealQty,
+} from '../utils/priceScale';
 
 export interface OrderPrefillRequest {
   seq: number;
@@ -41,6 +46,8 @@ interface OrderPanelProps {
   isMobileSheet?: boolean;
   disabled: boolean;
   volQuote?: VolatilityExecutionQuote | null;
+  /** Display scale factor for Indexed Price mode (1 when real prices, 100/anchor when indexed) */
+  priceScale?: number;
   prefillOrder?: OrderPrefillRequest | null;
   onInspectMacro: (viewId: MacroModalViewId) => void;
   onChangeMarginMode: (mode: MarginMode) => string | undefined;
@@ -106,6 +113,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   isMobileSheet = false,
   disabled,
   volQuote,
+  priceScale = 1,
   prefillOrder,
   onInspectMacro,
   onChangeMarginMode,
@@ -115,7 +123,11 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
 }) => {
   const { tr } = useI18n();
   const assetSpec = getAssetSpec(session.symbol);
-  const priceDec = assetSpec.priceDecimals;
+  const isIndexed = isIndexedScale(priceScale);
+  const displayBaseUnit = getDisplayBaseUnit(session.symbol, priceScale);
+  const fmtPrice = (realP: number) => formatDisplayPrice(realP, session.symbol, priceScale);
+  const fmtPriceRaw = (realP: number) => formatDisplayPriceRaw(realP, session.symbol, priceScale);
+  const fmtQty = (realQ: number) => formatDisplayQty(realQ, session.symbol, priceScale);
   const [orderIntent, setOrderIntent] = useState<'OPEN' | 'CLOSE'>('OPEN');
   const [closePctTarget, setClosePctTarget] = useState<OrderSide>('LONG');
   const [orderType, setOrderType] = useState<OrderType>('MARKET');
@@ -150,6 +162,32 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   const effectiveCloseTarget: OrderSide =
     longPos && shortPos ? closePctTarget : longPos ? 'LONG' : 'SHORT';
 
+  const prevScaleRef = useRef<number>(priceScale);
+
+  // Convert any typed price/qty inputs smoothly when user toggles Indexed Price (Base 100) live
+  useEffect(() => {
+    const prev = prevScaleRef.current;
+    if (Math.abs(prev - priceScale) <= 1e-12) return;
+    const ratio = priceScale / prev;
+    const nextDec = getDisplayPriceDecimals(session.symbol, priceScale);
+    const rescaleStr = (s: string) => {
+      const n = parseFloat(s);
+      return Number.isFinite(n) && n > 0 ? (n * ratio).toFixed(nextDec) : s;
+    };
+    setLimitPriceStr((s) => rescaleStr(s));
+    setTpStr((s) => rescaleStr(s));
+    setSlStr((s) => rescaleStr(s));
+    if (sizeUnit === 'BASE') {
+      setSizeInputStr((s) => {
+        const n = parseFloat(s);
+        if (!Number.isFinite(n) || n <= 0) return s;
+        const realQ = toRealQty(n, prev, session.symbol);
+        return formatDisplayQty(realQ, session.symbol, priceScale);
+      });
+    }
+    prevScaleRef.current = priceScale;
+  }, [priceScale, session.symbol, sizeUnit]);
+
   // Sync from on-chart R:R tool "Fill Order" action
   useEffect(() => {
     if (!prefillOrder) return;
@@ -160,22 +198,24 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         markPrice > 0 ? Math.abs(prefillOrder.entryPrice - markPrice) / markPrice : 1;
       if (diffPct > 0.001) {
         setOrderType('LIMIT');
-        setLimitPriceStr(prefillOrder.entryPrice.toFixed(priceDec));
+        setLimitPriceStr(fmtPriceRaw(prefillOrder.entryPrice));
       } else {
         setOrderType('MARKET');
       }
     }
     if (prefillOrder.takeProfit || prefillOrder.stopLoss) {
       setWithTpSl(true);
-      setTpStr(prefillOrder.takeProfit ? prefillOrder.takeProfit.toFixed(priceDec) : '');
-      setSlStr(prefillOrder.stopLoss ? prefillOrder.stopLoss.toFixed(priceDec) : '');
+      setTpStr(prefillOrder.takeProfit ? fmtPriceRaw(prefillOrder.takeProfit) : '');
+      setSlStr(prefillOrder.stopLoss ? fmtPriceRaw(prefillOrder.stopLoss) : '');
     }
   }, [prefillOrder?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const marginMode: MarginMode = session.marginMode ?? 'ISOLATED';
   const availableBalance = useMemo(() => computeAvailableBalance(session), [session]);
-  const execPrice =
-    orderType === 'LIMIT' && parseFloat(limitPriceStr) > 0 ? parseFloat(limitPriceStr) : markPrice;
+  const parsedLimitDisplay = parseFloat(limitPriceStr) > 0 ? parseFloat(limitPriceStr) : 0;
+  const realLimitPrice =
+    parsedLimitDisplay > 0 ? toRealPrice(parsedLimitDisplay, priceScale, session.symbol) : 0;
+  const execPrice = orderType === 'LIMIT' && realLimitPrice > 0 ? realLimitPrice : markPrice;
 
   const rawInputNum = parseFloat(sizeInputStr) > 0 ? parseFloat(sizeInputStr) : 0;
   const maxClosableLong = useMemo(() => {
@@ -195,13 +235,24 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
 
   const sizeBtc = useMemo(() => {
     if (rawInputNum <= 0) return 0;
-    if (sizeUnit === 'BASE') return rawInputNum;
-    if (execPrice <= 0) return 0;
     if (reduceOnly && activePct === 100 && maxReduceOnlyBtc > 0) {
       return maxReduceOnlyBtc;
     }
+    if (sizeUnit === 'BASE') {
+      return toRealQty(rawInputNum, priceScale, session.symbol);
+    }
+    if (execPrice <= 0) return 0;
     return floorAssetQty(rawInputNum / execPrice, session.symbol);
-  }, [rawInputNum, sizeUnit, execPrice, reduceOnly, activePct, maxReduceOnlyBtc, session.symbol]);
+  }, [
+    rawInputNum,
+    sizeUnit,
+    execPrice,
+    reduceOnly,
+    activePct,
+    maxReduceOnlyBtc,
+    priceScale,
+    session.symbol,
+  ]);
 
   const notionalUsdt = sizeUnit === 'USDT' ? rawInputNum : sizeBtc * execPrice;
   const estMargin = leverage > 0 ? (sizeBtc * execPrice) / leverage : 0;
@@ -215,7 +266,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       if (nextUnit === 'USDT') {
         setSizeInputStr((sizeBtc * execPrice).toFixed(2));
       } else {
-        setSizeInputStr(sizeBtc > 0 ? formatAssetQty(sizeBtc, session.symbol) : '');
+        setSizeInputStr(sizeBtc > 0 ? fmtQty(sizeBtc) : '');
       }
     }
     setSizeUnit(nextUnit);
@@ -243,11 +294,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       if (sizeUnit === 'USDT') {
         return targetQty > 0 && execPrice > 0 ? (targetQty * execPrice).toFixed(2) : '';
       }
-      return targetQty > 0
-        ? pct >= 100
-          ? String(targetQty)
-          : formatAssetQty(targetQty, session.symbol)
-        : '';
+      return targetQty > 0 ? (pct >= 100 && !isIndexed ? String(targetQty) : fmtQty(targetQty)) : '';
     }
     if (execPrice <= 0) return '';
     const usableForMargin = availableBalance / (1 + targetLev * TAKER_FEE_RATE * 1.05);
@@ -256,7 +303,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     if (sizeUnit === 'USDT') {
       return qty > 0 ? (qty * execPrice).toFixed(2) : '';
     }
-    return qty > 0 ? formatAssetQty(qty, session.symbol) : '';
+    return qty > 0 ? fmtQty(qty) : '';
   };
 
   const handleSelectPct = (pct: number) => {
@@ -280,8 +327,14 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     return Math.max(0, Math.min(100, Math.round((estM / usableForMargin) * 100)));
   }, [activePct, sizeBtc, reduceOnly, maxReduceOnlyBtc, execPrice, availableBalance, leverage]);
 
-  const tpVal = withTpSl && parseFloat(tpStr) > 0 ? parseFloat(tpStr) : undefined;
-  const slVal = withTpSl && parseFloat(slStr) > 0 ? parseFloat(slStr) : undefined;
+  const tpVal =
+    withTpSl && parseFloat(tpStr) > 0
+      ? toRealPrice(parseFloat(tpStr), priceScale, session.symbol)
+      : undefined;
+  const slVal =
+    withTpSl && parseFloat(slStr) > 0
+      ? toRealPrice(parseFloat(slStr), priceScale, session.symbol)
+      : undefined;
 
   const handlePlace = (side: OrderSide) => {
     setErrorMsg(null);
@@ -309,14 +362,13 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         setActivePct(null);
       }
     } else {
-      const lp = parseFloat(limitPriceStr);
-      if (!(lp > 0)) {
+      if (!(realLimitPrice > 0)) {
         setErrorMsg(tr('请输入有效的限价委托价格', 'Enter a valid limit order price'));
         return;
       }
       const err = onSubmitLimit({
         side,
-        price: lp,
+        price: realLimitPrice,
         size: sizeBtc,
         leverage,
         takeProfit: reduceOnly ? undefined : tpVal,
@@ -623,7 +675,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           onClick={() => {
             setOrderType('LIMIT');
             if (!limitPriceStr && markPrice > 0) {
-              setLimitPriceStr(markPrice.toFixed(priceDec));
+              setLimitPriceStr(fmtPriceRaw(markPrice));
             }
             setErrorMsg(null);
           }}
@@ -645,7 +697,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                   setActivePct(null);
                 }}
               >
-                {tr('多', 'L')} {formatAssetQty(maxClosableLong, session.symbol)}
+                {tr('多', 'L')} {fmtQty(maxClosableLong)}
               </button>
               <button
                 type="button"
@@ -655,15 +707,15 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                   setActivePct(null);
                 }}
               >
-                {tr('空', 'S')} {formatAssetQty(maxClosableShort, session.symbol)}
+                {tr('空', 'S')} {fmtQty(maxClosableShort)}
               </button>
             </div>
           ) : (
             <strong>
               {longPos
-                ? `${tr('多仓', 'Long')} ${formatAssetQty(maxClosableLong, session.symbol)} ${assetSpec.baseUnit}`
+                ? `${tr('多仓', 'Long')} ${fmtQty(maxClosableLong)} ${displayBaseUnit}`
                 : shortPos
-                  ? `${tr('空仓', 'Short')} ${formatAssetQty(maxClosableShort, session.symbol)} ${assetSpec.baseUnit}`
+                  ? `${tr('空仓', 'Short')} ${fmtQty(maxClosableShort)} ${displayBaseUnit}`
                   : tr('当前无持仓', 'No open position')}
             </strong>
           )}
@@ -682,14 +734,16 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         <div className="order-field">
           <div className="field-top">
             <label>
-              {tr(`委托价格 (${assetSpec.quoteUnit})`, `Limit Price (${assetSpec.quoteUnit})`)}
+              {isIndexed
+                ? tr('委托价格 (等比 100)', 'Limit Price (Base 100)')
+                : tr(`委托价格 (${assetSpec.quoteUnit})`, `Limit Price (${assetSpec.quoteUnit})`)}
             </label>
             <button
               type="button"
               className="link-mini-btn"
-              onClick={() => setLimitPriceStr(markPrice.toFixed(priceDec))}
+              onClick={() => setLimitPriceStr(fmtPriceRaw(markPrice))}
             >
-              {tr('填入最新价', 'Last')} {formatAssetPrice(markPrice, session.symbol)}
+              {tr('填入最新价', 'Last')} {fmtPrice(markPrice)}
             </button>
           </div>
           <input
@@ -708,7 +762,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           <div className="field-top">
             <label>{tr('成交价格', 'Execution Price')}</label>
             <span className="mark-price-inline">
-              {tr('当前市价', 'Mark')} ≈ {formatAssetPrice(markPrice, session.symbol)}
+              {tr('当前市价', 'Mark')} ≈ {fmtPrice(markPrice)}
             </span>
           </div>
           <input
@@ -738,13 +792,13 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                 className={sizeUnit === 'BASE' ? 'active' : ''}
                 onClick={() => handleToggleSizeUnit('BASE')}
               >
-                {assetSpec.baseUnit}
+                {displayBaseUnit}
               </button>
             </div>
           </div>
           <span className="notional-hint">
             {sizeUnit === 'USDT'
-              ? `≈ ${sizeBtc > 0 ? formatAssetQty(sizeBtc, session.symbol) : (0).toFixed(assetSpec.qtyDecimals)} ${assetSpec.baseUnit}`
+              ? `≈ ${sizeBtc > 0 ? fmtQty(sizeBtc) : (0).toFixed(isIndexed ? 2 : assetSpec.qtyDecimals)} ${displayBaseUnit}`
               : `≈ ${formatUSDT(notionalUsdt)} ${assetSpec.quoteUnit}`}
           </span>
         </div>
@@ -759,10 +813,10 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
               setActivePct(null);
               setErrorMsg(null);
             }}
-            placeholder={sizeUnit === 'USDT' ? '1000.00' : (0).toFixed(assetSpec.qtyDecimals)}
+            placeholder={sizeUnit === 'USDT' ? '1000.00' : (0).toFixed(isIndexed ? 2 : assetSpec.qtyDecimals)}
           />
           <span className="size-input-suffix">
-            {sizeUnit === 'USDT' ? assetSpec.quoteUnit : assetSpec.baseUnit}
+            {sizeUnit === 'USDT' ? assetSpec.quoteUnit : displayBaseUnit}
           </span>
         </div>
         <PercentSlider
@@ -888,7 +942,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           <small>
             {reduceOnly
               ? shortPos
-                ? `${tr('可平', 'Avail')} ${formatAssetQty(maxClosableShort, session.symbol)}`
+                ? `${tr('可平', 'Avail')} ${fmtQty(maxClosableShort)}`
                 : tr('无空仓', 'No Short')
               : positionMode === 'ONE_WAY' && shortPos
                 ? tr('单向需先平空', 'Close Short first')
@@ -896,7 +950,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                     marginMode === 'CROSS' && sizeBtc <= 0
                       ? tr('输数量预估', 'Enter size')
                       : longLiq > 0
-                        ? formatAssetPrice(longLiq, session.symbol)
+                        ? fmtPrice(longLiq)
                         : tr('无强平', 'None')
                   }`}
           </small>
@@ -917,7 +971,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           <small>
             {reduceOnly
               ? longPos
-                ? `${tr('可平', 'Avail')} ${formatAssetQty(maxClosableLong, session.symbol)}`
+                ? `${tr('可平', 'Avail')} ${fmtQty(maxClosableLong)}`
                 : tr('无多仓', 'No Long')
               : positionMode === 'ONE_WAY' && longPos
                 ? tr('单向需先平多', 'Close Long first')
@@ -925,7 +979,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                     marginMode === 'CROSS' && sizeBtc <= 0
                       ? tr('输数量预估', 'Enter size')
                       : shortLiq > 0
-                        ? formatAssetPrice(shortLiq, session.symbol)
+                        ? fmtPrice(shortLiq)
                         : '--'
                   }`}
           </small>

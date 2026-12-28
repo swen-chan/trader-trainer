@@ -10784,6 +10784,12 @@ input {
   color: #fde68a;
 }
 
+.quickplay-mode-pill.is-indexed {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #bae6fd;
+}
+
 .swiss-discipline-row {
   display: flex;
   flex-direction: column;
@@ -10792,7 +10798,7 @@ input {
 
 .swiss-rules-strip {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   padding: 12px 20px;
   border-top: 1px solid var(--border-subtle);
@@ -10801,10 +10807,10 @@ input {
 
 .swiss-rules-strip .swiss-discipline-toggle {
   margin: 0;
-  padding: 9px 12px;
+  padding: 9px 11px;
 }
 
-@media (max-width: 780px) {
+@media (max-width: 960px) {
   .swiss-rules-strip {
     grid-template-columns: 1fr;
     padding: 12px 14px;
@@ -10825,6 +10831,27 @@ input {
   border-color: rgba(255, 77, 94, 0.72);
   background: rgba(255, 77, 94, 0.18);
   color: #fecaca;
+}
+
+.tool-btn.indexed-toggle-btn {
+  gap: 5px;
+}
+
+.tool-btn.indexed-toggle-btn.active {
+  border-color: rgba(56, 189, 248, 0.58);
+  background: rgba(56, 189, 248, 0.14);
+  color: #bae6fd;
+}
+
+.reveal-price-line {
+  margin: 6px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: #7dd3fc;
+}
+
+.settlement-reveal-banner.is-price-only {
+  padding: 10px 14px;
 }
 
 .slip-mult-tag {
