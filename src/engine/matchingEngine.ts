@@ -5,6 +5,7 @@ import {
   LimitOrder,
   MacroEvent,
   MarginMode,
+  MarketSymbol,
   OrderSide,
   Position,
   PositionMode,
@@ -20,6 +21,72 @@ export const MAKER_FEE_RATE = 0.0002; // 0.02%
 export const TAKER_FEE_RATE = 0.0005; // 0.05%
 export const MAINT_MARGIN_RATE = 0.004; // 0.4%
 export const WEEKEND_GAP_SECONDS = 12 * 3600; // >= 12h gap distinguishes weekend/holiday closure from 1h daily rollover
+
+export interface VolatilityExecutionQuote {
+  /** One-sided half-spread fraction (Ask = mid*(1+halfSpreadPct), Bid = mid*(1-halfSpreadPct)) */
+  halfSpreadPct: number;
+  /** Additional adverse market/stop slippage fraction */
+  slippagePct: number;
+  /** Combined adverse fraction applied to market orders (halfSpread + slippage) */
+  totalAdversePct: number;
+  /** Dynamic expansion multiplier relative to calm baseline (1.0x .. 12.0x) */
+  multiplier: number;
+  /** True when inside a high-impact macro release window (CPI / NFP / FOMC) */
+  isMacroShock: boolean;
+  /** True when volatility multiplier is significantly elevated (>= 2.2x) */
+  isHighVol: boolean;
+}
+
+const SYMBOL_SPREAD_PROFILE: Record<
+  MarketSymbol,
+  { baseSpreadBps: number; normalBarRangePct: number; maxSlippagePct: number }
+> = {
+  BTCUSDT: { baseSpreadBps: 1.0, normalBarRangePct: 0.0018, maxSlippagePct: 0.0075 },
+  XAUUSD: { baseSpreadBps: 1.2, normalBarRangePct: 0.0008, maxSlippagePct: 0.0055 },
+  US100: { baseSpreadBps: 1.0, normalBarRangePct: 0.001, maxSlippagePct: 0.0055 },
+  US500: { baseSpreadBps: 0.9, normalBarRangePct: 0.0008, maxSlippagePct: 0.005 },
+  CN50: { baseSpreadBps: 1.5, normalBarRangePct: 0.0012, maxSlippagePct: 0.006 },
+};
+
+/**
+ * Computes realistic dynamic spread & adverse slippage from the active 1-minute candle's
+ * realized range `(high - low) / open` and proximity to high-impact macro releases (CPI/NFP/FOMC).
+ */
+export function computeVolatilityExecutionCost(
+  symbol: MarketSymbol,
+  bar?: Candle | null,
+  macroEvents: MacroEvent[] = []
+): VolatilityExecutionQuote {
+  const prof = SYMBOL_SPREAD_PROFILE[symbol] ?? SYMBOL_SPREAD_PROFILE.BTCUSDT;
+  const rangePct =
+    bar && bar.open > 0 ? Math.max(0, (bar.high - bar.low) / bar.open) : 0;
+  const volRatio = rangePct > 0 ? rangePct / prof.normalBarRangePct : 1;
+  const volMult =
+    volRatio <= 1 ? 1 : Math.min(8, 1 + Math.pow(volRatio - 1, 1.25) * 1.4);
+
+  const barTime = bar?.time ?? 0;
+  const isMacroShock =
+    barTime > 0 &&
+    macroEvents.some(
+      (ev) => ev.impact >= 3 && barTime >= ev.time - 60 && barTime <= ev.time + 180
+    );
+  const macroMult = isMacroShock ? 2.2 : 1.0;
+
+  const multiplier = Number(Math.min(12, volMult * macroMult).toFixed(2));
+  const halfSpreadPct = (prof.baseSpreadBps / 10000 / 2) * multiplier;
+  const extraVolSlip = Math.max(0, rangePct - prof.normalBarRangePct) * 0.16 * macroMult;
+  const slippagePct = Math.min(prof.maxSlippagePct, halfSpreadPct * 0.6 + extraVolSlip);
+  const totalAdversePct = Math.min(prof.maxSlippagePct + halfSpreadPct, halfSpreadPct + slippagePct);
+
+  return {
+    halfSpreadPct,
+    slippagePct,
+    totalAdversePct,
+    multiplier,
+    isMacroShock,
+    isHighVol: multiplier >= 2.2,
+  };
+}
 
 export interface WeekendCloseInfo {
   closeBar: Candle;
@@ -419,6 +486,7 @@ export function applyFill(
     forcedAction?: 'TP' | 'SL' | 'LIQUIDATION';
     reduceOnly?: boolean;
     positionSide?: OrderSide;
+    slippageCost?: number;
     /** Used internally when closing the non-triggering leg during a hedged Cross liquidation */
     skipCrossWipeCap?: boolean;
   }
@@ -435,6 +503,7 @@ export function applyFill(
     stopLossPct,
     forcedAction,
     reduceOnly,
+    slippageCost,
     skipCrossWipeCap,
   } = params;
   const remainingSize = Number(params.size.toFixed(6));
@@ -518,6 +587,9 @@ export function applyFill(
       grossPnl,
       realizedPnl: netClosePnl,
       balanceAfter: session.walletBalance,
+      ...(slippageCost && slippageCost > 0
+        ? { slippageCost: Number(slippageCost.toFixed(4)) }
+        : {}),
     };
     session.trades.push(trade);
     return { trade };
@@ -583,6 +655,9 @@ export function applyFill(
       grossPnl: 0,
       realizedPnl: -fee,
       balanceAfter: session.walletBalance,
+      ...(slippageCost && slippageCost > 0
+        ? { slippageCost: Number(slippageCost.toFixed(4)) }
+        : {}),
     };
     session.trades.push(trade);
     return { trade };
@@ -634,6 +709,9 @@ export function applyFill(
     grossPnl: 0,
     realizedPnl: -fee,
     balanceAfter: session.walletBalance,
+    ...(slippageCost && slippageCost > 0
+      ? { slippageCost: Number(slippageCost.toFixed(4)) }
+      : {}),
   };
   session.trades.push(trade);
   return { trade };
@@ -652,10 +730,30 @@ export function placeMarketOrder(
     stopLossPct?: number;
     reduceOnly?: boolean;
     positionSide?: OrderSide;
+    /** Active 1m bar used when volatilitySlippageEnabled is true */
+    currentBar?: Candle | null;
+    macroEvents?: MacroEvent[];
   }
-): { session: ReplaySession; error?: string } {
+): { session: ReplaySession; error?: string; fillPrice?: number; slippageCost?: number } {
   const targetPosSide =
     params.positionSide ?? (params.reduceOnly ? oppositeSide(params.side) : params.side);
+
+  let effectiveFillPrice = params.markPrice;
+  let slippageCost = 0;
+
+  if (prevSession.volatilitySlippageEnabled && params.markPrice > 0) {
+    const quote = computeVolatilityExecutionCost(
+      prevSession.symbol,
+      params.currentBar,
+      params.macroEvents ?? []
+    );
+    const adverseDir = params.side === 'LONG' ? 1 : -1;
+    effectiveFillPrice = roundAssetPrice(
+      Math.max(0.0001, params.markPrice * (1 + adverseDir * quote.totalAdversePct)),
+      prevSession.symbol
+    );
+    slippageCost = Number((Math.abs(effectiveFillPrice - params.markPrice) * params.size).toFixed(4));
+  }
 
   if (params.reduceOnly) {
     const targetPos = getPositionBySide(prevSession, targetPosSide);
@@ -669,14 +767,14 @@ export function placeMarketOrder(
       };
     }
   } else {
-    const err = validateTpSl(targetPosSide, params.markPrice, params.takeProfit, params.stopLoss);
+    const err = validateTpSl(targetPosSide, effectiveFillPrice, params.takeProfit, params.stopLoss);
     if (err) return { session: prevSession, error: err };
   }
 
   const next = structuredClone(prevSession);
   const res = applyFill(next, {
     side: params.side,
-    price: params.markPrice,
+    price: effectiveFillPrice,
     size: params.size,
     leverage: params.leverage,
     feeRate: TAKER_FEE_RATE,
@@ -687,6 +785,7 @@ export function placeMarketOrder(
     stopLossPct: params.stopLossPct,
     reduceOnly: params.reduceOnly,
     positionSide: targetPosSide,
+    slippageCost,
   });
 
   if (res.error) {
@@ -695,7 +794,7 @@ export function placeMarketOrder(
 
   recordEquitySnapshot(next, params.markPrice);
   next.updatedAt = Date.now();
-  return { session: next };
+  return { session: next, fillPrice: effectiveFillPrice, slippageCost };
 }
 
 export function placeLimitOrder(
@@ -1136,6 +1235,9 @@ export function processMinuteBar(
   const triggers: ReplayTriggerEvent[] = [];
   const nextClock = bar.time + 60;
   const autoPause: AutoPauseConfig = session.autoPause;
+  const volQuote = session.volatilitySlippageEnabled
+    ? computeVolatilityExecutionCost(session.symbol, bar, macroEvents)
+    : null;
 
   const waypoints =
     bar.close >= bar.open
@@ -1162,13 +1264,19 @@ export function processMinuteBar(
             candidates.push({ kind: 'LIQ', price: fillP, positionSide: pos.side });
           }
         }
-        // Stop-Loss check
+        // Stop-Loss check (when volatilitySlippageEnabled is on, widened Bid/Ask spread can sweep tight stops!)
         if (pos.stopLoss && pos.stopLoss > 0) {
-          if (pos.side === 'LONG' && Math.min(curP, endP) <= pos.stopLoss) {
-            const fillP = curP <= pos.stopLoss ? curP : pos.stopLoss;
+          const halfSpread = volQuote ? volQuote.halfSpreadPct : 0;
+          if (pos.side === 'LONG' && Math.min(curP, endP) * (1 - halfSpread) <= pos.stopLoss) {
+            const curBid = curP * (1 - halfSpread);
+            const fillP = curBid <= pos.stopLoss ? curBid : pos.stopLoss;
             candidates.push({ kind: 'SL', price: fillP, positionSide: pos.side });
-          } else if (pos.side === 'SHORT' && Math.max(curP, endP) >= pos.stopLoss) {
-            const fillP = curP >= pos.stopLoss ? curP : pos.stopLoss;
+          } else if (
+            pos.side === 'SHORT' &&
+            Math.max(curP, endP) * (1 + halfSpread) >= pos.stopLoss
+          ) {
+            const curAsk = curP * (1 + halfSpread);
+            const fillP = curAsk >= pos.stopLoss ? curAsk : pos.stopLoss;
             candidates.push({ kind: 'SL', price: fillP, positionSide: pos.side });
           }
         }
@@ -1289,19 +1397,37 @@ export function processMinuteBar(
                 );
           const isPartial = triggerSize < hitPos.size - 1e-6;
           const isGapFill = Math.abs(hit.price - origSl) > 1e-4;
+          let execPrice = hit.price;
+          let slipCost = 0;
+          if (volQuote && volQuote.slippagePct > 0) {
+            const adverseDir = hitPos.side === 'LONG' ? -1 : 1;
+            const rawSlipped = hit.price * (1 + adverseDir * volQuote.slippagePct);
+            const bandLo = bar.low * 0.994;
+            const bandHi = bar.high * 1.006;
+            execPrice = roundAssetPrice(
+              Math.max(bandLo, Math.min(bandHi, rawSlipped)),
+              session.symbol
+            );
+            slipCost = Number((Math.abs(execPrice - origSl) * triggerSize).toFixed(4));
+          }
           const sideLabel = hitPos.side === 'LONG' ? msg('多仓', 'Long') : msg('空仓', 'Short');
           const pctLabelZh = isPartial ? `部分止损 (${slPct}%)` : '止损';
           const pctLabelEn = isPartial ? `Partial SL (${slPct}%)` : 'Stop Loss';
+          const slipNoteZh =
+            slipCost >= 0.01 ? `（滑点 -${slipCost.toFixed(2)} ${spec.quoteUnit}）` : '';
+          const slipNoteEn =
+            slipCost >= 0.01 ? ` (slippage -${slipCost.toFixed(2)} ${spec.quoteUnit})` : '';
           applyFill(session, {
             side: oppSide,
             positionSide: hitPos.side,
-            price: hit.price,
+            price: execPrice,
             size: triggerSize,
             leverage: hitPos.leverage,
             feeRate: TAKER_FEE_RATE,
             time: nextClock,
             forcedAction: 'SL',
             reduceOnly: true,
+            slippageCost: slipCost,
           });
           // Clear the fired SL leg on any remaining position so it does not re-trigger
           const remPos = getPositionBySide(session, hitPos.side);
@@ -1314,12 +1440,12 @@ export function processMinuteBar(
             time: nextClock,
             message: isGapFill
               ? msg(
-                  `${sideLabel}${pctLabelZh}已触发（跳空按开盘价成交）@ ${fmtP(hit.price)} ${spec.quoteUnit}（原止损 ${fmtP(origSl)}）`,
-                  `${sideLabel} ${pctLabelEn} triggered (Gap fill at open) @ ${fmtP(hit.price)} ${spec.quoteUnit} (SL ${fmtP(origSl)})`
+                  `${sideLabel}${pctLabelZh}已触发（跳空按开盘价成交）@ ${fmtP(execPrice)} ${spec.quoteUnit}（原止损 ${fmtP(origSl)}）${slipNoteZh}`,
+                  `${sideLabel} ${pctLabelEn} triggered (Gap fill at open) @ ${fmtP(execPrice)} ${spec.quoteUnit} (SL ${fmtP(origSl)})${slipNoteEn}`
                 )
               : msg(
-                  `${sideLabel}${pctLabelZh}已触发 @ ${fmtP(hit.price)} ${spec.quoteUnit}`,
-                  `${sideLabel} ${pctLabelEn} triggered @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+                  `${sideLabel}${pctLabelZh}已触发 @ ${fmtP(execPrice)} ${spec.quoteUnit}${slipNoteZh}`,
+                  `${sideLabel} ${pctLabelEn} triggered @ ${fmtP(execPrice)} ${spec.quoteUnit}${slipNoteEn}`
                 ),
             shouldPause: autoPause.onTpSl || isGapFill,
           });
@@ -1341,19 +1467,37 @@ export function processMinuteBar(
                 );
           const isPartial = triggerSize < hitPos.size - 1e-6;
           const isGapFill = Math.abs(hit.price - origTp) > 1e-4;
+          let execPrice = hit.price;
+          let slipCost = 0;
+          if (volQuote && volQuote.slippagePct > 0) {
+            const adverseDir = hitPos.side === 'LONG' ? -1 : 1;
+            const rawSlipped = hit.price * (1 + adverseDir * volQuote.slippagePct * 0.5);
+            const bandLo = bar.low * 0.994;
+            const bandHi = bar.high * 1.006;
+            execPrice = roundAssetPrice(
+              Math.max(bandLo, Math.min(bandHi, rawSlipped)),
+              session.symbol
+            );
+            slipCost = Number((Math.abs(execPrice - origTp) * triggerSize).toFixed(4));
+          }
           const sideLabel = hitPos.side === 'LONG' ? msg('多仓', 'Long') : msg('空仓', 'Short');
           const pctLabelZh = isPartial ? `部分止盈 (${tpPct}%)` : '止盈';
           const pctLabelEn = isPartial ? `Partial TP (${tpPct}%)` : 'Take Profit';
+          const slipNoteZh =
+            slipCost >= 0.01 ? `（滑点 -${slipCost.toFixed(2)} ${spec.quoteUnit}）` : '';
+          const slipNoteEn =
+            slipCost >= 0.01 ? ` (slippage -${slipCost.toFixed(2)} ${spec.quoteUnit})` : '';
           applyFill(session, {
             side: oppSide,
             positionSide: hitPos.side,
-            price: hit.price,
+            price: execPrice,
             size: triggerSize,
             leverage: hitPos.leverage,
             feeRate: TAKER_FEE_RATE,
             time: nextClock,
             forcedAction: 'TP',
             reduceOnly: true,
+            slippageCost: slipCost,
           });
           // Clear the fired TP leg on any remaining position so it does not re-trigger
           const remPos = getPositionBySide(session, hitPos.side);
@@ -1366,12 +1510,12 @@ export function processMinuteBar(
             time: nextClock,
             message: isGapFill
               ? msg(
-                  `${sideLabel}${pctLabelZh}已触发（跳空按开盘价成交）@ ${fmtP(hit.price)} ${spec.quoteUnit}`,
-                  `${sideLabel} ${pctLabelEn} triggered (Gap fill at open) @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+                  `${sideLabel}${pctLabelZh}已触发（跳空按开盘价成交）@ ${fmtP(execPrice)} ${spec.quoteUnit}${slipNoteZh}`,
+                  `${sideLabel} ${pctLabelEn} triggered (Gap fill at open) @ ${fmtP(execPrice)} ${spec.quoteUnit}${slipNoteEn}`
                 )
               : msg(
-                  `${sideLabel}${pctLabelZh}已触发 @ ${fmtP(hit.price)} ${spec.quoteUnit}`,
-                  `${sideLabel} ${pctLabelEn} triggered @ ${fmtP(hit.price)} ${spec.quoteUnit}`
+                  `${sideLabel}${pctLabelZh}已触发 @ ${fmtP(execPrice)} ${spec.quoteUnit}${slipNoteZh}`,
+                  `${sideLabel} ${pctLabelEn} triggered @ ${fmtP(execPrice)} ${spec.quoteUnit}${slipNoteEn}`
                 ),
             shouldPause: autoPause.onTpSl,
           });

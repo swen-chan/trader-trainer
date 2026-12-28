@@ -676,6 +676,14 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                         </td>
                         <td>
                           {formatUSDT(t.fee)} {assetSpec.quoteUnit}
+                          {t.slippageCost && t.slippageCost >= 0.01 && (
+                            <span
+                              className="slip-cost-pill"
+                              title={tr('波动率点差与滑点磨损', 'Volatility spread & slippage cost')}
+                            >
+                              {tr('滑点', 'Slip')} -{formatUSDT(t.slippageCost)}
+                            </span>
+                          )}
                         </td>
                         <td
                           className={

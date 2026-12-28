@@ -874,10 +874,22 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             <small>{tr('累计手续费磨损', 'Total Fees')}</small>
             <strong>{formatUSDT(stats.totalFees)} USDT</strong>
             <span>
-              {tr(
-                `共执行 ${stats.totalExecutions} 次开平仓成交`,
-                `${stats.totalExecutions} total executions`
-              )}
+              {(() => {
+                const totalSlip = session.trades.reduce(
+                  (acc, t) => acc + (t.slippageCost ?? 0),
+                  0
+                );
+                if (totalSlip >= 0.01) {
+                  return tr(
+                    `${stats.totalExecutions} 笔成交 · 滑点磨损 -${formatUSDT(totalSlip)}`,
+                    `${stats.totalExecutions} fills · Slippage -${formatUSDT(totalSlip)}`
+                  );
+                }
+                return tr(
+                  `共执行 ${stats.totalExecutions} 次开平仓成交`,
+                  `${stats.totalExecutions} total executions`
+                );
+              })()}
             </span>
           </div>
         </div>

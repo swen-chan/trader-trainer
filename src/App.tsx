@@ -92,6 +92,7 @@ import {
   cancelLimitOrder,
   computeAccountEquity,
   computeTotalUnrealizedPnl,
+  computeVolatilityExecutionCost,
   findUpcomingWeekendClose,
   getActivePositions,
   getPositionBySide,
@@ -407,6 +408,18 @@ export const App: React.FC = () => {
     return getCurrentMarkPrice(dataset.minuteBars, dataset.preWarm['5m'], effectiveClock);
   }, [dataset, activeSession, effectiveClock]);
 
+  const currentMinuteBar = useMemo(() => {
+    if (!dataset || dataset.minuteBars.length === 0) return null;
+    const idx = lowerBoundTime(dataset.minuteBars, effectiveClock);
+    if (idx > 0) return dataset.minuteBars[idx - 1];
+    return dataset.minuteBars[0] ?? null;
+  }, [dataset, effectiveClock]);
+
+  const liveVolQuote = useMemo(() => {
+    if (!activeSession) return null;
+    return computeVolatilityExecutionCost(activeSession.symbol, currentMinuteBar, macroEvents);
+  }, [activeSession?.symbol, currentMinuteBar, macroEvents]);
+
   // Opening 3.5-second rapid fly-through animation for newly created sessions
   useEffect(() => {
     if (warmupClock === null || !activeSession || !dataset) return;
@@ -458,6 +471,7 @@ export const App: React.FC = () => {
     pinnedTimeframes: Timeframe[];
     calendarEnabled: boolean;
     positionMode?: PositionMode;
+    volatilitySlippageEnabled?: boolean;
   }) => {
     setSpectatorState(null);
     const startSec = Math.floor(Date.parse(`${cfg.startDate}T00:00:00Z`) / 1000);
@@ -538,6 +552,7 @@ export const App: React.FC = () => {
         onPriceAlert: true,
         onMacroEvent: true,
       },
+      volatilitySlippageEnabled: Boolean(cfg.volatilitySlippageEnabled),
       calendarEnabled: cfg.calendarEnabled,
       notifiedMacroIds: [],
       challengeTarget: cfg.challengeTarget,
@@ -589,6 +604,7 @@ export const App: React.FC = () => {
       pinnedTimeframes: activeSession.pinnedTimeframes,
       calendarEnabled: activeSession.calendarEnabled,
       positionMode: activeSession.positionMode ?? 'HEDGE',
+      volatilitySlippageEnabled: Boolean(activeSession.volatilitySlippageEnabled),
     });
   };
 
@@ -613,6 +629,7 @@ export const App: React.FC = () => {
       pinnedTimeframes: activeSession.pinnedTimeframes,
       calendarEnabled: false,
       positionMode: activeSession.positionMode ?? 'HEDGE',
+      volatilitySlippageEnabled: Boolean(activeSession.volatilitySlippageEnabled),
     });
   };
 
@@ -2197,6 +2214,55 @@ export const App: React.FC = () => {
           >
             <Calendar size={13} /> {tr('财经日历', 'Calendar')}
           </button>
+
+          <button
+            type="button"
+            className={`tool-btn slippage-toggle-btn ${
+              activeSession.volatilitySlippageEnabled ? 'active' : ''
+            } ${
+              activeSession.volatilitySlippageEnabled &&
+              (liveVolQuote?.isHighVol || liveVolQuote?.isMacroShock)
+                ? 'is-hot'
+                : ''
+            }`}
+            onClick={(e) => {
+              const nextOn = !activeSession.volatilitySlippageEnabled;
+              setActiveSession({
+                ...activeSession,
+                volatilitySlippageEnabled: nextOn,
+              });
+              pushToast(
+                nextOn
+                  ? tr(
+                      '已开启「动态点差与波动滑点」— 剧烈波动与数据公布时点差/滑点将按振幅放大（限价单免疫）',
+                      'Volatility Spread & Slippage ON — spread & market/SL slippage scale with 1m volatility (limit orders exempt)'
+                    )
+                  : tr(
+                      '已关闭动态滑点 — 恢复理想零滑点撮合（可对比策略差异）',
+                      'Volatility Spread & Slippage OFF — zero-slippage ideal fills restored'
+                    ),
+                'info'
+              );
+              e.currentTarget.blur();
+            }}
+            title={
+              activeSession.volatilitySlippageEnabled
+                ? tr(
+                    '动态点差与波动滑点已开启（点击随时关闭）· 1m 振幅越大或出 CPI/非农数据时点差与滑点越宽，用于锤炼真实抗扫止损位',
+                    'Volatility Spread & Slippage ON (click to toggle OFF) · Spread & market/SL slippage expand on 1m spikes and macro releases'
+                  )
+                : tr(
+                    '开启「动态点差与波动滑点」· 按 1m 波动率与宏观数据发布放大点差和市价/止损滑点（盘中随时可开关对比）',
+                    'Enable Volatility Spread & Slippage · Scale spread & market/SL slippage with 1m volatility & macro shocks (toggle anytime)'
+                  )
+            }
+          >
+            <Activity size={13} />
+            <span>{tr('波动滑点', 'Slippage')}</span>
+            {activeSession.volatilitySlippageEnabled && liveVolQuote && (
+              <span className="slip-mult-tag">{liveVolQuote.multiplier.toFixed(1)}x</span>
+            )}
+          </button>
         </div>
 
         {/* Right Account Summary & Settle Button */}
@@ -2563,13 +2629,24 @@ export const App: React.FC = () => {
                   size: sizeToClose,
                   leverage: targetPos.leverage,
                   reduceOnly: true,
+                  currentBar: currentMinuteBar,
+                  macroEvents,
                 });
                 if (!res.error) {
                   setActiveSession(res.session);
+                  const fillP = res.fillPrice ?? markPrice;
+                  const slipHintZh =
+                    res.slippageCost && res.slippageCost >= 0.01
+                      ? ` · 滑点 -${formatUSDT(res.slippageCost)}`
+                      : '';
+                  const slipHintEn =
+                    res.slippageCost && res.slippageCost >= 0.01
+                      ? ` · slip -${formatUSDT(res.slippageCost)}`
+                      : '';
                   pushToast(
                     tr(
-                      `已市价平${targetPos.side === 'LONG' ? '多' : '空'} ${pct}% (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)})`,
-                      `Market closed ${pct}% ${targetPos.side === 'LONG' ? 'Long' : 'Short'} (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)})`
+                      `已市价平${targetPos.side === 'LONG' ? '多' : '空'} ${pct}% (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintZh})`,
+                      `Market closed ${pct}% ${targetPos.side === 'LONG' ? 'Long' : 'Short'} (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintEn})`
                     ),
                     'info'
                   );
@@ -2702,6 +2779,7 @@ export const App: React.FC = () => {
               weekendPause !== null ||
               activeSession.status === 'COMPLETED'
             }
+            volQuote={activeSession.volatilitySlippageEnabled ? liveVolQuote : null}
             prefillOrder={prefillOrder}
             onInspectMacro={(viewId) => setInspectedMacroAsset(viewId)}
             onChangeMarginMode={(mode: MarginMode) => {
@@ -2731,9 +2809,23 @@ export const App: React.FC = () => {
               return undefined;
             }}
             onSubmitMarket={(params) => {
-              const res = placeMarketOrder(activeSession, { ...params, markPrice });
+              const res = placeMarketOrder(activeSession, {
+                ...params,
+                markPrice,
+                currentBar: currentMinuteBar,
+                macroEvents,
+              });
               if (res.error) return res.error;
               setActiveSession(res.session);
+              const fillP = res.fillPrice ?? markPrice;
+              const slipHintZh =
+                res.slippageCost && res.slippageCost >= 0.01
+                  ? `（滑点 -${formatUSDT(res.slippageCost)}）`
+                  : '';
+              const slipHintEn =
+                res.slippageCost && res.slippageCost >= 0.01
+                  ? ` (slip -${formatUSDT(res.slippageCost)})`
+                  : '';
               const actionTextZh = params.reduceOnly
                 ? params.side === 'SHORT'
                   ? '平多'
@@ -2750,8 +2842,8 @@ export const App: React.FC = () => {
                   : 'Open Short';
               pushToast(
                 tr(
-                  `市价${actionTextZh} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)}`,
-                  `Market ${actionTextEn} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)}`
+                  `市价${actionTextZh} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintZh}`,
+                  `Market ${actionTextEn} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintEn}`
                 ),
                 'success'
               );
@@ -2902,6 +2994,7 @@ export const App: React.FC = () => {
                         weekendPause !== null ||
                         activeSession.status === 'COMPLETED'
                       }
+                      volQuote={activeSession.volatilitySlippageEnabled ? liveVolQuote : null}
                       prefillOrder={prefillOrder}
                       onInspectMacro={(viewId) => {
                         setMobileSheet('NONE');
@@ -2939,10 +3032,24 @@ export const App: React.FC = () => {
                         return undefined;
                       }}
                       onSubmitMarket={(params) => {
-                        const res = placeMarketOrder(activeSession, { ...params, markPrice });
+                        const res = placeMarketOrder(activeSession, {
+                          ...params,
+                          markPrice,
+                          currentBar: currentMinuteBar,
+                          macroEvents,
+                        });
                         if (res.error) return res.error;
                         setActiveSession(res.session);
                         setMobileSheet('NONE');
+                        const fillP = res.fillPrice ?? markPrice;
+                        const slipHintZh =
+                          res.slippageCost && res.slippageCost >= 0.01
+                            ? `（滑点 -${formatUSDT(res.slippageCost)}）`
+                            : '';
+                        const slipHintEn =
+                          res.slippageCost && res.slippageCost >= 0.01
+                            ? ` (slip -${formatUSDT(res.slippageCost)})`
+                            : '';
                         const actionTextZh = params.reduceOnly
                           ? params.side === 'SHORT'
                             ? '平多'
@@ -2959,8 +3066,8 @@ export const App: React.FC = () => {
                             : 'Open Short';
                         pushToast(
                           tr(
-                            `市价${actionTextZh} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)}`,
-                            `Market ${actionTextEn} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)}`
+                            `市价${actionTextZh} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintZh}`,
+                            `Market ${actionTextEn} ${params.size} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)}${slipHintEn}`
                           ),
                           'success'
                         );
@@ -3017,13 +3124,16 @@ export const App: React.FC = () => {
                           size: sizeToClose,
                           leverage: targetPos.leverage,
                           reduceOnly: true,
+                          currentBar: currentMinuteBar,
+                          macroEvents,
                         });
                         if (!res.error) {
                           setActiveSession(res.session);
+                          const fillP = res.fillPrice ?? markPrice;
                           pushToast(
                             tr(
-                              `已市价平${targetPos.side === 'LONG' ? '多' : '空'} ${pct}% (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)})`,
-                              `Market closed ${pct}% ${targetPos.side === 'LONG' ? 'Long' : 'Short'} (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(markPrice)})`
+                              `已市价平${targetPos.side === 'LONG' ? '多' : '空'} ${pct}% (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)})`,
+                              `Market closed ${pct}% ${targetPos.side === 'LONG' ? 'Long' : 'Short'} (${sizeToClose} ${activeAssetSpec.baseUnit} @ ${fmtActivePrice(fillP)})`
                             ),
                             'info'
                           );

@@ -10776,3 +10776,65 @@ input {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* ================= VOLATILITY SPREAD & SLIPPAGE TOGGLE ================= */
+.quickplay-mode-pill.is-slippage {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.48);
+  color: #fde68a;
+}
+
+.swiss-discipline-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tool-btn.slippage-toggle-btn {
+  gap: 5px;
+}
+
+.tool-btn.slippage-toggle-btn.active {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fde68a;
+}
+
+.tool-btn.slippage-toggle-btn.is-hot {
+  border-color: rgba(255, 77, 94, 0.72);
+  background: rgba(255, 77, 94, 0.18);
+  color: #fecaca;
+}
+
+.slip-mult-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  opacity: 0.92;
+}
+
+.order-slippage-row span {
+  color: #fbbf24;
+}
+
+.order-slippage-row b {
+  color: #fde68a;
+}
+
+.order-slippage-row.is-hot span,
+.order-slippage-row.is-hot b {
+  color: #fca5a5;
+}
+
+.slip-cost-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.36);
+  color: #fde68a;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+}

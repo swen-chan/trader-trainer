@@ -6,6 +6,7 @@ import { PercentSlider } from './PercentSlider';
 import {
   MAKER_FEE_RATE,
   TAKER_FEE_RATE,
+  VolatilityExecutionQuote,
   computeAvailableBalance,
   computeLiquidationPrice,
   getActivePositions,
@@ -39,6 +40,7 @@ interface OrderPanelProps {
   widthPx: number;
   isMobileSheet?: boolean;
   disabled: boolean;
+  volQuote?: VolatilityExecutionQuote | null;
   prefillOrder?: OrderPrefillRequest | null;
   onInspectMacro: (viewId: MacroModalViewId) => void;
   onChangeMarginMode: (mode: MarginMode) => string | undefined;
@@ -103,6 +105,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   widthPx,
   isMobileSheet = false,
   disabled,
+  volQuote,
   prefillOrder,
   onInspectMacro,
   onChangeMarginMode,
@@ -950,6 +953,18 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             {formatUSDT(estFee)} {assetSpec.quoteUnit}
           </b>
         </div>
+        {session.volatilitySlippageEnabled && volQuote && (
+          <div className={`order-slippage-row ${volQuote.isHighVol || volQuote.isMacroShock ? 'is-hot' : ''}`}>
+            <span>
+              {volQuote.isMacroShock
+                ? tr('数据窗口点差/滑点', 'Macro Shock Spread')
+                : tr('动态点差 / 滑点', 'Dynamic Spread / Slip')}
+            </span>
+            <b>
+              {volQuote.multiplier.toFixed(1)}x ({(volQuote.totalAdversePct * 100).toFixed(3)}%)
+            </b>
+          </div>
+        )}
       </div>
     </aside>
   );
