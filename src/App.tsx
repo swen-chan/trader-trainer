@@ -2616,8 +2616,8 @@ export const App: React.FC = () => {
               <span>{tr('偏好', 'Prefs')}</span>
             </button>
             {openPopover === 'PREFS' && (
-              <div className="topbar-popover prefs-popover" onClick={(e) => e.stopPropagation()}>
-                <div className="popover-title">{tr('终端交易偏好', 'Terminal Preferences')}</div>
+              <div className="dropdown-popover prefs-popover" onClick={(e) => e.stopPropagation()}>
+                <h4>{tr('终端交易偏好', 'Terminal Preferences')}</h4>
 
                 <div className="prefs-section">
                   <div className="prefs-label">{tr('涨跌配色方案', 'Market Color Palette')}</div>
