@@ -10886,3 +10886,444 @@ input {
   font-size: 10px;
   font-weight: 600;
 }
+
+/* ================= V0.8.0: CONDITIONAL ORDERS, QUICK-TRADE BAR, PREFS & PROFIT GLOW ================= */
+.order-type-tabs.is-three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.trigger-dir-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+
+.trigger-dir-tag.is-up {
+  background: var(--up-green-bg);
+  color: var(--up-green);
+}
+
+.trigger-dir-tag.is-down {
+  background: var(--down-red-bg);
+  color: var(--down-red);
+}
+
+.trigger-quick-offsets {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reduce-tag.is-trigger {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.32);
+}
+
+.close-btn-group .reverse-pos-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-color: rgba(56, 189, 248, 0.38);
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.close-btn-group .reverse-pos-btn:hover {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.65);
+}
+
+/* Draggable Chart Quick-Trade Floating Bar */
+.chart-quick-trade-bar {
+  position: absolute;
+  z-index: 26;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px 5px;
+  border-radius: 9px;
+  background: rgba(14, 17, 22, 0.92);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  user-select: none;
+}
+
+.chart-quick-trade-bar.is-hot {
+  border-color: rgba(245, 158, 11, 0.65);
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.18);
+}
+
+.qt-drag-grip {
+  width: 18px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: grab;
+  font-size: 11px;
+  letter-spacing: -1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.qt-drag-grip:active {
+  cursor: grabbing;
+  color: var(--text-primary);
+}
+
+.qt-side-btn {
+  min-width: 82px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
+  transition: transform 0.08s ease, filter 0.12s ease;
+}
+
+.qt-side-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.qt-side-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.qt-side-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.qt-side-btn.qt-buy {
+  background: var(--up-green-bg);
+  border-color: var(--up-green);
+  color: var(--up-green);
+}
+
+.qt-side-btn.qt-sell {
+  background: var(--down-red-bg);
+  border-color: var(--down-red);
+  color: var(--down-red);
+}
+
+.qt-side-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  opacity: 0.92;
+}
+
+.qt-side-price {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.qt-mid-input {
+  width: 78px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+}
+
+.qt-mid-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
+
+.qt-lev-chip {
+  border: none;
+  background: rgba(229, 169, 60, 0.16);
+  color: #fde68a;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 0 4px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.qt-lev-chip:hover {
+  background: rgba(229, 169, 60, 0.3);
+}
+
+.qt-mid-input input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  outline: none;
+  padding: 1px 0 0;
+}
+
+.qt-spread-pill {
+  align-self: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.15);
+  color: #fde68a;
+}
+
+.qt-close-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 4px;
+  align-self: center;
+}
+
+.qt-close-btn:hover {
+  color: var(--text-primary);
+}
+
+/* Terminal Preferences Popover */
+.tool-btn.prefs-toggle-btn {
+  gap: 5px;
+}
+
+.dropdown-popover.prefs-popover {
+  width: 316px;
+  right: 0;
+  left: auto;
+  padding: 13px 14px;
+  gap: 11px;
+  z-index: 90;
+}
+
+.prefs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prefs-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.palette-choice-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.palette-chip-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.palette-chip-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.palette-chip-btn.active {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--text-primary);
+}
+
+.palette-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.palette-dots i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.prefs-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.prefs-toggle-row span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.prefs-toggle-row strong {
+  font-size: 12px;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.prefs-toggle-row small {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.prefs-toggle-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--up-green);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.prefs-sound-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prefs-volume-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 2px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.prefs-volume-row input[type='range'] {
+  flex: 1;
+  accent-color: var(--up-green);
+}
+
+.prefs-volume-row b {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  min-width: 32px;
+  text-align: right;
+  color: var(--text-primary);
+}
+
+.prefs-hotkeys-box {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prefs-hotkey-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.prefs-hotkey-grid kbd {
+  display: inline-block;
+  min-width: 24px;
+  text-align: center;
+  padding: 1px 5px;
+  margin-right: 4px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+}
+
+/* Profitable Close Micro-Celebration Banner */
+.profit-burst-banner {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(14, 17, 22, 0.94);
+  border: 1px solid var(--up-green);
+  box-shadow: 0 0 28px rgba(var(--up-rgb, 0, 208, 132), 0.35), 0 8px 20px rgba(0, 0, 0, 0.45);
+  animation: profitBurstFloat 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.profit-burst-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--up-green);
+  box-shadow: 0 0 10px var(--up-green);
+}
+
+.profit-burst-banner strong {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--up-green);
+}
+
+.profit-burst-banner span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+}
+
+@keyframes profitBurstFloat {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.92);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.03);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(-50%, -4px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.98);
+  }
+}

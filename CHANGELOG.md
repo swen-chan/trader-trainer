@@ -2,6 +2,24 @@
 
 All notable changes to **Trader Trainer** will be documented in this file.
 
+## [0.8.0] - 2026-12-29
+
+**Pro Terminal Ergonomics: Conditional Breakout Orders, 1-Click Reverse & Close All, Draggable Chart Quick-Trade Bar, WebAudio FX & Custom Color Palettes** — Major execution and terminal customization upgrade bringing pro derivatives-terminal ergonomics directly to historical market replay.
+
+### Added
+- **Conditional / Breakout Trigger Orders (`Stop Market` & `Stop Limit`)**:
+  - Added a 3rd **`Stop` (`条件单`)** tab in the Order Panel that auto-detects cross-above / cross-below direction, executes either as a Market fill (with live volatility spread/slippage) or converts into a resting Limit order (with half-spread penetration), renders as a cyan dashed line on the chart, and supports direct on-chart drag editing & Indexed Base-100 scaling.
+- **1-Click Position `Reverse` & `Close All`**:
+  - Added an atomic **`Reverse` (`反手`)** button on every open position row to close 100% at market and immediately open an opposite-side position at the same leverage and size (clamped cleanly to available margin).
+  - Added a **`Close All` (`一键全平`)** button in the Positions tab header (plus `⇧⌥P` hotkey).
+- **Draggable On-Chart Quick-Trade Bar (with Live Ask/Bid Spread)**:
+  - Toggleable floating Quick-Trade widget directly on the candlestick canvas with drag-to-reposition persistence, inline notional input, clickable leverage cycle (`1x/5x/10x/20x/50x`), and live **Ask / Bid** pricing reflecting dynamic volatility spread expansion in real time.
+- **Terminal Preferences (`Prefs`): Color Palettes, Sound FX, Profit Glow & Hotkeys**:
+  - **3 Market Color Palettes**: International (`Green Up / Red Down`), Asia (`Red Up / Green Down`), and Colorblind-Safe (`Blue Up / Rose Down`), synced live across candles, volume bars, price lines, and terminal buttons.
+  - **Zero-Dependency WebAudio Sound FX**: Subtle synthesized audio cues for order placement, fills, profitable closes, stops, and alerts with mute toggle and volume slider.
+  - **Profitable Close Celebration**: Tasteful floating PnL burst banner at the top of the chart on winning closes (toggleable).
+  - **Power-User Hotkeys**: `⇧B` Quick Buy, `⇧S` Quick Sell, `⇧⌥P` Close All, alongside `Space` Play/Pause and `→` Step Bar.
+
 ## [0.7.3] - 2026-12-28
 
 **Indexed Price Mode (Base 100 · `0.0001` Precision)** — Optional proportional price normalization that maps the session start price to `100.0000`, letting experienced traders drill pure price-action structure without subconscious historical price anchoring.

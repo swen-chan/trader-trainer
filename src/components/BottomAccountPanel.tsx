@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bell, ChevronDown, ChevronUp, Crosshair, Edit3, Lock, Tag, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Bell, ChevronDown, ChevronUp, Crosshair, Edit3, Lock, Tag, Trash2 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import {
   MAKER_FEE_RATE,
@@ -51,6 +51,8 @@ interface BottomAccountPanelProps {
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
   onClosePositionPct: (pct: number, side: OrderSide) => void;
+  onReversePosition?: (side: OrderSide) => void;
+  onCloseAllPositions?: () => void;
   onPlaceLimitClose: (price: number, size: number, side: OrderSide) => string | undefined;
   onUpdateTpSl: (
     tp?: number,
@@ -82,6 +84,8 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
   isCollapsed = false,
   onToggleCollapse,
   onClosePositionPct,
+  onReversePosition,
+  onCloseAllPositions,
   onPlaceLimitClose,
   onUpdateTpSl,
   onAdjustPositionLeverage,
@@ -119,8 +123,9 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
   const [levEditVal, setLevEditVal] = useState<number>(10);
   const [levEditError, setLevEditError] = useState<string | null>(null);
 
-  // Edit Open Limit Order modal state
+  // Edit Open Limit / Conditional Order modal state
   const [editOrderId, setEditOrderId] = useState<string | null>(null);
+  const [editOrdTriggerStr, setEditOrdTriggerStr] = useState<string>('');
   const [editOrdPriceStr, setEditOrdPriceStr] = useState<string>('');
   const [editOrdSizeStr, setEditOrdSizeStr] = useState<string>('');
   const [editOrdLev, setEditOrdLev] = useState<number>(10);
@@ -206,6 +211,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
 
   const openEditOrderModal = (ord: LimitOrder) => {
     setEditOrderId(ord.id);
+    setEditOrdTriggerStr(ord.triggerPrice ? fmtPriceRaw(ord.triggerPrice) : '');
     setEditOrdPriceStr(fmtPriceRaw(ord.price));
     setEditOrdSizeStr(isIndexed ? fmtQty(ord.size) : String(ord.size));
     setEditOrdLev(ord.leverage);
@@ -267,16 +273,24 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
   const handleSaveEditOrder = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingOrder) return;
+    const isCond = Boolean(editingOrder.triggerPrice && editingOrder.triggerPrice > 0);
+    const trigDisplay = parseFloat(editOrdTriggerStr);
+    const trig = isCond && trigDisplay > 0 ? toRealPrice(trigDisplay, priceScale, session.symbol) : undefined;
     const pDisplay = parseFloat(editOrdPriceStr);
     const szDisplay = parseFloat(editOrdSizeStr);
-    const p = pDisplay > 0 ? toRealPrice(pDisplay, priceScale, session.symbol) : 0;
+    const p =
+      isCond && editingOrder.triggerExecType === 'MARKET' && trig
+        ? trig
+        : pDisplay > 0
+          ? toRealPrice(pDisplay, priceScale, session.symbol)
+          : 0;
     const sz =
       szDisplay > 0
         ? editOrderSliderPct >= 100 && editOrderMaxSize > 0
           ? editOrderMaxSize
           : toRealQty(szDisplay, priceScale, session.symbol)
         : 0;
-    if (!(p > 0) || !(sz > 0)) {
+    if (!(p > 0) || !(sz > 0) || (isCond && !(trig && trig > 0))) {
       setEditOrdError(tr('请输入有效的委托价格与数量', 'Enter valid limit price and size'));
       return;
     }
@@ -290,6 +304,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
         : null;
     const err = onUpdateLimitOrder(editingOrder.id, {
       price: p,
+      triggerPrice: trig,
       size: sz,
       leverage: editingOrder.reduceOnly ? undefined : editOrdLev,
       takeProfit: editingOrder.reduceOnly ? undefined : tpVal,
@@ -436,6 +451,15 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
         </div>
 
         <div className="bottom-tabs-right">
+          {!isCollapsed && activeTab === 'POSITION' && activePositions.length > 0 && onCloseAllPositions && (
+            <button
+              className="cancel-all-btn"
+              onClick={onCloseAllPositions}
+              title={tr('市价一键平掉当前所有持仓 (⇧⌥P)', 'Market close all open positions (⇧⌥P)')}
+            >
+              {tr('一键全平', 'Close All')}
+            </button>
+          )}
           {!isCollapsed && activeTab === 'ORDERS' && session.openOrders.length > 0 && (
             <button className="cancel-all-btn" onClick={onCancelAllOrders}>
               {tr('全部撤单', 'Cancel All')}
@@ -561,6 +585,18 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                         </td>
                         <td>
                           <div className="close-btn-group">
+                            {onReversePosition && (
+                              <button
+                                className="reverse-pos-btn"
+                                title={tr(
+                                  '一键反手：市价全平当前仓位并按同杠杆同仓位立即开反向仓',
+                                  'Reverse: close 100% at market and immediately open opposite position'
+                                )}
+                                onClick={() => onReversePosition(pos.side)}
+                              >
+                                <ArrowLeftRight size={11} /> {tr('反手', 'Reverse')}
+                              </button>
+                            )}
                             <button
                               className="limit-close-btn"
                               onClick={() => openLimitCloseModal(pos.side)}
@@ -612,21 +648,46 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                         <span
                           className={`side-pill ${o.side === 'LONG' ? 'pill-long' : 'pill-short'}`}
                         >
-                          {o.reduceOnly
-                            ? o.side === 'SHORT'
-                              ? tr('限价平多', 'Limit Close Long')
-                              : tr('限价平空', 'Limit Close Short')
-                            : `${
-                                o.side === 'LONG' ? tr('限价买多', 'Limit Long') : tr('限价卖空', 'Limit Short')
-                              } ${o.leverage}x`}
+                          {o.triggerPrice
+                            ? o.reduceOnly
+                              ? o.side === 'SHORT'
+                                ? tr('条件平多', 'Stop Close L')
+                                : tr('条件平空', 'Stop Close S')
+                              : `${
+                                  o.side === 'LONG'
+                                    ? o.triggerExecType === 'LIMIT'
+                                      ? tr('条件限价多', 'Stop Lmt L')
+                                      : tr('突破市价多', 'Stop Mkt L')
+                                    : o.triggerExecType === 'LIMIT'
+                                      ? tr('条件限价空', 'Stop Lmt S')
+                                      : tr('破位市价空', 'Stop Mkt S')
+                                } ${o.leverage}x`
+                            : o.reduceOnly
+                              ? o.side === 'SHORT'
+                                ? tr('限价平多', 'Limit Close Long')
+                                : tr('限价平空', 'Limit Close Short')
+                              : `${
+                                  o.side === 'LONG'
+                                    ? tr('限价买多', 'Limit Long')
+                                    : tr('限价卖空', 'Limit Short')
+                                } ${o.leverage}x`}
                         </span>
+                        {o.triggerPrice && (
+                          <span className="reduce-tag is-trigger">
+                            {o.triggerDirection === 'BELOW' ? '≤' : '≥'} {fmtPrice(o.triggerPrice)}
+                          </span>
+                        )}
                         {o.reduceOnly && (
                           <span className="reduce-tag">
                             {tr('只减仓 · Maker 0.02%', 'Reduce-Only · Maker 0.02%')}
                           </span>
                         )}
                       </td>
-                      <td>{fmtPrice(o.price)}</td>
+                      <td>
+                        {o.triggerPrice && o.triggerExecType === 'MARKET'
+                          ? tr(`市价 (触发 ${fmtPrice(o.triggerPrice)})`, `Market (@ ${fmtPrice(o.triggerPrice)})`)
+                          : fmtPrice(o.price)}
+                      </td>
                       <td>
                         {fmtQty(o.size)} {displayBaseUnit}
                       </td>
@@ -1188,29 +1249,53 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
               </p>
 
               <form noValidate onSubmit={handleSaveEditOrder}>
-                <div className="mini-field">
-                  <div className="field-top">
-                    <label>
-                      {isIndexed
-                        ? tr('委托价格 (等比 100)', 'Limit Price (Base 100)')
-                        : tr(`委托价格 (${assetSpec.quoteUnit})`, `Limit Price (${assetSpec.quoteUnit})`)}
-                    </label>
-                    <span className="mini-field-hint">
-                      {editingOrder.side === 'LONG'
-                        ? tr(`须低于 ${fmtPrice(markPrice)}`, `Below ${fmtPrice(markPrice)}`)
-                        : tr(`须高于 ${fmtPrice(markPrice)}`, `Above ${fmtPrice(markPrice)}`)}
-                    </span>
+                {editingOrder.triggerPrice && editingOrder.triggerPrice > 0 && (
+                  <div className="mini-field">
+                    <div className="field-top">
+                      <label>{tr('条件触发价格', 'Trigger Price')}</label>
+                      <span className="mini-field-hint">
+                        {tr(`不能等于当前市价 ${fmtPrice(markPrice)}`, `Cannot equal mark ${fmtPrice(markPrice)}`)}
+                      </span>
+                    </div>
+                    <input
+                      type="number"
+                      step="any"
+                      value={editOrdTriggerStr}
+                      onChange={(e) => {
+                        setEditOrdTriggerStr(e.target.value);
+                        setEditOrdError(null);
+                      }}
+                    />
                   </div>
-                  <input
-                    type="number"
-                    step="any"
-                    value={editOrdPriceStr}
-                    onChange={(e) => {
-                      setEditOrdPriceStr(e.target.value);
-                      setEditOrdError(null);
-                    }}
-                  />
-                </div>
+                )}
+
+                {(!editingOrder.triggerPrice || editingOrder.triggerExecType === 'LIMIT') && (
+                  <div className="mini-field">
+                    <div className="field-top">
+                      <label>
+                        {isIndexed
+                          ? tr('委托价格 (等比 100)', 'Limit Price (Base 100)')
+                          : tr(`委托价格 (${assetSpec.quoteUnit})`, `Limit Price (${assetSpec.quoteUnit})`)}
+                      </label>
+                      {!editingOrder.triggerPrice && (
+                        <span className="mini-field-hint">
+                          {editingOrder.side === 'LONG'
+                            ? tr(`须低于 ${fmtPrice(markPrice)}`, `Below ${fmtPrice(markPrice)}`)
+                            : tr(`须高于 ${fmtPrice(markPrice)}`, `Above ${fmtPrice(markPrice)}`)}
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      step="any"
+                      value={editOrdPriceStr}
+                      onChange={(e) => {
+                        setEditOrdPriceStr(e.target.value);
+                        setEditOrdError(null);
+                      }}
+                    />
+                  </div>
+                )}
 
                 <div className="mini-field">
                   <div className="field-top">

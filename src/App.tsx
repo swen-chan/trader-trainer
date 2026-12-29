@@ -18,8 +18,11 @@ import {
   Scale,
   Settings2,
   SkipForward,
+  SlidersHorizontal,
   Square,
   Swords,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
@@ -49,7 +52,16 @@ import {
 } from './data/leaderboardService';
 import { computeArchiveAnalytics } from './engine/analytics';
 import { initTelemetry, trackEvent } from './data/telemetryService';
-import { formatAssetPrice, getAssetSpec, normalizeSymbol } from './data/assets';
+import { floorAssetQty, formatAssetPrice, getAssetSpec, normalizeSymbol } from './data/assets';
+import {
+  COLOR_PALETTES,
+  ColorPaletteId,
+  TradingUiPrefs,
+  applyPaletteToDocument,
+  loadTradingUiPrefs,
+  saveTradingUiPrefs,
+} from './utils/tradingPrefs';
+import { SoundCueKind, playSoundCue } from './utils/soundFx';
 import {
   formatDisplayPrice,
   formatDisplayQty,
@@ -108,6 +120,7 @@ import {
   WEEKEND_GAP_SECONDS,
   adjustPositionLeverage,
   cancelLimitOrder,
+  closeAllPositions,
   computeAccountEquity,
   computeTotalUnrealizedPnl,
   computeVolatilityExecutionCost,
@@ -115,9 +128,11 @@ import {
   getActivePositions,
   getPositionBySide,
   isFridayPreWeekendWindow,
+  placeConditionalOrder,
   placeLimitOrder,
   placeMarketOrder,
   processMinuteBar,
+  reversePosition,
   setSessionMarginMode,
   updateLimitOrder,
   updateLimitOrderPrice,
@@ -193,7 +208,48 @@ export const App: React.FC = () => {
   const [magnetModifierHeld, setMagnetModifierHeld] = useState<boolean>(false);
   const [trajectoryMode, setTrajectoryMode] = useState<TradeTrajectoryMode>('ALL');
   const effectiveMagnetMode = resolveEffectiveMagnetMode(magnetMode, magnetModifierHeld);
-  const [openPopover, setOpenPopover] = useState<'TF' | 'IND' | 'AUTOPAUSE' | null>(null);
+  const [openPopover, setOpenPopover] = useState<'TF' | 'IND' | 'AUTOPAUSE' | 'PREFS' | null>(null);
+  const [uiPrefs, setUiPrefs] = useState<TradingUiPrefs>(() => loadTradingUiPrefs());
+  const uiPrefsRef = useRef<TradingUiPrefs>(uiPrefs);
+  uiPrefsRef.current = uiPrefs;
+  const [profitBurst, setProfitBurst] = useState<{
+    id: number;
+    pnl: number;
+    quoteUnit: string;
+  } | null>(null);
+  const profitBurstTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    applyPaletteToDocument(uiPrefs.palette);
+  }, [uiPrefs.palette]);
+
+  const updateUiPrefs = useCallback((patch: Partial<TradingUiPrefs>) => {
+    setUiPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveTradingUiPrefs(next);
+      if (patch.palette) {
+        applyPaletteToDocument(patch.palette);
+      }
+      return next;
+    });
+  }, []);
+
+  const fireSound = useCallback((kind: SoundCueKind) => {
+    const prefs = uiPrefsRef.current;
+    playSoundCue(kind, prefs.soundEnabled, prefs.soundVolume);
+  }, []);
+
+  const triggerProfitBurst = useCallback((realizedPnl: number, quoteUnit: string) => {
+    if (!uiPrefsRef.current.profitEffectEnabled || !(realizedPnl >= 1)) return;
+    if (profitBurstTimerRef.current !== null) {
+      window.clearTimeout(profitBurstTimerRef.current);
+    }
+    setProfitBurst({ id: Date.now(), pnl: realizedPnl, quoteUnit });
+    profitBurstTimerRef.current = window.setTimeout(() => {
+      setProfitBurst(null);
+      profitBurstTimerRef.current = null;
+    }, 1500);
+  }, []);
   const [prefillOrder, setPrefillOrder] = useState<OrderPrefillRequest | null>(null);
   const [weekendPause, setWeekendPause] = useState<{
     closeTime: number;
@@ -836,6 +892,18 @@ export const App: React.FC = () => {
                 ? 'success'
                 : 'info';
           pushToast(trig.message, tone);
+          if (trig.type === 'TP_HIT' || (trig.realizedPnl !== undefined && trig.realizedPnl > 0)) {
+            fireSound('PROFIT_CLOSE');
+            if (trig.realizedPnl && trig.realizedPnl > 0) {
+              triggerProfitBurst(trig.realizedPnl, spec.quoteUnit);
+            }
+          } else if (trig.type === 'SL_HIT' || trig.type === 'LIQUIDATED') {
+            fireSound('LOSS_CLOSE');
+          } else if (trig.type === 'ORDER_FILLED') {
+            fireSound('ORDER_FILLED');
+          } else if (trig.type === 'ALERT_CROSSED') {
+            fireSound('ALERT_WARN');
+          }
           if (trig.shouldPause) {
             shouldPauseNow = true;
           }
@@ -1031,6 +1099,123 @@ export const App: React.FC = () => {
     advanceMinutes(mins);
   }, [warmupClock, weekendPause, fridayAlarm, advanceMinutes]);
 
+  const handleQuickMarketOrder = useCallback(
+    (side: OrderSide, notional: number, leverage: number) => {
+      const cur = sessionRef.current;
+      if (
+        !cur ||
+        cur.status === 'COMPLETED' ||
+        warmupClock !== null ||
+        weekendPause !== null ||
+        !(markPrice > 0)
+      ) {
+        return;
+      }
+      if (!(notional > 0)) {
+        pushToast(tr('请先在快捷下单条输入有效的仓位价值', 'Enter a valid quick-order notional'), 'warn');
+        return;
+      }
+      const size = floorAssetQty(notional / markPrice, cur.symbol);
+      if (!(size > 0)) {
+        pushToast(tr('下单金额过小，请适当调高仓位价值', 'Order notional too small'), 'warn');
+        return;
+      }
+      const res = placeMarketOrder(cur, {
+        side,
+        positionSide: side,
+        markPrice,
+        size,
+        leverage,
+        reduceOnly: false,
+        currentBar: currentMinuteBar,
+        macroEvents,
+      });
+      if (res.error) {
+        fireSound('ALERT_WARN');
+        pushToast(res.error, 'warn');
+        return;
+      }
+      setActiveSession(res.session);
+      fireSound('ORDER_FILLED');
+      const scale = getPriceScaleFactor(cur, effectivePriceAnchor);
+      const fillP = res.fillPrice ?? markPrice;
+      const slipZh =
+        res.slippageCost && res.slippageCost >= 0.01
+          ? `（滑点 -${formatUSDT(res.slippageCost)}）`
+          : '';
+      const slipEn =
+        res.slippageCost && res.slippageCost >= 0.01
+          ? ` (slip -${formatUSDT(res.slippageCost)})`
+          : '';
+      pushToast(
+        tr(
+          `快捷市价${side === 'LONG' ? '开多' : '开空'} ${formatDisplayQty(size, cur.symbol, scale)} ${getDisplayBaseUnit(cur.symbol, scale)} @ ${formatDisplayPrice(fillP, cur.symbol, scale)}${slipZh}`,
+          `Quick ${side === 'LONG' ? 'Long' : 'Short'} ${formatDisplayQty(size, cur.symbol, scale)} ${getDisplayBaseUnit(cur.symbol, scale)} @ ${formatDisplayPrice(fillP, cur.symbol, scale)}${slipEn}`
+        ),
+        'success'
+      );
+    },
+    [warmupClock, weekendPause, markPrice, currentMinuteBar, macroEvents, effectivePriceAnchor, fireSound, pushToast, tr]
+  );
+
+  const handleReversePosition = useCallback(
+    (side: OrderSide) => {
+      const cur = sessionRef.current;
+      if (!cur || cur.status === 'COMPLETED' || !(markPrice > 0)) return;
+      const res = reversePosition(cur, side, markPrice, currentMinuteBar, macroEvents);
+      setActiveSession(res.session);
+      const spec = getAssetSpec(cur.symbol);
+      const scale = getPriceScaleFactor(cur, effectivePriceAnchor);
+      if (res.closeRealizedPnl && res.closeRealizedPnl > 0) {
+        fireSound('PROFIT_CLOSE');
+        triggerProfitBurst(res.closeRealizedPnl, spec.quoteUnit);
+      } else {
+        fireSound(res.error ? 'ALERT_WARN' : 'ORDER_FILLED');
+      }
+      if (res.error) {
+        pushToast(res.error, 'warn');
+        return;
+      }
+      const nextSideZh = side === 'LONG' ? '空仓' : '多仓';
+      const nextSideEn = side === 'LONG' ? 'Short' : 'Long';
+      const openP = res.openFillPrice ?? markPrice;
+      const pnlText =
+        res.closeRealizedPnl !== undefined
+          ? ` (${formatUSDT(res.closeRealizedPnl, true)} ${spec.quoteUnit})`
+          : '';
+      pushToast(
+        tr(
+          `已一键反手开${nextSideZh} ${formatDisplayQty(res.reversedSize ?? 0, cur.symbol, scale)} ${getDisplayBaseUnit(cur.symbol, scale)} @ ${formatDisplayPrice(openP, cur.symbol, scale)}${pnlText}`,
+          `Reversed into ${nextSideEn} ${formatDisplayQty(res.reversedSize ?? 0, cur.symbol, scale)} ${getDisplayBaseUnit(cur.symbol, scale)} @ ${formatDisplayPrice(openP, cur.symbol, scale)}${pnlText}`
+        ),
+        'success'
+      );
+    },
+    [markPrice, currentMinuteBar, macroEvents, effectivePriceAnchor, fireSound, triggerProfitBurst, pushToast, tr]
+  );
+
+  const handleCloseAllPositions = useCallback(() => {
+    const cur = sessionRef.current;
+    if (!cur || cur.status === 'COMPLETED' || !(markPrice > 0)) return;
+    const res = closeAllPositions(cur, markPrice, currentMinuteBar, macroEvents);
+    if (res.closedCount === 0) return;
+    setActiveSession(res.session);
+    const spec = getAssetSpec(cur.symbol);
+    if (res.totalRealizedPnl > 0) {
+      fireSound('PROFIT_CLOSE');
+      triggerProfitBurst(res.totalRealizedPnl, spec.quoteUnit);
+    } else {
+      fireSound('LOSS_CLOSE');
+    }
+    pushToast(
+      tr(
+        `已市价一键全平 ${res.closedCount} 个仓位 · 已实现盈亏 ${formatUSDT(res.totalRealizedPnl, true)} ${spec.quoteUnit}`,
+        `Closed all ${res.closedCount} position(s) at market · Realized ${formatUSDT(res.totalRealizedPnl, true)} ${spec.quoteUnit}`
+      ),
+      res.totalRealizedPnl >= 0 ? 'success' : 'info'
+    );
+  }, [markPrice, currentMinuteBar, macroEvents, fireSound, triggerProfitBurst, pushToast, tr]);
+
   useEffect(() => {
     if (!activeSession || spectatorState) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1064,6 +1249,18 @@ export const App: React.FC = () => {
         if (showCalendarPrompt || showStartGuide || weekendPause !== null || fridayAlarm !== null) return;
         e.preventDefault();
         handleStepNextBar();
+      } else if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyB') {
+        if (showCalendarPrompt || showStartGuide || weekendPause !== null || fridayAlarm !== null) return;
+        e.preventDefault();
+        handleQuickMarketOrder('LONG', uiPrefsRef.current.quickTradeNotional, uiPrefsRef.current.quickTradeLeverage);
+      } else if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyS') {
+        if (showCalendarPrompt || showStartGuide || weekendPause !== null || fridayAlarm !== null) return;
+        e.preventDefault();
+        handleQuickMarketOrder('SHORT', uiPrefsRef.current.quickTradeNotional, uiPrefsRef.current.quickTradeLeverage);
+      } else if (e.shiftKey && e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyP') {
+        if (showCalendarPrompt || showStartGuide || weekendPause !== null || fridayAlarm !== null) return;
+        e.preventDefault();
+        handleCloseAllPositions();
       } else if (e.code === 'Escape') {
         setDrawingTool('CURSOR');
         setOpenPopover(null);
@@ -1073,7 +1270,19 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeSession, spectatorState, warmupClock, weekendPause, fridayAlarm, showCalendarPrompt, showStartGuide, dontShowGuideAgain, handleStepNextBar]);
+  }, [
+    activeSession,
+    spectatorState,
+    warmupClock,
+    weekendPause,
+    fridayAlarm,
+    showCalendarPrompt,
+    showStartGuide,
+    dontShowGuideAgain,
+    handleStepNextBar,
+    handleQuickMarketOrder,
+    handleCloseAllPositions,
+  ]);
 
   // Hold Cmd (macOS) / Ctrl (Win/Linux) to temporarily invert Magnet Mode
   useEffect(() => {
@@ -2368,8 +2577,8 @@ export const App: React.FC = () => {
               pushToast(
                 nextOn
                   ? tr(
-                      '已开启「等比价格」— 开局价统一归 100.00，屏蔽真实价位记忆（结算自动揭晓）',
-                      'Indexed Price ON — start normalized to 100.00 to mask historical price memory (revealed at settlement)'
+                      '已开启「等比价格」— 开局价统一归 100.0000，屏蔽真实价位记忆（结算自动揭晓）',
+                      'Indexed Price ON — start normalized to 100.0000 to mask historical price memory (revealed at settlement)'
                     )
                   : tr(
                       '已关闭等比价格 — 恢复显示真实历史价格',
@@ -2382,18 +2591,141 @@ export const App: React.FC = () => {
             title={
               isIndexedPrice
                 ? tr(
-                    '等比价格已开启（点击随时切回真实价）· 开局价统一映射为 100.00，按比例缩放走势与仓位单位，结算揭晓真实价位',
-                    'Indexed Price ON (click to show real prices) · Session start normalized to 100.00, scaling chart & units proportionally until settlement reveal'
+                    '等比价格已开启（点击随时切回真实价）· 开局价统一映射为 100.0000，按比例缩放走势与仓位单位，结算揭晓真实价位',
+                    'Indexed Price ON (click to show real prices) · Session start normalized to 100.0000, scaling chart & units proportionally until settlement reveal'
                   )
                 : tr(
-                    '开启「等比价格」· 将开局价格统一归为 100.00，专注裸 K 结构训练，避免靠价位背出历史走势',
-                    'Enable Indexed Price · Normalize session start to 100.00 for pure price-action drills without historical price anchoring'
+                    '开启「等比价格」· 将开局价格统一归为 100.0000，专注裸 K 结构训练，避免靠价位背出历史走势',
+                    'Enable Indexed Price · Normalize session start to 100.0000 for pure price-action drills without historical price anchoring'
                   )
             }
           >
             <Scale size={13} />
             <span>{tr('等比 100', 'Base 100')}</span>
           </button>
+
+          {/* Terminal Preferences Popover (Color Palette, Chart Quick Trade, Sound FX, Profit Glow, Hotkeys) */}
+          <div className="popover-anchor">
+            <button
+              type="button"
+              className={`tool-btn prefs-toggle-btn ${openPopover === 'PREFS' || uiPrefs.showQuickTradeBar ? 'active' : ''}`}
+              onClick={() => setOpenPopover((p) => (p === 'PREFS' ? null : 'PREFS'))}
+              title={tr('终端偏好：涨跌配色、图上快捷下单条、音效与快捷键', 'Terminal Prefs: Palette, Quick Trade bar, Sound FX & Hotkeys')}
+            >
+              <SlidersHorizontal size={13} />
+              <span>{tr('偏好', 'Prefs')}</span>
+            </button>
+            {openPopover === 'PREFS' && (
+              <div className="dropdown-popover prefs-popover" onClick={(e) => e.stopPropagation()}>
+                <h4>{tr('终端交易偏好', 'Terminal Preferences')}</h4>
+
+                <div className="prefs-section">
+                  <div className="prefs-label">{tr('涨跌配色方案', 'Market Color Palette')}</div>
+                  <div className="palette-choice-row">
+                    {(
+                      [
+                        { id: 'GREEN_UP', zh: '绿涨红跌', en: 'Green / Red' },
+                        { id: 'RED_UP', zh: '红涨绿跌', en: 'Red / Green' },
+                        { id: 'BLUE_UP', zh: '蓝涨粉跌', en: 'Blue / Rose' },
+                      ] as { id: ColorPaletteId; zh: string; en: string }[]
+                    ).map((opt) => {
+                      const p = COLOR_PALETTES[opt.id];
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`palette-chip-btn ${uiPrefs.palette === opt.id ? 'active' : ''}`}
+                          onClick={() => updateUiPrefs({ palette: opt.id })}
+                        >
+                          <span className="palette-dots">
+                            <i style={{ background: p.up }} />
+                            <i style={{ background: p.down }} />
+                          </span>
+                          <span>{tr(opt.zh, opt.en)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {!isMobile && (
+                  <label className="prefs-toggle-row">
+                    <span>
+                      <strong>{tr('K 线图悬浮快捷下单条', 'Chart Floating Quick-Trade Bar')}</strong>
+                      <small>
+                        {tr('可自由拖动，直接展示实时买一/卖一动态点差', 'Draggable on-chart Buy/Sell with live Ask/Bid spread')}
+                      </small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={uiPrefs.showQuickTradeBar}
+                      onChange={(e) => updateUiPrefs({ showQuickTradeBar: e.target.checked })}
+                    />
+                  </label>
+                )}
+
+                <div className="prefs-sound-block">
+                  <label className="prefs-toggle-row">
+                    <span className="prefs-sound-title">
+                      <strong>
+                        {uiPrefs.soundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}{' '}
+                        {tr('交易操作音效', 'Trading Sound FX')}
+                      </strong>
+                      <small>{tr('下单、成交、止盈/止损轻量提示音', 'Subtle WebAudio cues on orders, fills & TP/SL')}</small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={uiPrefs.soundEnabled}
+                      onChange={(e) => {
+                        const next = e.target.checked;
+                        updateUiPrefs({ soundEnabled: next });
+                        if (next) playSoundCue('ORDER_FILLED', true, uiPrefs.soundVolume);
+                      }}
+                    />
+                  </label>
+                  {uiPrefs.soundEnabled && (
+                    <div className="prefs-volume-row">
+                      <span>{tr('音量', 'Volume')}</span>
+                      <input
+                        type="range"
+                        min={5}
+                        max={100}
+                        step={5}
+                        value={Math.round(uiPrefs.soundVolume * 100)}
+                        onChange={(e) => updateUiPrefs({ soundVolume: Number(e.target.value) / 100 })}
+                        onMouseUp={() => playSoundCue('ORDER_PLACED', true, uiPrefs.soundVolume)}
+                      />
+                      <b>{Math.round(uiPrefs.soundVolume * 100)}%</b>
+                    </div>
+                  )}
+                </div>
+
+                <label className="prefs-toggle-row">
+                  <span>
+                    <strong>{tr('盈利平仓微动效', 'Profitable Close Effect')}</strong>
+                    <small>{tr('止盈或盈利平仓时图表顶部浮现收益反馈', 'Subtle floating PnL celebration on winning closes')}</small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={uiPrefs.profitEffectEnabled}
+                    onChange={(e) => updateUiPrefs({ profitEffectEnabled: e.target.checked })}
+                  />
+                </label>
+
+                <div className="prefs-hotkeys-box">
+                  <div className="prefs-label">{tr('常用快捷键', 'Keyboard Shortcuts')}</div>
+                  <div className="prefs-hotkey-grid">
+                    <span><kbd>Space</kbd> {tr('播放/暂停', 'Play/Pause')}</span>
+                    <span><kbd>→</kbd> {tr('步进一根', 'Step Bar')}</span>
+                    <span><kbd>⇧B</kbd> {tr('快捷市价多', 'Quick Buy')}</span>
+                    <span><kbd>⇧S</kbd> {tr('快捷市价空', 'Quick Sell')}</span>
+                    <span><kbd>⇧⌥P</kbd> {tr('一键全平', 'Close All')}</span>
+                    <span><kbd>Esc</kbd> {tr('取消工具', 'Reset Tool')}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Right Account Summary & Settle Button */}
@@ -2520,6 +2852,15 @@ export const App: React.FC = () => {
                 !isMobile && activeSession.layoutMode === 'DUAL' ? 'dual' : 'single'
               }`}
             >
+            {profitBurst && (
+              <div key={profitBurst.id} className="profit-burst-banner" aria-live="polite">
+                <span className="profit-burst-dot" />
+                <strong>
+                  +{formatUSDT(profitBurst.pnl)} {profitBurst.quoteUnit}
+                </strong>
+                <span>{tr('盈利落袋', 'PROFIT LOCKED')}</span>
+              </div>
+            )}
             <ChartPane
               paneId="left"
               symbol={activeAssetSpec.symbol}
@@ -2633,6 +2974,25 @@ export const App: React.FC = () => {
               maskDates={maskBlindDates}
               sessionStartTime={activeSession.startTime}
               isIndexedPrice={isIndexedPrice}
+              colorPalette={uiPrefs.palette}
+              quickTrade={
+                !isMobile
+                  ? {
+                      enabled: uiPrefs.showQuickTradeBar,
+                      notional: uiPrefs.quickTradeNotional,
+                      leverage: uiPrefs.quickTradeLeverage,
+                      volQuote: activeSession.volatilitySlippageEnabled ? liveVolQuote : null,
+                      disabled:
+                        warmupClock !== null ||
+                        weekendPause !== null ||
+                        activeSession.status === 'COMPLETED',
+                      onChangeNotional: (n) => updateUiPrefs({ quickTradeNotional: n }),
+                      onChangeLeverage: (l) => updateUiPrefs({ quickTradeLeverage: l }),
+                      onQuickMarketOrder: handleQuickMarketOrder,
+                      onClose: () => updateUiPrefs({ showQuickTradeBar: false }),
+                    }
+                  : undefined
+              }
             />
 
             {!isMobile && activeSession.layoutMode === 'DUAL' && (
@@ -2752,6 +3112,7 @@ export const App: React.FC = () => {
                 maskDates={maskBlindDates}
                 sessionStartTime={activeSession.startTime}
                 isIndexedPrice={isIndexedPrice}
+                colorPalette={uiPrefs.palette}
               />
             )}
             </div>
@@ -2784,6 +3145,8 @@ export const App: React.FC = () => {
                 heightPx={bottomPanelHeight}
                 isCollapsed={bottomPanelCollapsed}
                 onToggleCollapse={() => setBottomPanelCollapsed((c) => !c)}
+                onReversePosition={handleReversePosition}
+                onCloseAllPositions={handleCloseAllPositions}
                 onClosePositionPct={(pct: number, side: OrderSide) => {
                 const targetPos = getPositionBySide(activeSession, side);
                 if (!targetPos) return;
@@ -2804,6 +3167,13 @@ export const App: React.FC = () => {
                 });
                 if (!res.error) {
                   setActiveSession(res.session);
+                  const lastTr = res.session.trades[res.session.trades.length - 1];
+                  if (lastTr && lastTr.realizedPnl > 0) {
+                    fireSound('PROFIT_CLOSE');
+                    triggerProfitBurst(lastTr.realizedPnl, activeAssetSpec.quoteUnit);
+                  } else {
+                    fireSound('LOSS_CLOSE');
+                  }
                   const fillP = res.fillPrice ?? markPrice;
                   const slipHintZh =
                     res.slippageCost && res.slippageCost >= 0.01
@@ -2986,8 +3356,20 @@ export const App: React.FC = () => {
                 currentBar: currentMinuteBar,
                 macroEvents,
               });
-              if (res.error) return res.error;
+              if (res.error) {
+                fireSound('ALERT_WARN');
+                return res.error;
+              }
               setActiveSession(res.session);
+              const lastMktTr = res.session.trades[res.session.trades.length - 1];
+              if (params.reduceOnly && lastMktTr && lastMktTr.realizedPnl > 0) {
+                fireSound('PROFIT_CLOSE');
+                triggerProfitBurst(lastMktTr.realizedPnl, activeAssetSpec.quoteUnit);
+              } else if (params.reduceOnly && lastMktTr && lastMktTr.realizedPnl < 0) {
+                fireSound('LOSS_CLOSE');
+              } else {
+                fireSound('ORDER_FILLED');
+              }
               const fillP = res.fillPrice ?? markPrice;
               const slipHintZh =
                 res.slippageCost && res.slippageCost >= 0.01
@@ -3027,8 +3409,12 @@ export const App: React.FC = () => {
                 currentBar: currentMinuteBar,
                 macroEvents,
               });
-              if (res.error) return res.error;
+              if (res.error) {
+                fireSound('ALERT_WARN');
+                return res.error;
+              }
               setActiveSession(res.session);
+              fireSound(res.filledImmediately ? 'ORDER_FILLED' : 'ORDER_PLACED');
               if (res.filledImmediately) {
                 const fillP = res.fillPrice ?? markPrice;
                 const slipHintZh =
@@ -3071,6 +3457,34 @@ export const App: React.FC = () => {
                   'info'
                 );
               }
+              return undefined;
+            }}
+            onSubmitConditional={(params) => {
+              const res = placeConditionalOrder(activeSession, {
+                ...params,
+                markPrice,
+              });
+              if (res.error) {
+                fireSound('ALERT_WARN');
+                return res.error;
+              }
+              setActiveSession(res.session);
+              fireSound('ORDER_PLACED');
+              pushToast(
+                tr(
+                  `已提交条件委托: 触发 ${fmtActivePrice(params.triggerPrice)} → ${
+                    params.execType === 'LIMIT' && params.limitPrice
+                      ? `限价 ${fmtActivePrice(params.limitPrice)}`
+                      : '市价'
+                  } ${params.side === 'LONG' ? '买多' : '卖空'} ${fmtActiveQty(params.size)} ${activeQtyUnit}`,
+                  `Conditional order placed: Trigger ${fmtActivePrice(params.triggerPrice)} → ${
+                    params.execType === 'LIMIT' && params.limitPrice
+                      ? `Limit ${fmtActivePrice(params.limitPrice)}`
+                      : 'Market'
+                  } ${params.side === 'LONG' ? 'Long' : 'Short'} ${fmtActiveQty(params.size)} ${activeQtyUnit}`
+                ),
+                'info'
+              );
               return undefined;
             }}
           />
@@ -3323,6 +3737,35 @@ export const App: React.FC = () => {
                         }
                         return undefined;
                       }}
+                      onSubmitConditional={(params) => {
+                        const res = placeConditionalOrder(activeSession, {
+                          ...params,
+                          markPrice,
+                        });
+                        if (res.error) {
+                          fireSound('ALERT_WARN');
+                          return res.error;
+                        }
+                        setActiveSession(res.session);
+                        setMobileSheet('NONE');
+                        fireSound('ORDER_PLACED');
+                        pushToast(
+                          tr(
+                            `已提交条件委托: 触发 ${fmtActivePrice(params.triggerPrice)} → ${
+                              params.execType === 'LIMIT' && params.limitPrice
+                                ? `限价 ${fmtActivePrice(params.limitPrice)}`
+                                : '市价'
+                            } ${params.side === 'LONG' ? '买多' : '卖空'} ${fmtActiveQty(params.size)} ${activeQtyUnit}`,
+                            `Conditional order placed: Trigger ${fmtActivePrice(params.triggerPrice)} → ${
+                              params.execType === 'LIMIT' && params.limitPrice
+                                ? `Limit ${fmtActivePrice(params.limitPrice)}`
+                                : 'Market'
+                            } ${params.side === 'LONG' ? 'Long' : 'Short'} ${fmtActiveQty(params.size)} ${activeQtyUnit}`
+                          ),
+                          'info'
+                        );
+                        return undefined;
+                      }}
                     />
                   ) : (
                     <BottomAccountPanel
@@ -3330,6 +3773,8 @@ export const App: React.FC = () => {
                       markPrice={markPrice}
                       priceScale={displayPriceScale}
                       macroEvents={macroEvents}
+                      onReversePosition={handleReversePosition}
+                      onCloseAllPositions={handleCloseAllPositions}
                       onClosePositionPct={(pct: number, side: OrderSide) => {
                         const targetPos = getPositionBySide(activeSession, side);
                         if (!targetPos) return;

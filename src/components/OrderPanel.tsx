@@ -14,7 +14,7 @@ import {
   getPositionBySide,
   getPositionMode,
 } from '../engine/matchingEngine';
-import { MarginMode, OrderSide, OrderType, ReplaySession } from '../types/trading';
+import { MarginMode, OrderSide, OrderType, ReplaySession, TriggerExecType } from '../types/trading';
 import { floorAssetQty, getAssetSpec } from '../data/assets';
 import { formatUSDT } from '../utils/format';
 import {
@@ -75,6 +75,20 @@ interface OrderPanelProps {
     reduceOnly?: boolean;
     positionSide?: OrderSide;
   }) => string | undefined;
+  onSubmitConditional?: (params: {
+    side: OrderSide;
+    triggerPrice: number;
+    execType: TriggerExecType;
+    limitPrice?: number;
+    size: number;
+    leverage: number;
+    takeProfit?: number;
+    takeProfitPct?: number;
+    stopLoss?: number;
+    stopLossPct?: number;
+    reduceOnly?: boolean;
+    positionSide?: OrderSide;
+  }) => string | undefined;
 }
 
 const LEVERAGE_TICKS = [1, 3, 5, 10, 25, 50, 100];
@@ -120,6 +134,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   onAdjustPositionLeverage,
   onSubmitMarket,
   onSubmitLimit,
+  onSubmitConditional,
 }) => {
   const { tr } = useI18n();
   const assetSpec = getAssetSpec(session.symbol);
@@ -135,6 +150,8 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     getActivePositions(session)[0]?.leverage ?? 10
   );
   const [limitPriceStr, setLimitPriceStr] = useState<string>('');
+  const [triggerPriceStr, setTriggerPriceStr] = useState<string>('');
+  const [triggerExecType, setTriggerExecType] = useState<TriggerExecType>('MARKET');
   const [sizeUnit, setSizeUnit] = useState<OrderSizeUnit>(() => {
     try {
       const saved = localStorage.getItem('trader_trainer_size_unit');
@@ -175,6 +192,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       return Number.isFinite(n) && n > 0 ? (n * ratio).toFixed(nextDec) : s;
     };
     setLimitPriceStr((s) => rescaleStr(s));
+    setTriggerPriceStr((s) => rescaleStr(s));
     setTpStr((s) => rescaleStr(s));
     setSlStr((s) => rescaleStr(s));
     if (sizeUnit === 'BASE') {
@@ -215,7 +233,19 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   const parsedLimitDisplay = parseFloat(limitPriceStr) > 0 ? parseFloat(limitPriceStr) : 0;
   const realLimitPrice =
     parsedLimitDisplay > 0 ? toRealPrice(parsedLimitDisplay, priceScale, session.symbol) : 0;
-  const execPrice = orderType === 'LIMIT' && realLimitPrice > 0 ? realLimitPrice : markPrice;
+  const parsedTriggerDisplay = parseFloat(triggerPriceStr) > 0 ? parseFloat(triggerPriceStr) : 0;
+  const realTriggerPrice =
+    parsedTriggerDisplay > 0 ? toRealPrice(parsedTriggerDisplay, priceScale, session.symbol) : 0;
+  const execPrice =
+    orderType === 'LIMIT' && realLimitPrice > 0
+      ? realLimitPrice
+      : orderType === 'TRIGGER'
+        ? triggerExecType === 'LIMIT' && realLimitPrice > 0
+          ? realLimitPrice
+          : realTriggerPrice > 0
+            ? realTriggerPrice
+            : markPrice
+        : markPrice;
 
   const rawInputNum = parseFloat(sizeInputStr) > 0 ? parseFloat(sizeInputStr) : 0;
   const maxClosableLong = useMemo(() => {
@@ -256,7 +286,10 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
 
   const notionalUsdt = sizeUnit === 'USDT' ? rawInputNum : sizeBtc * execPrice;
   const estMargin = leverage > 0 ? (sizeBtc * execPrice) / leverage : 0;
-  const feeRate = orderType === 'LIMIT' ? MAKER_FEE_RATE : TAKER_FEE_RATE;
+  const feeRate =
+    orderType === 'LIMIT' || (orderType === 'TRIGGER' && triggerExecType === 'LIMIT')
+      ? MAKER_FEE_RATE
+      : TAKER_FEE_RATE;
   const estFee = sizeBtc * execPrice * feeRate;
 
   const handleToggleSizeUnit = (nextUnit: OrderSizeUnit) => {
@@ -346,6 +379,35 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     if (orderType === 'MARKET') {
       const err = onSubmitMarket({
         side,
+        size: sizeBtc,
+        leverage,
+        takeProfit: reduceOnly ? undefined : tpVal,
+        takeProfitPct: reduceOnly || !tpVal ? undefined : tpPct,
+        stopLoss: reduceOnly ? undefined : slVal,
+        stopLossPct: reduceOnly || !slVal ? undefined : slPct,
+        reduceOnly,
+        positionSide: targetPosSide,
+      });
+      if (err) {
+        setErrorMsg(err);
+      } else {
+        setSizeInputStr('');
+        setActivePct(null);
+      }
+    } else if (orderType === 'TRIGGER') {
+      if (!(realTriggerPrice > 0)) {
+        setErrorMsg(tr('请输入有效的条件触发价格', 'Enter a valid trigger price'));
+        return;
+      }
+      if (triggerExecType === 'LIMIT' && !(realLimitPrice > 0)) {
+        setErrorMsg(tr('请输入有效的触发后限价委托价格', 'Enter a valid execution limit price'));
+        return;
+      }
+      const err = onSubmitConditional?.({
+        side,
+        triggerPrice: realTriggerPrice,
+        execType: triggerExecType,
+        limitPrice: triggerExecType === 'LIMIT' ? realLimitPrice : undefined,
         size: sizeBtc,
         leverage,
         takeProfit: reduceOnly ? undefined : tpVal,
@@ -658,7 +720,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       )}
 
       {/* Order Type Tabs */}
-      <div className="order-type-tabs">
+      <div className="order-type-tabs is-three">
         <button
           type="button"
           className={orderType === 'MARKET' ? 'active' : ''}
@@ -667,7 +729,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             setErrorMsg(null);
           }}
         >
-          {tr('市价委托', 'Market')}
+          {tr('市价', 'Market')}
         </button>
         <button
           type="button"
@@ -680,7 +742,24 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             setErrorMsg(null);
           }}
         >
-          {tr('限价委托', 'Limit')}
+          {tr('限价', 'Limit')}
+        </button>
+        <button
+          type="button"
+          className={orderType === 'TRIGGER' ? 'active' : ''}
+          onClick={() => {
+            setOrderType('TRIGGER');
+            if (!triggerPriceStr && markPrice > 0) {
+              setTriggerPriceStr(fmtPriceRaw(markPrice * 1.01));
+            }
+            setErrorMsg(null);
+          }}
+          title={tr(
+            '计划委托（突破追多 / 破位追空）：价格突破设定触发位后自动以市价或限价成交',
+            'Conditional / Breakout Trigger Order: fires Market or Limit order once price crosses your trigger level'
+          )}
+        >
+          {tr('条件单', 'Stop')}
         </button>
       </div>
 
@@ -729,7 +808,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         </div>
       )}
 
-      {/* Limit Price Input */}
+      {/* Price Inputs: Limit / Conditional Trigger / Market */}
       {orderType === 'LIMIT' ? (
         <div className="order-field">
           <div className="field-top">
@@ -757,6 +836,96 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             placeholder={tr('输入委托价', 'Enter price')}
           />
         </div>
+      ) : orderType === 'TRIGGER' ? (
+        <>
+          <div className="order-field">
+            <div className="field-top">
+              <label>
+                {tr('触发价格', 'Trigger Price')}
+                {realTriggerPrice > 0 && markPrice > 0 && Math.abs(realTriggerPrice - markPrice) > 1e-8 && (
+                  <span
+                    className={`trigger-dir-tag ${realTriggerPrice > markPrice ? 'is-up' : 'is-down'}`}
+                  >
+                    {realTriggerPrice > markPrice
+                      ? tr('↑ 突破触发', '↑ Cross Above')
+                      : tr('↓ 跌破触发', '↓ Cross Below')}
+                  </span>
+                )}
+              </label>
+              <div className="trigger-quick-offsets">
+                <button
+                  type="button"
+                  className="link-mini-btn"
+                  onClick={() => setTriggerPriceStr(fmtPriceRaw(markPrice * 1.01))}
+                >
+                  +1%
+                </button>
+                <button
+                  type="button"
+                  className="link-mini-btn"
+                  onClick={() => setTriggerPriceStr(fmtPriceRaw(markPrice * 0.99))}
+                >
+                  -1%
+                </button>
+              </div>
+            </div>
+            <input
+              type="number"
+              step="any"
+              value={triggerPriceStr}
+              onChange={(e) => {
+                setTriggerPriceStr(e.target.value);
+                setErrorMsg(null);
+              }}
+              placeholder={tr('输入突破/跌破触发价', 'Enter breakout / stop trigger price')}
+            />
+          </div>
+          <div className="order-field">
+            <div className="field-top">
+              <label>{tr('触发后执行', 'Execute As')}</label>
+              <div className="size-unit-toggle" role="group" aria-label={tr('触发后执行方式', 'Trigger execution type')}>
+                <button
+                  type="button"
+                  className={triggerExecType === 'MARKET' ? 'active' : ''}
+                  onClick={() => setTriggerExecType('MARKET')}
+                >
+                  {tr('市价', 'Market')}
+                </button>
+                <button
+                  type="button"
+                  className={triggerExecType === 'LIMIT' ? 'active' : ''}
+                  onClick={() => {
+                    setTriggerExecType('LIMIT');
+                    if (!limitPriceStr && triggerPriceStr) {
+                      setLimitPriceStr(triggerPriceStr);
+                    }
+                  }}
+                >
+                  {tr('限价', 'Limit')}
+                </button>
+              </div>
+            </div>
+            {triggerExecType === 'LIMIT' ? (
+              <input
+                type="number"
+                step="any"
+                value={limitPriceStr}
+                onChange={(e) => {
+                  setLimitPriceStr(e.target.value);
+                  setErrorMsg(null);
+                }}
+                placeholder={tr('输入触发后的限价挂单价', 'Limit price after trigger')}
+              />
+            ) : (
+              <input
+                type="text"
+                value={tr('触发后按市价立即吃单（支持动态滑点）', 'Fills immediately as Market upon trigger')}
+                disabled
+                className="disabled-market-input"
+              />
+            )}
+          </div>
+        </>
       ) : (
         <div className="order-field">
           <div className="field-top">
