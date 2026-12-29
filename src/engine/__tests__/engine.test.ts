@@ -3,13 +3,16 @@ import { buildTimeframeSeries, calculateMACD, calculateRSI, getBucketTime } from
 import { buildTradeTrajectories } from '../tradeTrajectories';
 import {
   adjustPositionLeverage,
+  closeAllPositions,
   computeAvailableBalance,
   computeVolatilityExecutionCost,
   findUpcomingWeekendClose,
   isFridayPreWeekendWindow,
+  placeConditionalOrder,
   placeLimitOrder,
   placeMarketOrder,
   processMinuteBar,
+  reversePosition,
   setSessionMarginMode,
   updateLimitOrder,
   updateLimitOrderPrice,
@@ -1172,5 +1175,125 @@ describe('Perpetual futures matching engine', () => {
     expect(crossingBuy.fillPrice!).toBeGreaterThan(2500);
     expect(crossingBuy.session.openOrders).toHaveLength(0);
     expect(crossingBuy.session.trades).toHaveLength(1);
+  });
+
+  it('executes Stop-Market breakout and Stop-Limit breakdown conditional orders and supports chart-drag trigger updates', () => {
+    const t0 = 1710000000;
+    let session = createMockSession(t0);
+
+    // Breakout Stop-Market Long above mark (40,000 -> trigger at 41,000)
+    const stopMkt = placeConditionalOrder(session, {
+      side: 'LONG',
+      triggerPrice: 41000,
+      execType: 'MARKET',
+      markPrice: 40000,
+      size: 0.25,
+      leverage: 10,
+      takeProfit: 44000,
+      stopLoss: 39500,
+    });
+    expect(stopMkt.error).toBeUndefined();
+    expect(stopMkt.session.openOrders).toHaveLength(1);
+    expect(stopMkt.session.openOrders[0].triggerDirection).toBe('ABOVE');
+
+    // Drag trigger price on chart to 40,800
+    const dragged = updateLimitOrderPrice(
+      stopMkt.session,
+      stopMkt.session.openOrders[0].id,
+      40800,
+      40000
+    );
+    expect(dragged.error).toBeUndefined();
+    expect(dragged.session.openOrders[0].triggerPrice).toBe(40800);
+    session = dragged.session;
+
+    // Bar stays below 40,800 -> stays pending
+    processMinuteBar(
+      session,
+      { time: t0, open: 40000, high: 40700, low: 39800, close: 40500, volume: 100 },
+      []
+    );
+    expect(session.openOrders).toHaveLength(1);
+    expect(session.position).toBeNull();
+
+    // Bar breaks above 40,800 -> triggers Stop-Market Long @ 40,800
+    const trigMkt = processMinuteBar(
+      session,
+      { time: t0 + 60, open: 40500, high: 41200, low: 40400, close: 41100, volume: 200 },
+      []
+    );
+    expect(trigMkt.some((e) => e.type === 'ORDER_FILLED')).toBe(true);
+    expect(session.openOrders).toHaveLength(0);
+    expect(session.position?.side).toBe('LONG');
+    expect(session.position?.entryPrice).toBeCloseTo(40800, 1);
+
+    // Breakdown Stop-Limit Short below mark (trigger 40,500 -> limit 40,600)
+    const stopLmt = placeConditionalOrder(session, {
+      side: 'SHORT',
+      triggerPrice: 40500,
+      execType: 'LIMIT',
+      limitPrice: 40600,
+      markPrice: 41100,
+      size: 0.2,
+      leverage: 10,
+    });
+    expect(stopLmt.error).toBeUndefined();
+    expect(stopLmt.session.openOrders[0].triggerDirection).toBe('BELOW');
+    session = stopLmt.session;
+
+    // Bar drops to 40,400 (triggers Stop-Limit) and closes at 40,450 (doesn't bounce back to 40,600)
+    // -> converts into a live resting Limit order @ 40,600!
+    processMinuteBar(
+      session,
+      { time: t0 + 120, open: 41100, high: 41150, low: 40400, close: 40450, volume: 150 },
+      []
+    );
+    expect(session.openOrders).toHaveLength(1);
+    expect(session.openOrders[0].triggerPrice).toBeUndefined();
+    expect(session.openOrders[0].price).toBe(40600);
+
+    // Next bar bounces to 40,700 -> fills the converted Limit Short @ 40,600!
+    processMinuteBar(
+      session,
+      { time: t0 + 180, open: 40450, high: 40700, low: 40400, close: 40500, volume: 120 },
+      []
+    );
+    expect(session.openOrders).toHaveLength(0);
+    expect(session.positions?.SHORT?.entryPrice).toBeCloseTo(40600, 1);
+  });
+
+  it('reverses an open position atomically and closes all positions in one call', () => {
+    const t0 = 1710000000;
+    const opened = placeMarketOrder(createMockSession(t0), {
+      side: 'LONG',
+      markPrice: 50000,
+      size: 0.5,
+      leverage: 10,
+    });
+    expect(opened.error).toBeUndefined();
+
+    // Reverse Long @ 52,000 (+$1,000 gross profit) -> closes Long & opens Short 0.5 BTC @ 52,000
+    const rev = reversePosition(opened.session, 'LONG', 52000);
+    expect(rev.error).toBeUndefined();
+    expect(rev.closeRealizedPnl!).toBeGreaterThan(900);
+    expect(rev.reversedSize).toBeCloseTo(0.5, 4);
+    expect(rev.session.positions?.LONG).toBeNull();
+    expect(rev.session.positions?.SHORT?.size).toBeCloseTo(0.5, 4);
+    expect(rev.session.positions?.SHORT?.leverage).toBe(10);
+
+    // Also add a Long leg (Hedge mode), then Close All atomically
+    const hedged = placeMarketOrder(rev.session, {
+      side: 'LONG',
+      markPrice: 51000,
+      size: 0.25,
+      leverage: 10,
+    });
+    expect(hedged.error).toBeUndefined();
+
+    const closedAll = closeAllPositions(hedged.session, 51500);
+    expect(closedAll.closedCount).toBe(2);
+    expect(closedAll.session.positions?.LONG).toBeNull();
+    expect(closedAll.session.positions?.SHORT).toBeNull();
+    expect(closedAll.session.position).toBeNull();
   });
 });

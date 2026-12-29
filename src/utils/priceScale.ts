@@ -172,6 +172,7 @@ export function scaleOpenOrders(orders: LimitOrder[], scale: number): LimitOrder
   return orders.map((o) => ({
     ...o,
     price: o.price * scale,
+    triggerPrice: o.triggerPrice ? o.triggerPrice * scale : undefined,
     size: o.size / scale,
     takeProfit: o.takeProfit ? o.takeProfit * scale : undefined,
     stopLoss: o.stopLoss ? o.stopLoss * scale : undefined,

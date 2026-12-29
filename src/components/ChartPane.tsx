@@ -41,6 +41,8 @@ import {
 } from '../types/trading';
 import { formatAssetPrice, getAssetSpec, roundAssetPrice as roundRawAssetPrice } from '../data/assets';
 import { INDEXED_PRICE_DECIMALS } from '../utils/priceScale';
+import { VolatilityExecutionQuote } from '../engine/matchingEngine';
+import { COLOR_PALETTES, ColorPaletteId } from '../utils/tradingPrefs';
 import { formatRelativeDayClock } from '../data/scenarios';
 import { TradeTrajectory, buildTradeTrajectories } from '../engine/tradeTrajectories';
 import { formatUSDT, tradeActionLabel } from '../utils/format';
@@ -101,6 +103,18 @@ export interface RRPrefillParams {
   stopLoss: number;
 }
 
+export interface ChartQuickTradeConfig {
+  enabled: boolean;
+  notional: number;
+  leverage: number;
+  volQuote?: VolatilityExecutionQuote | null;
+  disabled?: boolean;
+  onChangeNotional: (notional: number) => void;
+  onChangeLeverage: (leverage: number) => void;
+  onQuickMarketOrder: (side: OrderSide, notional: number, leverage: number) => void;
+  onClose: () => void;
+}
+
 interface ChartPaneProps {
   paneId: string;
   symbol: MarketSymbol;
@@ -140,6 +154,10 @@ interface ChartPaneProps {
   sessionStartTime?: number;
   /** Proportional/indexed price display mode (session start normalized to 100.00) */
   isIndexedPrice?: boolean;
+  /** Semantic up/down candle & overlay color palette */
+  colorPalette?: ColorPaletteId;
+  /** Optional UpsideMAX-style draggable quick-trade floating bar on chart */
+  quickTrade?: ChartQuickTradeConfig;
 }
 
 interface HoverLegend {
@@ -267,6 +285,8 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
   maskDates = false,
   sessionStartTime = 0,
   isIndexedPrice = false,
+  colorPalette = 'GREEN_UP',
+  quickTrade,
 }) => {
   const effectiveTrajectoryMode: TradeTrajectoryMode =
     trajectoryMode ?? (showTradeTrajectories ? 'ALL' : 'OFF');
@@ -275,6 +295,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
     [positions, position]
   );
   const { lang, tr } = useI18n();
+  const pal = COLOR_PALETTES[colorPalette] ?? COLOR_PALETTES.GREEN_UP;
   const assetSpec = getAssetSpec(symbol);
   const effectivePriceDecimals = isIndexedPrice ? INDEXED_PRICE_DECIMALS : assetSpec.priceDecimals;
   const effectiveBaseUnit = isIndexedPrice ? 'U' : assetSpec.baseUnit;
@@ -379,6 +400,57 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
     width: 800,
     height: 500,
   });
+  // Draggable Quick-Trade bar position (persisted in localStorage)
+  const [qtPos, setQtPos] = useState<{ x: number; y: number }>(() => {
+    try {
+      const raw = localStorage.getItem('trader_trainer_qt_pos');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { x?: number; y?: number };
+        if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+          return { x: Math.max(8, parsed.x), y: Math.max(44, parsed.y) };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return { x: 14, y: 54 };
+  });
+  const qtDragRef = useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const d = qtDragRef.current;
+      if (!d) return;
+      const maxX = Math.max(12, stageSize.width - 330);
+      const maxY = Math.max(48, stageSize.height - 64);
+      const nx = Math.max(8, Math.min(maxX, d.origX + (e.clientX - d.startX)));
+      const ny = Math.max(42, Math.min(maxY, d.origY + (e.clientY - d.startY)));
+      setQtPos({ x: nx, y: ny });
+    };
+    const onUp = () => {
+      if (!qtDragRef.current) return;
+      qtDragRef.current = null;
+      setQtPos((cur) => {
+        try {
+          localStorage.setItem('trader_trainer_qt_pos', JSON.stringify(cur));
+        } catch {
+          // ignore
+        }
+        return cur;
+      });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [stageSize.width, stageSize.height]);
   const [overlayTick, setOverlayTick] = useState(0);
 
   // Build zero-lookahead candles for this timeframe
@@ -1100,12 +1172,12 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
 
     const initPrec = effectivePriceDecimals;
     const candleSeries = chart.addCandlestickSeries({
-      upColor: '#00d084',
-      downColor: '#f04452',
-      borderUpColor: '#00d084',
-      borderDownColor: '#f04452',
-      wickUpColor: '#00d084',
-      wickDownColor: '#f04452',
+      upColor: pal.up,
+      downColor: pal.down,
+      borderUpColor: pal.up,
+      borderDownColor: pal.down,
+      wickUpColor: pal.up,
+      wickDownColor: pal.down,
       priceFormat: { type: 'price', precision: initPrec, minMove: Math.pow(10, -initPrec) },
     });
 
@@ -1195,7 +1267,15 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       precision: prec,
       minMove: Math.pow(10, -prec),
     };
-    cs.applyOptions({ priceFormat: fmt });
+    cs.applyOptions({
+      upColor: pal.up,
+      downColor: pal.down,
+      borderUpColor: pal.up,
+      borderDownColor: pal.down,
+      wickUpColor: pal.up,
+      wickDownColor: pal.down,
+      priceFormat: fmt,
+    });
     for (const maSeries of maSeriesMapRef.current.values()) {
       maSeries.applyOptions({ priceFormat: fmt });
     }
@@ -1212,7 +1292,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       macdDeaSeriesRef.current.applyOptions({ priceFormat: macdFmt });
       macdChartRef.current?.priceScale('right').applyOptions({ autoScale: true });
     }
-  }, [symbol, effectivePriceDecimals, isIndexedPrice, showMacd]);
+  }, [symbol, effectivePriceDecimals, isIndexedPrice, showMacd, pal.up, pal.down]);
 
   // Show time-axis labels only on the bottom-most visible chart pane (Main, Volume, MACD, or RSI)
   useEffect(() => {
@@ -1337,14 +1417,14 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       candles.map((c) => ({
         time: c.time as UTCTimestamp,
         value: c.volume,
-        color: c.close >= c.open ? 'rgba(0, 208, 132, 0.55)' : 'rgba(240, 68, 82, 0.55)',
+        color: c.close >= c.open ? pal.upVol : pal.downVol,
       }))
     );
     const mainRange = chartRef.current?.timeScale().getVisibleLogicalRange() ?? null;
     if (mainRange) {
       syncLogicalRangeFrom('MAIN', mainRange);
     }
-  }, [showVolume, candles, syncLogicalRangeFrom]);
+  }, [showVolume, candles, syncLogicalRangeFrom, pal.upVol, pal.downVol]);
 
   // Initialize synchronized MACD sub-pane when toggled ON
   useEffect(() => {
@@ -1754,7 +1834,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       const sideTag = dualPositions ? (isLong ? tr('多', 'L') : tr('空', 'S')) : '';
       addLine({
         price: pos.entryPrice,
-        color: isLong ? '#00d084' : '#f04452',
+        color: isLong ? pal.up : pal.down,
         lineWidth: 2,
         lineStyle: LineStyle.Solid,
         axisLabelVisible: true,
@@ -1764,7 +1844,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       if (pos.takeProfit && pos.takeProfit > 0) {
         addLine({
           price: pos.takeProfit,
-          color: '#00d084',
+          color: pal.up,
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
@@ -1775,7 +1855,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
       if (pos.stopLoss && pos.stopLoss > 0) {
         addLine({
           price: pos.stopLoss,
-          color: '#f04452',
+          color: pal.down,
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
@@ -1799,11 +1879,18 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
     }
 
     for (const ord of openOrders) {
+      const isCond = Boolean(ord.triggerPrice && ord.triggerPrice > 0);
       addLine({
-        price: ord.price,
-        color: ord.reduceOnly ? '#e2e8f0' : ord.side === 'LONG' ? '#00d084' : '#f04452',
+        price: isCond ? ord.triggerPrice! : ord.price,
+        color: isCond
+          ? '#38bdf8'
+          : ord.reduceOnly
+            ? '#e2e8f0'
+            : ord.side === 'LONG'
+              ? pal.up
+              : pal.down,
         lineWidth: 1,
-        lineStyle: LineStyle.LargeDashed,
+        lineStyle: isCond ? LineStyle.Dashed : LineStyle.LargeDashed,
         axisLabelVisible: true,
         title: '',
       });
@@ -1826,7 +1913,7 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
         });
       }
     }
-  }, [activePositions, openOrders, drawings, selectedId, hoveredId, lang, tr]);
+  }, [activePositions, openOrders, drawings, selectedId, hoveredId, lang, tr, pal.up, pal.down]);
 
   // Focus jump when user clicks a historical trade row
   useEffect(() => {
@@ -2591,23 +2678,33 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
     }
 
     for (const ord of openOrders) {
+      const isCond = Boolean(ord.triggerPrice && ord.triggerPrice > 0);
+      const anchorPrice = isCond ? ord.triggerPrice! : ord.price;
       const isDraggingThis = pillDrag?.kind === 'LIMIT' && pillDrag.orderId === ord.id;
-      const effPrice = isDraggingThis ? pillDrag.livePrice : ord.price;
+      const effPrice = isDraggingThis ? pillDrag.livePrice : anchorPrice;
       const ordY = isDraggingThis
         ? pillDrag.liveY
-        : candleSeries.priceToCoordinate(ord.price);
+        : candleSeries.priceToCoordinate(anchorPrice);
       if (ordY === null) continue;
 
       const compactOrdSize = formatCompactSize(ord.size);
       const targetPosSide: OrderSide =
         ord.positionSide ?? (ord.reduceOnly ? (ord.side === 'SHORT' ? 'LONG' : 'SHORT') : ord.side);
-      const tag = ord.reduceOnly
-        ? targetPosSide === 'LONG'
-          ? tr('平多', 'Close L')
-          : tr('平空', 'Close S')
-        : ord.side === 'LONG'
-          ? tr('开多', 'Open L')
-          : tr('开空', 'Open S');
+      const tag = isCond
+        ? ord.reduceOnly
+          ? targetPosSide === 'LONG'
+            ? tr('条件平多', 'Stop Cls L')
+            : tr('条件平空', 'Stop Cls S')
+          : ord.side === 'LONG'
+            ? tr('突破多', 'Stop L')
+            : tr('破位空', 'Stop S')
+        : ord.reduceOnly
+          ? targetPosSide === 'LONG'
+            ? tr('平多', 'Close L')
+            : tr('平空', 'Close S')
+          : ord.side === 'LONG'
+            ? tr('开多', 'Open L')
+            : tr('开空', 'Open S');
 
       let metricText = `${compactOrdSize} ${effectiveBaseUnit}`;
       let metricTone: 'up' | 'down' | 'neutral' = 'neutral';
@@ -2999,6 +3096,112 @@ export const ChartPane: React.FC<ChartPaneProps> = ({
         </div>
 
         <div ref={containerRef} className="lw-chart-container" />
+
+        {/* UpsideMAX-inspired Draggable Mini Quick-Trade Bar with live Bid/Ask Spread */}
+        {quickTrade?.enabled && markPrice > 0 && (() => {
+          const halfSp = quickTrade.volQuote ? quickTrade.volQuote.halfSpreadPct : 0;
+          const askP = markPrice * (1 + halfSp);
+          const bidP = markPrice * (1 - halfSp);
+          const levChoices = [1, 5, 10, 20, 50];
+          const nextLev = () => {
+            const idx = levChoices.indexOf(quickTrade.leverage);
+            quickTrade.onChangeLeverage(levChoices[(idx + 1) % levChoices.length]);
+          };
+          return (
+            <div
+              className={`chart-quick-trade-bar ${
+                quickTrade.volQuote && (quickTrade.volQuote.isHighVol || quickTrade.volQuote.isMacroShock)
+                  ? 'is-hot'
+                  : ''
+              }`}
+              style={{ left: qtPos.x, top: qtPos.y }}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="qt-drag-grip"
+                title={tr('按住拖动快捷下单条位置', 'Drag to reposition Quick Trade bar')}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  qtDragRef.current = {
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: qtPos.x,
+                    origY: qtPos.y,
+                  };
+                }}
+              >
+                ⋮⋮
+              </button>
+              <button
+                type="button"
+                className="qt-side-btn qt-buy"
+                disabled={quickTrade.disabled}
+                onClick={() =>
+                  quickTrade.onQuickMarketOrder('LONG', quickTrade.notional, quickTrade.leverage)
+                }
+                title={tr('按当前卖一价市价开多 (⇧B)', 'Market Buy / Long at Ask (⇧B)')}
+              >
+                <span className="qt-side-lbl">{tr('买多', 'Buy')}</span>
+                <strong className="qt-side-price">{fmtPrice(askP)}</strong>
+              </button>
+              <div className="qt-mid-input">
+                <div className="qt-mid-top">
+                  <span>{assetSpec.quoteUnit}</span>
+                  <button
+                    type="button"
+                    className="qt-lev-chip"
+                    onClick={nextLev}
+                    title={tr('点击循环切换快捷杠杆 (1x/5x/10x/20x/50x)', 'Click to cycle quick leverage')}
+                  >
+                    {quickTrade.leverage}x
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  min="10"
+                  step="any"
+                  value={quickTrade.notional || ''}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    quickTrade.onChangeNotional(Number.isFinite(v) && v > 0 ? v : 0);
+                  }}
+                  aria-label={tr('快捷下单仓位价值', 'Quick order notional')}
+                />
+              </div>
+              <button
+                type="button"
+                className="qt-side-btn qt-sell"
+                disabled={quickTrade.disabled}
+                onClick={() =>
+                  quickTrade.onQuickMarketOrder('SHORT', quickTrade.notional, quickTrade.leverage)
+                }
+                title={tr('按当前买一价市价开空 (⇧S)', 'Market Sell / Short at Bid (⇧S)')}
+              >
+                <span className="qt-side-lbl">{tr('卖空', 'Sell')}</span>
+                <strong className="qt-side-price">{fmtPrice(bidP)}</strong>
+              </button>
+              {quickTrade.volQuote && (
+                <span
+                  className="qt-spread-pill"
+                  title={tr('实时动态点差倍率（买一/卖一已拉开）', 'Live dynamic spread multiplier')}
+                >
+                  {quickTrade.volQuote.multiplier.toFixed(1)}x
+                </span>
+              )}
+              <button
+                type="button"
+                className="qt-close-btn"
+                onClick={quickTrade.onClose}
+                title={tr('隐藏图上快捷下单条（可在右上角偏好设置重新开启）', 'Hide Quick Trade bar')}
+                aria-label="Hide quick trade bar"
+              >
+                ×
+              </button>
+            </div>
+          );
+        })()}
 
         <svg
           className={`drawing-svg-overlay ${activeTool !== 'CURSOR' || measureState?.active ? 'drawing-active' : ''}`}

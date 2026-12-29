@@ -35,7 +35,9 @@ export interface Candle {
 }
 
 export type OrderSide = 'LONG' | 'SHORT';
-export type OrderType = 'MARKET' | 'LIMIT';
+export type OrderType = 'MARKET' | 'LIMIT' | 'TRIGGER';
+export type TriggerDirection = 'ABOVE' | 'BELOW';
+export type TriggerExecType = 'MARKET' | 'LIMIT';
 export type MarginMode = 'ISOLATED' | 'CROSS';
 export type PositionMode = 'HEDGE' | 'ONE_WAY';
 
@@ -69,6 +71,12 @@ export interface LimitOrder {
   id: string;
   side: OrderSide;
   price: number;
+  /** Optional conditional/breakout trigger price (when set, order waits until price crosses triggerPrice) */
+  triggerPrice?: number;
+  /** Crossing direction required to fire triggerPrice ('ABOVE' => price >= trigger, 'BELOW' => price <= trigger) */
+  triggerDirection?: TriggerDirection;
+  /** Execution type once triggerPrice fires: 'MARKET' (Stop Market) or 'LIMIT' (Stop Limit at `price`) */
+  triggerExecType?: TriggerExecType;
   /** Quantity in BTC */
   size: number;
   leverage: number;
@@ -188,6 +196,8 @@ export interface ReplayTriggerEvent {
   time: number;
   message: string;
   shouldPause: boolean;
+  /** Optional net realized PnL in quote currency for closing events (drives sound & profit celebration) */
+  realizedPnl?: number;
 }
 
 export type DatasetSource = 'BINANCE' | 'DUKASCOPY' | 'SYNTHETIC_FALLBACK';
