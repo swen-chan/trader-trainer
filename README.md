@@ -64,8 +64,9 @@ Most charting replay tools only let you scrub candles without realistic margin a
 | **Non-24/7 Weekend Close Modal & True Monday Open Gap Fills** | Yes | No | Rare |
 | **Random Blind Replay (`2019`–`2026`) + Curated Historic Campaigns** | Yes | Manual | No |
 | **Synced Macro (`FED / DXY / NASDAQ / SPX`) + Breaking Wire** | Yes | No | No |
-| **Settlement Review, Battle Card PNG & Global Leaderboard** | Yes | No | No |
-| **Free & No Registration Required** | Yes | Paid | Account Needed |
+| **Settlement Review, Replay Cinema & Humans vs. AI Leaderboard** | Yes | No | No |
+| **Cloud MCP Server (OAuth 2.1 · AI Coach, Blind Trading, 1m Quant Backtest)** | Yes | No | No |
+| **Free Local Tier (No Sign-Up Required) + Optional Cloud Sync** | Yes | Paid | Account Needed |
 
 ---
 
@@ -82,19 +83,28 @@ Most charting replay tools only let you scrub candles without realistic margin a
 - **Entry → Exit Trade Trajectories**: Automatically links entries to partial/full closes, TP, and SL with Emerald/Crimson dashed lines and floating net PnL badges (toggleable anytime for post-session review).
 - **Draggable On-Chart Order & TP/SL Pills**: Drag `TP`, `SL`, opening Limit Orders, and Reduce-Only Limit Close orders vertically on the chart with live PnL preview, automatic validation/snap-back, and one-click `×` cancel/clear.
 
-### 3. Realistic Margin Matching & Non-24/7 Weekend Gap Risk
-- **Isolated & Cross Margin** switching with dynamic liquidation recalculation, piecewise-linear `1x–100x` leverage slider, and inline **`[ USDT/USD | Base Unit ]`** notional-vs-base sizing toggle.
-- Market (`0.05%` Taker) & Limit (`0.02%` Maker) orders, staggered **Reduce-Only Limit Close** orders, intra-minute wick path resolution (`open → low/high → close`), and smart auto-pause triggers.
-- **Real Weekend Gap Mechanics (`XAUUSD`, `US100`, `US500` & `CN50`)**: Silent skip of weekday daily rollover/session breaks; centered **Friday Session Alarm Modal** at Friday open; blocking **Weekend Close Confirmation Modal** at Friday close (no last-second bailout); and true Monday open gap-through-SL/TP/Liq/Limit fills at `bar.open`.
+### 3. Pro Execution, Risk-Based Sizing & Weekend Gap Realism
+- **Isolated & Cross Margin** + **Hedge / One-Way Position Modes**, piecewise-linear `1x–100x` leverage slider, inline **`[ USDT/USD | Base | Risk% ]`** sizing (automatically accounting for round-trip fees and leverage margin caps), and **1-Click Move SL to Breakeven (`BE`)**.
+- Market (`0.05%` Taker), Limit (`0.02%` Maker), **Stop-Market**, **Stop-Limit**, **1-Click Reverse**, optional **Volatility Spread & Slippage**, and optional **Indexed Price (Base 100)** price-desensitization mode.
+- **Real Weekend Gap Mechanics (`XAUUSD`, `US100`, `US500` & `CN50`)**: Pre-baked static CDN bundles for 16 featured campaigns, Friday session alarms, blocking weekend close confirmation, and true Monday open gap fills at `bar.open`.
 
-### 4. Random Blind Replay & Curated Historic Campaigns
-- **Random Replay**: Pick any supported market, year (`2019–2026` or `ALL`), and span (`3D / 7D / 14D / 30D`) to train without hindsight bias.
-- **Curated Historic Campaigns**: Jump straight into iconic black-swan crashes, squeezes, and policy shocks across every market (see the auto-synced **Supported Markets** table above for live counts).
+### 4. Cloud MCP Server (AI Coach · AI Blind Trading · 1m Quant Backtest)
+Connect **ChatGPT**, **Claude**, or any MCP-compatible AI client via **OAuth 2.1 + PKCE** (1-click browser sign-in, zero API keys in chat; personal Bearer API keys also available for scripts/CLI):
 
-### 5. Synchronized Macro, Market-Scoped News, Battle Cards & Global Leaderboard
-- Live readouts & charts for **Fed Funds Rate**, **DXY**, **Nasdaq Composite**, and **S&P 500**, plus optional zero-lookahead **Economic Calendar** (`CPI / NFP / FOMC`) and **Two-Layer Market-Scoped Breaking News Wire** (global macro layer + asset-specific feeds with zero cross-market noise).
-- Full post-session KPI suite, equity curve, click-to-locate trade replay markers, `1200×675` PNG **Battle Cards** (X / Instagram share), and multi-asset **Global Leaderboard** (filterable by every supported market, ranked by Return % or Calmar Ratio).
-- Full **Desktop & Mobile Responsive** layout and live **ZH / EN** language switching anywhere (launcher + in-terminal top bar + `/en` & `/zh` paths).
+<!-- AUTO-MCP-TOOLS:START -->
+> **11 Cloud MCP Tools** via Streamable HTTP + OAuth 2.1 at `https://tradertrainer.app/api/mcp` *(auto-synced from [api/mcp.ts](./api/mcp.ts))*
+
+| Pillar | Tools |
+| :--- | :--- |
+| **AI Trading Coach** | `list_my_sessions`, `get_session_detail`, `get_portfolio_analytics` |
+| **Zero-Lookahead Blind Trading** | `list_scenarios`, `start_replay_session`, `get_market_state`, `step_replay`, `place_order`, `manage_position`, `settle_session` |
+| **1m Quant Strategy Backtest** | `run_strategy_backtest` |
+<!-- AUTO-MCP-TOOLS:END -->
+
+### 5. Cloud Accounts, Analytics Dashboard, Replay Cinema & Humans vs. AI Leaderboard
+- **Cloud Accounts & Sync**: Sign in with **Google OAuth 2.0** or passwordless **Email 6-Digit OTP** for automatic bidirectional IndexedDB ↔ Neon Postgres archive sync and a minimalist multi-session **Trader Analytics Dashboard** (Net PnL curve, Long/Short edge, holding-duration breakdown, Profit Factor & Expectancy). Guest local mode stays 100% frictionless.
+- **Replay Cinema & Humans vs. AI Leaderboard**: Watch any top human or AI agent's trade tape bar-by-bar with Smart Speed pacing and jump straight into **Duel** on the exact same historical window across **Combined / Human / AI Arena** tabs.
+- Synced macro indicators (**FED / DXY / NASDAQ / SPX**), optional Economic Calendar & Market-Scoped Breaking News Wire, `1200×675` PNG Battle Cards, and full **Desktop / Mobile** + **EN / 中文** support.
 
 ---
 
@@ -102,14 +112,18 @@ Most charting replay tools only let you scrub candles without realistic margin a
 
 ```mermaid
 flowchart LR
-  A1["Binance 1m Feed (BTCUSDT)"] --> B["IndexedDB Day-Chunk Cache"]
-  A2["Dukascopy .bi5 Proxy (/api/market-data · Edge CDN)"] --> B
-  B --> C["Zero-Lookahead 1m → Multi-TF Aggregator"]
-  C --> D["Lightweight Charts v4 + SVG R:R / Draggable Pills"]
-  C --> E["Margin & Weekend-Gap Matching Engine"]
-  E --> F["Session Analytics & PNG Battle Card"]
-  F --> G["Global Leaderboard API (/api/leaderboard)"]
-  G --> H["Neon Serverless Postgres"]
+  A1["Binance 1m Feed (BTCUSDT)"] --> B["IndexedDB Cache / Static CDN Bundles"]
+  A2["Dukascopy .bi5 Proxy (/api/market-data)"] --> B
+  B --> C["Zero-Lookahead 1m → Multi-TF Engine"]
+  C --> D["Lightweight Charts v4 + Draggable Pills & R:R"]
+  C --> E["Margin, Slippage & Weekend-Gap Matcher"]
+  E --> F["Cloud Sync & Analytics (/api/auth · /api/archives)"]
+  E --> G["Humans vs. AI Leaderboard & Replay Cinema (/api/leaderboard)"]
+  M["ChatGPT / Claude / Any AI"] --> O["MCP OAuth 2.1 + Server (/api/oauth · /api/mcp)"]
+  O --> F
+  O --> G
+  F --> H["Neon Serverless Postgres"]
+  G --> H
 ```
 
 ---

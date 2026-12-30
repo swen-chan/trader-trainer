@@ -1843,50 +1843,57 @@ export const App: React.FC = () => {
 
     return (
       <div className="terminal-shell spectator-mode-shell">
-        <header className="terminal-topbar spectator-topbar">
-          <div className="topbar-left">
-            <button
-              type="button"
-              className="spectator-exit-btn"
-              onClick={() => setSpectatorState(null)}
-              title={tr('退出观摩返回', 'Exit spectator mode')}
-            >
-              <ArrowLeft size={14} />
-              <span>{tr('退出观摩', 'Exit')}</span>
-            </button>
-            <BrandLogo size={20} showWordmark={false} />
-            <div className="symbol-clock-box">
-              <div className="symbol-row">
-                <strong>{spSpec.symbol}</strong>
-                <span className="spectator-live-badge">
-                  {spectatorState.isSelfReplay
-                    ? tr(`我的实战回放 · @${entry.username}`, `MY REPLAY · @${entry.username}`)
-                    : tr(`正在观摩 @${entry.username}`, `WATCHING @${entry.username}`)}
-                </span>
-              </div>
-              <div className="clock-row">
-                <span>{formatUTC(spClock)}</span>
-                <span className="progress-inline">
-                  ({spSnap.visibleTrades.length}/{allTrades.length} {tr('笔成交', 'fills')})
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="topbar-right">
-            <button
-              type="button"
-              className="spectator-top-duel-btn"
-              onClick={() => void handleChallengeLeaderboardEntry(entry)}
-            >
-              <Swords size={13} />
-              <span>{tr('挑战同款行情', 'Challenge Market')}</span>
-            </button>
-          </div>
-        </header>
-
-        <div className="terminal-body">
+        <div className="terminal-body spectator-studio-body">
           <div className="workspace-left spectator-left-col">
+            <header className="terminal-topbar spectator-topbar">
+              <div className="topbar-left">
+                <button
+                  type="button"
+                  className="spectator-exit-btn"
+                  onClick={() => setSpectatorState(null)}
+                  title={tr('退出观摩返回', 'Exit spectator mode')}
+                >
+                  <ArrowLeft size={14} />
+                  <span>{tr('退出观摩', 'Exit')}</span>
+                </button>
+                <BrandLogo size={20} showWordmark={false} />
+                <div className="symbol-clock-box">
+                  <div className="symbol-row">
+                    <strong>{spSpec.symbol}</strong>
+                    <span className="spectator-live-badge">
+                      {spectatorState.isSelfReplay
+                        ? tr(`我的实战回放 · @${entry.username}`, `MY REPLAY · @${entry.username}`)
+                        : entry.traderType === 'AI'
+                          ? tr(
+                              `AI 实战回放 · 🤖 ${entry.aiModel || 'AI'}`,
+                              `AI REPLAY · 🤖 ${entry.aiModel || 'AI'}`
+                            )
+                          : tr(`正在观摩 @${entry.username}`, `WATCHING @${entry.username}`)}
+                    </span>
+                  </div>
+                  <div className="clock-row">
+                    <span>{formatUTC(spClock)}</span>
+                    <span className="progress-inline">
+                      ({spSnap.visibleTrades.length}/{allTrades.length} {tr('笔成交', 'fills')})
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {isMobile && (
+                <div className="topbar-right">
+                  <button
+                    type="button"
+                    className="spectator-top-duel-btn"
+                    onClick={() => void handleChallengeLeaderboardEntry(entry)}
+                  >
+                    <Swords size={13} />
+                    <span>{tr('挑战同款行情', 'Challenge Market')}</span>
+                  </button>
+                </div>
+              )}
+            </header>
+
             <div className="spectator-chart-stage">
               {/* Live Cinematic Action Cue Floating Pill */}
               {spSnap.cue && (

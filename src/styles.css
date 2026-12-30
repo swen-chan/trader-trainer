@@ -10282,10 +10282,21 @@ input {
 }
 
 /* Spectator Right Side Panel */
+.spectator-studio-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.spectator-studio-body .spectator-topbar {
+  flex-shrink: 0;
+}
+
 .spectator-side-panel {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  height: 100%;
+  border-top: none;
 }
 
 .ssp-profile-card {

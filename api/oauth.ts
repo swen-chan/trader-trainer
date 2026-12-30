@@ -74,12 +74,21 @@ const OAUTH_CORS_HEADERS: Record<string, string> = {
 const memClients = new Map<string, StoredOAuthClient>();
 const memCodes = new Map<string, StoredOAuthCode>();
 const memTokens = new Map<string, StoredOAuthToken>();
+const dcrIpRateWindow = new Map<string, { count: number; resetAt: number }>();
+const DCR_MAX_PER_HOUR = 30;
 let pgOAuthReady = false;
 
 export function resetOAuthMemoryStoreForTests(): void {
   memClients.clear();
   memCodes.clear();
   memTokens.clear();
+  dcrIpRateWindow.clear();
+}
+
+function getOAuthClientIp(req: Request): string {
+  const xff = req.headers.get('x-forwarded-for') || '';
+  const first = xff.split(',')[0]?.trim();
+  return first || req.headers.get('x-real-ip') || 'local';
 }
 
 async function ensureOAuthTables(sql: NeonQueryFunction<false, false>): Promise<void> {
@@ -590,6 +599,18 @@ export async function POST(req: Request): Promise<Response> {
   try {
     // 1. RFC 7591 Dynamic Client Registration
     if (action === 'register') {
+      const ip = getOAuthClientIp(req);
+      const nowRate = Date.now();
+      const win = dcrIpRateWindow.get(ip);
+      if (win && nowRate < win.resetAt) {
+        if (win.count >= DCR_MAX_PER_HOUR) {
+          return oauthError('too_many_requests', 'Too many client registrations. Please retry later.', 429);
+        }
+        win.count++;
+      } else {
+        dcrIpRateWindow.set(ip, { count: 1, resetAt: nowRate + 3600 * 1000 });
+      }
+
       const body = (await req.json().catch(() => null)) as {
         client_name?: string;
         redirect_uris?: unknown;

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Crosshair, Swords, Trophy, User } from 'lucide-react';
+import { Bot, Crosshair, Swords, Trophy, User } from 'lucide-react';
 import { LeaderboardEntry } from '../data/leaderboardService';
 import { formatAssetPrice, getAssetSpec } from '../data/assets';
 import { SpectatorSnapshot } from '../engine/spectatorReplayer';
@@ -67,8 +67,11 @@ export const SpectatorSidePanel: React.FC<SpectatorSidePanelProps> = ({
       <div className="ssp-profile-card">
         <div className="ssp-profile-top">
           <div className="ssp-trader-badge">
-            <User size={13} />
+            {entry.traderType === 'AI' ? <Bot size={13} /> : <User size={13} />}
             <strong>@{entry.username}</strong>
+            {entry.traderType === 'AI' && (
+              <span className="lb-ai-badge">{entry.aiModel || 'AI'}</span>
+            )}
           </div>
           <span className="ssp-final-chip">
             <Trophy size={11} />
