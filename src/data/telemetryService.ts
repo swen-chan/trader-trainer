@@ -67,6 +67,10 @@ export interface AdminTelemetryResponse {
     sessions: number;
     settled: number;
     avgDwellSec: number;
+    aiSessions?: number;
+    aiSettled?: number;
+    aiBacktests?: number;
+    mcpCalls?: number;
   }[];
   symbols: {
     symbol: string;
@@ -77,6 +81,10 @@ export interface AdminTelemetryResponse {
     fallbackLoads: number;
     realLoadPct: number | null;
     avgLoadMs: number;
+    aiSessions?: number;
+    aiFirstTrades?: number;
+    aiSettled?: number;
+    aiBacktests?: number;
   }[];
   referrers: {
     host: string;
@@ -99,6 +107,34 @@ export interface AdminTelemetryResponse {
     scenarioId: string;
     sessions: number;
   }[];
+  aiTopScenarios?: {
+    scenarioId: string;
+    sessions: number;
+  }[];
+  combinedTopScenarios?: {
+    scenarioId: string;
+    sessions: number;
+  }[];
+  mcpAndCloud?: {
+    cloudUsersTotal: number;
+    cloudUsersNewWindow: number;
+    activeOAuthConnections: number;
+    oauthClients: { clientName: string; count: number }[];
+    activeApiKeys: number;
+    activeMcpUsers: number;
+    mcpToolCalls: number;
+    mcpAvgLatencyMs: number;
+    mcpToolBreakdown: { tool: string; calls: number; category: 'COACH' | 'BLIND' | 'BACKTEST' }[];
+    mcpCategorySplit: { coach: number; blind: number; backtest: number };
+    aiNewSessions: number;
+    aiFirstTradeSessions: number;
+    aiSettledSessions: number;
+    aiLeaderboardSubmits: number;
+    aiBacktestRuns: number;
+    aiTopStrategies: { strategy: string; runs: number }[];
+    aiClientUsage: { client: string; calls: number }[];
+    aiLeaderboardModels: { model: string; entries: number }[];
+  };
 }
 
 const VISITOR_ID_KEY = 'tt_anon_vid_v1';

@@ -1,5 +1,6 @@
 import { AuthUser, resolveUserFromApiKey } from './auth.js';
-import { resolveUserFromOAuthToken } from './oauth.js';
+import { resolveOAuthContext } from './oauth.js';
+import { recordServerTelemetry } from './telemetry.js';
 import {
   getCloudArchiveForUser,
   listCloudArchivesForUser,
@@ -403,7 +404,8 @@ async function executeMcpTool(
   user: AuthUser,
   toolName: string,
   args: Record<string, unknown>,
-  reqOrigin: string
+  reqOrigin: string,
+  aiClient: string
 ): Promise<Record<string, unknown>> {
   // === GROUP A: AI TRADING COACH ===
   if (toolName === 'list_my_sessions') {
@@ -568,6 +570,17 @@ async function executeMcpTool(
     };
 
     await saveCloudArchiveForUser(user.id, session);
+    void recordServerTelemetry({
+      reqOrigin,
+      userId: user.id,
+      eventType: 'session_start',
+      symbol: scenario.symbol,
+      mode: 'SCENARIO',
+      scenarioId: scenario.id,
+      feedSource: ds.source,
+      sessionId: session.id,
+      aiClient: aiModel ? `${aiClient} (${aiModel})` : aiClient,
+    });
 
     const scale = getPriceScale(session);
     const candles15m = buildZeroLookaheadCandles(ds, '15m', startTime, 40).map((c) =>
@@ -653,6 +666,7 @@ async function executeMcpTool(
     });
 
     const targetClock = Math.min(session.endTime, session.currentClock + minutes * 60);
+    const prevTradeCount = session.trades.length;
     const events: Array<{ type: string; clock: string; message: string; realizedPnl?: number }> = [];
     let barsStepped = 0;
 
@@ -683,6 +697,16 @@ async function executeMcpTool(
 
     const reachedEnd = session.currentClock >= session.endTime;
     await saveCloudArchiveForUser(user.id, session);
+    if (prevTradeCount === 0 && session.trades.length > 0) {
+      void recordServerTelemetry({
+        reqOrigin,
+        userId: user.id,
+        eventType: 'first_trade',
+        symbol: session.symbol,
+        sessionId: session.id,
+        aiClient,
+      });
+    }
 
     const markPrice = getMarkPriceAtClock(ds, session.currentClock);
     const scale = getPriceScale(session);
@@ -789,6 +813,7 @@ async function executeMcpTool(
     const curBar = ds.minuteBars.find((b) => b.time === session.currentClock);
 
     if (orderType === 'MARKET') {
+      const prevTrades = session.trades.length;
       const res = placeMarketOrderServer(session, {
         side,
         size,
@@ -802,6 +827,16 @@ async function executeMcpTool(
       });
       if (!res.ok) return toolResult({ error: res.error }, true);
       await saveCloudArchiveForUser(user.id, session);
+      if (prevTrades === 0 && session.trades.length > 0) {
+        void recordServerTelemetry({
+          reqOrigin,
+          userId: user.id,
+          eventType: 'first_trade',
+          symbol: session.symbol,
+          sessionId: session.id,
+          aiClient,
+        });
+      }
       return toolResult({
         ok: true,
         filled: {
@@ -1060,6 +1095,25 @@ async function executeMcpTool(
       aiLeaderboard = { rank: saved.rank, totalAiEntries: saved.totalCount };
     }
 
+    void recordServerTelemetry({
+      reqOrigin,
+      userId: user.id,
+      eventType: 'session_settled',
+      symbol: session.symbol,
+      sessionId: session.id,
+      aiClient: session.aiModel ? `${aiClient} (${session.aiModel})` : aiClient,
+    });
+    if (aiLeaderboard) {
+      void recordServerTelemetry({
+        reqOrigin,
+        userId: user.id,
+        eventType: 'leaderboard_submit',
+        symbol: session.symbol,
+        sessionId: session.id,
+        aiClient: session.aiModel || aiClient,
+      });
+    }
+
     return toolResult({
       ok: true,
       sessionId: session.id,
@@ -1127,6 +1181,14 @@ async function executeMcpTool(
     }
 
     const { bestSession: _omit, ...publicSummary } = summary;
+    void recordServerTelemetry({
+      reqOrigin,
+      userId: user.id,
+      eventType: 'mcp_backtest_run',
+      symbol,
+      metaFlag: strategy,
+      aiClient,
+    });
     return toolResult({
       ok: true,
       ...publicSummary,
@@ -1140,7 +1202,8 @@ async function executeMcpTool(
 async function handleJsonRpcMessage(
   msg: JsonRpcRequest,
   user: AuthUser,
-  reqOrigin: string
+  reqOrigin: string,
+  aiClient: string
 ): Promise<Record<string, unknown> | null> {
   const method = String(msg.method || '');
   const id = msg.id;
@@ -1176,10 +1239,27 @@ async function handleJsonRpcMessage(
     const toolArgs = (params.arguments && typeof params.arguments === 'object'
       ? params.arguments
       : {}) as Record<string, unknown>;
+    const t0 = Date.now();
     try {
-      const result = await executeMcpTool(user, toolName, toolArgs, reqOrigin);
+      const result = await executeMcpTool(user, toolName, toolArgs, reqOrigin, aiClient);
+      void recordServerTelemetry({
+        reqOrigin,
+        userId: user.id,
+        eventType: 'mcp_tool_call',
+        metaFlag: toolName,
+        durationMs: Date.now() - t0,
+        aiClient,
+      });
       return rpcOk(id, result);
     } catch (err) {
+      void recordServerTelemetry({
+        reqOrigin,
+        userId: user.id,
+        eventType: 'mcp_tool_call',
+        metaFlag: toolName,
+        durationMs: Date.now() - t0,
+        aiClient,
+      });
       const message = err instanceof Error ? err.message : 'Tool execution error';
       return rpcOk(id, toolResult({ error: message }, true));
     }
@@ -1222,16 +1302,29 @@ export async function GET(req?: Request): Promise<Response> {
   });
 }
 
+async function resolveMcpAuthContext(
+  req: Request
+): Promise<{ user: AuthUser; aiClient: string } | null> {
+  const oauthCtx = await resolveOAuthContext(req);
+  if (oauthCtx) {
+    return { user: oauthCtx.user, aiClient: `OAuth: ${oauthCtx.clientName}` };
+  }
+  const apiKeyUser = await resolveUserFromApiKey(req);
+  if (apiKeyUser) {
+    return { user: apiKeyUser, aiClient: 'API Key' };
+  }
+  return null;
+}
+
 async function resolveMcpUser(req: Request): Promise<AuthUser | null> {
-  const oauthUser = await resolveUserFromOAuthToken(req);
-  if (oauthUser) return oauthUser;
-  return resolveUserFromApiKey(req);
+  const ctx = await resolveMcpAuthContext(req);
+  return ctx ? ctx.user : null;
 }
 
 export async function POST(req: Request): Promise<Response> {
   const reqOrigin = new URL(req.url).origin;
-  const user = await resolveMcpUser(req);
-  if (!user) {
+  const authCtx = await resolveMcpAuthContext(req);
+  if (!authCtx) {
     return mcpJsonResponse(
       rpcError(
         null,
@@ -1255,7 +1348,12 @@ export async function POST(req: Request): Promise<Response> {
   if (Array.isArray(body)) {
     const responses: Record<string, unknown>[] = [];
     for (const item of body) {
-      const res = await handleJsonRpcMessage(item as JsonRpcRequest, user, reqOrigin);
+      const res = await handleJsonRpcMessage(
+        item as JsonRpcRequest,
+        authCtx.user,
+        reqOrigin,
+        authCtx.aiClient
+      );
       if (res) responses.push(res);
     }
     if (responses.length === 0) {
@@ -1264,7 +1362,12 @@ export async function POST(req: Request): Promise<Response> {
     return mcpJsonResponse(responses, 200);
   }
 
-  const res = await handleJsonRpcMessage(body as JsonRpcRequest, user, reqOrigin);
+  const res = await handleJsonRpcMessage(
+    body as JsonRpcRequest,
+    authCtx.user,
+    reqOrigin,
+    authCtx.aiClient
+  );
   if (!res) {
     return new Response(null, { status: 202, headers: CORS_HEADERS });
   }

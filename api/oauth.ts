@@ -347,9 +347,11 @@ async function issueTokenPair(params: {
 }
 
 /**
- * Resolves the signed-in user from an OAuth 2.1 Bearer access token (`tt_oat_...`).
+ * Resolves the signed-in user and OAuth client name from an OAuth 2.1 Bearer access token (`tt_oat_...`).
  */
-export async function resolveUserFromOAuthToken(req: Request): Promise<AuthUser | null> {
+export async function resolveOAuthContext(
+  req: Request
+): Promise<{ user: AuthUser; clientName: string } | null> {
   const authHeader = (req.headers.get('authorization') || '').trim();
   if (!authHeader.toLowerCase().startsWith('bearer ')) return null;
   const rawToken = authHeader.slice(7).trim();
@@ -361,7 +363,7 @@ export async function resolveUserFromOAuthToken(req: Request): Promise<AuthUser 
   if (sql) {
     await ensureOAuthTables(sql);
     const rows = (await sql`
-      SELECT u.*, t.id AS oauth_token_id
+      SELECT u.*, t.id AS oauth_token_id, t.client_name AS oauth_client_name
       FROM mcp_oauth_tokens t
       JOIN users u ON u.id = t.user_id
       WHERE t.access_token_hash = ${tokenHash}
@@ -371,17 +373,27 @@ export async function resolveUserFromOAuthToken(req: Request): Promise<AuthUser 
     `) as Record<string, unknown>[];
     if (rows.length === 0) return null;
     const tokId = String(rows[0].oauth_token_id);
+    const clientName = String(rows[0].oauth_client_name || 'AI MCP Client');
     void sql`UPDATE mcp_oauth_tokens SET last_used_at = ${now} WHERE id = ${tokId}`.catch(() => {});
-    return rowToAuthUser(rows[0]);
+    return { user: rowToAuthUser(rows[0]), clientName };
   }
 
   for (const t of memTokens.values()) {
     if (!t.revoked && t.accessExpiresAt > now && t.accessTokenHash === tokenHash) {
       t.lastUsedAt = now;
-      return findAuthUserById(t.userId);
+      const user = await findAuthUserById(t.userId);
+      return user ? { user, clientName: t.clientName } : null;
     }
   }
   return null;
+}
+
+/**
+ * Resolves the signed-in user from an OAuth 2.1 Bearer access token (`tt_oat_...`).
+ */
+export async function resolveUserFromOAuthToken(req: Request): Promise<AuthUser | null> {
+  const ctx = await resolveOAuthContext(req);
+  return ctx ? ctx.user : null;
 }
 
 async function parseRequestParams(req: Request): Promise<Record<string, string>> {

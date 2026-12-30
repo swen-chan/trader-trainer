@@ -1,6 +1,7 @@
 import { NeonQueryFunction, neon } from '@neondatabase/serverless';
 
 export type TelemetryEnv = 'prod' | 'preview';
+export type TelemetryActorType = 'HUMAN' | 'AI';
 
 export type TelemetryEventType =
   | 'page_view'
@@ -13,7 +14,9 @@ export type TelemetryEventType =
   | 'leaderboard_submit'
   | 'statement_export'
   | 'share_click'
-  | 'affiliate_click';
+  | 'affiliate_click'
+  | 'mcp_tool_call'
+  | 'mcp_backtest_run';
 
 export interface TelemetryEventInput {
   visitorId: string;
@@ -37,6 +40,8 @@ interface StoredEvent {
   createdAt: number;
   dayUtc: string;
   env: TelemetryEnv;
+  actorType: TelemetryActorType;
+  aiClient: string | null;
   visitorId: string;
   visitId: string;
   eventType: TelemetryEventType;
@@ -65,7 +70,37 @@ const ALLOWED_EVENTS = new Set<string>([
   'statement_export',
   'share_click',
   'affiliate_click',
+  'mcp_tool_call',
+  'mcp_backtest_run',
 ]);
+
+const BROWSER_ALLOWED_EVENTS = new Set<string>([
+  'page_view',
+  'page_dwell',
+  'session_start',
+  'session_resume',
+  'market_loaded',
+  'first_trade',
+  'session_settled',
+  'leaderboard_submit',
+  'statement_export',
+  'share_click',
+  'affiliate_click',
+]);
+
+const MCP_TOOL_CATEGORY: Record<string, 'COACH' | 'BLIND' | 'BACKTEST'> = {
+  list_my_sessions: 'COACH',
+  get_session_detail: 'COACH',
+  get_portfolio_analytics: 'COACH',
+  list_scenarios: 'BLIND',
+  start_replay_session: 'BLIND',
+  get_market_state: 'BLIND',
+  step_replay: 'BLIND',
+  place_order: 'BLIND',
+  manage_position: 'BLIND',
+  settle_session: 'BLIND',
+  run_strategy_backtest: 'BACKTEST',
+};
 
 const ALLOWED_SYMBOLS = new Set<string>(['BTCUSDT', 'XAUUSD', 'US100', 'US500', 'CN50']);
 const ALLOWED_FEED_SOURCES = new Set<string>([
@@ -80,6 +115,10 @@ const memoryEvents: StoredEvent[] = [];
 const MAX_MEMORY_EVENTS = 10000;
 
 let pgTableReady = false;
+
+export function resetTelemetryMemoryStoreForTests(): void {
+  memoryEvents.length = 0;
+}
 
 function getEnvVar(key: string): string {
   const env =
@@ -161,7 +200,7 @@ function sanitizeEvent(raw: unknown, nowMs: number, env: TelemetryEnv): StoredEv
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   const eventType = typeof obj.eventType === 'string' ? obj.eventType : '';
-  if (!ALLOWED_EVENTS.has(eventType)) return null;
+  if (!BROWSER_ALLOWED_EVENTS.has(eventType)) return null;
 
   const visitorId = cleanShortStr(obj.visitorId, 64);
   const visitId = cleanShortStr(obj.visitId, 64);
@@ -202,6 +241,8 @@ function sanitizeEvent(raw: unknown, nowMs: number, env: TelemetryEnv): StoredEv
     createdAt: nowMs,
     dayUtc: toUtcDay(nowMs),
     env,
+    actorType: 'HUMAN',
+    aiClient: null,
     visitorId,
     visitId,
     eventType: eventType as TelemetryEventType,
@@ -219,6 +260,76 @@ function sanitizeEvent(raw: unknown, nowMs: number, env: TelemetryEnv): StoredEv
   };
 }
 
+function resolveEnvFromOrigin(origin?: string): TelemetryEnv {
+  if (!origin) return 'prod';
+  try {
+    const host = new URL(origin).hostname.toLowerCase();
+    if (host === 'tradertrainer.app' || host.endsWith('.tradertrainer.app')) {
+      return 'prod';
+    }
+  } catch {
+    // ignore
+  }
+  return 'preview';
+}
+
+/**
+ * Server-side fire-and-forget telemetry recorder used by `api/mcp.ts`.
+ * Strictly tags every MCP event with `actorType: 'AI'` so human UV/dwell/retention are never polluted.
+ */
+export async function recordServerTelemetry(input: {
+  reqOrigin?: string;
+  userId: string;
+  eventType: TelemetryEventType;
+  symbol?: string;
+  mode?: 'RANDOM' | 'SCENARIO';
+  scenarioId?: string;
+  timeframe?: string;
+  feedSource?: string;
+  durationMs?: number;
+  sessionId?: string;
+  metaFlag?: string;
+  aiClient?: string;
+}): Promise<void> {
+  try {
+    if (!ALLOWED_EVENTS.has(input.eventType)) return;
+    const nowMs = Date.now();
+    const dayUtc = toUtcDay(nowMs);
+    const env = resolveEnvFromOrigin(input.reqOrigin);
+    const sym = input.symbol && ALLOWED_SYMBOLS.has(input.symbol) ? input.symbol : null;
+    const feed = input.feedSource && ALLOWED_FEED_SOURCES.has(input.feedSource) ? input.feedSource : null;
+    const dur =
+      typeof input.durationMs === 'number' && Number.isFinite(input.durationMs)
+        ? Math.max(0, Math.min(120_000, Math.round(input.durationMs)))
+        : null;
+
+    const ev: StoredEvent = {
+      createdAt: nowMs,
+      dayUtc,
+      env,
+      actorType: 'AI',
+      aiClient: cleanShortStr(input.aiClient, 48),
+      visitorId: cleanShortStr(input.userId, 64) || 'mcp_anon',
+      visitId: cleanShortStr(input.sessionId, 64) || `mcp_${dayUtc}`,
+      eventType: input.eventType,
+      lang: null,
+      device: null,
+      referrerHost: null,
+      symbol: sym,
+      mode: input.mode ?? null,
+      scenarioId: cleanShortStr(input.scenarioId, 64),
+      timeframe: cleanShortStr(input.timeframe, 8),
+      feedSource: feed,
+      durationMs: dur,
+      sessionId: cleanShortStr(input.sessionId, 64),
+      metaFlag: cleanShortStr(input.metaFlag, 32),
+    };
+    await storeEvents([ev]);
+  } catch {
+    // Telemetry must never interrupt MCP tool execution
+  }
+}
+
 async function ensureTelemetryTable(sql: NeonQueryFunction<false, false>): Promise<void> {
   if (pgTableReady) return;
   await sql`
@@ -227,6 +338,8 @@ async function ensureTelemetryTable(sql: NeonQueryFunction<false, false>): Promi
       created_at BIGINT NOT NULL,
       day_utc TEXT NOT NULL,
       env TEXT NOT NULL DEFAULT 'prod',
+      actor_type TEXT NOT NULL DEFAULT 'HUMAN',
+      ai_client TEXT,
       visitor_id TEXT NOT NULL,
       visit_id TEXT NOT NULL,
       event_type TEXT NOT NULL,
@@ -244,7 +357,16 @@ async function ensureTelemetryTable(sql: NeonQueryFunction<false, false>): Promi
     )
   `;
   await sql`
+    ALTER TABLE telemetry_events ADD COLUMN IF NOT EXISTS actor_type TEXT NOT NULL DEFAULT 'HUMAN'
+  `;
+  await sql`
+    ALTER TABLE telemetry_events ADD COLUMN IF NOT EXISTS ai_client TEXT
+  `;
+  await sql`
     CREATE INDEX IF NOT EXISTS idx_tel_env_day ON telemetry_events (env, day_utc)
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_tel_env_actor_day ON telemetry_events (env, actor_type, day_utc)
   `;
   await sql`
     CREATE INDEX IF NOT EXISTS idx_tel_env_created ON telemetry_events (env, created_at DESC)
@@ -264,11 +386,11 @@ async function storeEvents(events: StoredEvent[]): Promise<'postgres' | 'memory'
     for (const ev of events) {
       await sql`
         INSERT INTO telemetry_events (
-          created_at, day_utc, env, visitor_id, visit_id, event_type,
+          created_at, day_utc, env, actor_type, ai_client, visitor_id, visit_id, event_type,
           lang, device, referrer_host, symbol, mode, scenario_id,
           timeframe, feed_source, duration_ms, session_id, meta_flag
         ) VALUES (
-          ${ev.createdAt}, ${ev.dayUtc}, ${ev.env}, ${ev.visitorId}, ${ev.visitId}, ${ev.eventType},
+          ${ev.createdAt}, ${ev.dayUtc}, ${ev.env}, ${ev.actorType}, ${ev.aiClient}, ${ev.visitorId}, ${ev.visitId}, ${ev.eventType},
           ${ev.lang}, ${ev.device}, ${ev.referrerHost}, ${ev.symbol}, ${ev.mode}, ${ev.scenarioId},
           ${ev.timeframe}, ${ev.feedSource}, ${ev.durationMs}, ${ev.sessionId}, ${ev.metaFlag}
         )
@@ -293,12 +415,108 @@ function medianOf(sortedNums: number[]): number {
   return (sortedNums[mid - 1] + sortedNums[mid]) / 2;
 }
 
+interface CloudAndAiDbSnapshot {
+  cloudUsersTotal: number;
+  cloudUsersNewWindow: number;
+  activeOAuthConnections: number;
+  oauthClients: { clientName: string; count: number }[];
+  activeApiKeys: number;
+  aiLeaderboardModels: { model: string; entries: number }[];
+}
+
+function emptyDbSnapshot(): CloudAndAiDbSnapshot {
+  return {
+    cloudUsersTotal: 0,
+    cloudUsersNewWindow: 0,
+    activeOAuthConnections: 0,
+    oauthClients: [],
+    activeApiKeys: 0,
+    aiLeaderboardModels: [],
+  };
+}
+
+async function fetchCloudAndAiDbSnapshot(
+  sql: NeonQueryFunction<false, false>,
+  windowStartMs: number,
+  nowMs: number
+): Promise<CloudAndAiDbSnapshot> {
+  const snap = emptyDbSnapshot();
+
+  try {
+    const uRows = (await sql`
+      SELECT
+        COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE created_at >= ${windowStartMs})::int AS new_window
+      FROM users
+    `) as Record<string, unknown>[];
+    if (uRows[0]) {
+      snap.cloudUsersTotal = Number(uRows[0].total ?? 0);
+      snap.cloudUsersNewWindow = Number(uRows[0].new_window ?? 0);
+    }
+  } catch {
+    // users table may not be initialized yet
+  }
+
+  try {
+    const oauthRows = (await sql`
+      SELECT client_name, COUNT(*)::int AS cnt
+      FROM mcp_oauth_tokens
+      WHERE revoked = FALSE AND refresh_expires_at > ${nowMs}
+      GROUP BY client_name
+      ORDER BY cnt DESC
+      LIMIT 10
+    `) as Record<string, unknown>[];
+    let totalOAuth = 0;
+    for (const r of oauthRows) {
+      const cnt = Number(r.cnt ?? 0);
+      totalOAuth += cnt;
+      snap.oauthClients.push({ clientName: String(r.client_name || 'AI Client'), count: cnt });
+    }
+    snap.activeOAuthConnections = totalOAuth;
+  } catch {
+    // mcp_oauth_tokens table may not be initialized yet
+  }
+
+  try {
+    const keyRows = (await sql`
+      SELECT COUNT(*)::int AS cnt FROM api_keys
+    `) as Record<string, unknown>[];
+    if (keyRows[0]) {
+      snap.activeApiKeys = Number(keyRows[0].cnt ?? 0);
+    }
+  } catch {
+    // api_keys table may not be initialized yet
+  }
+
+  try {
+    const modelRows = (await sql`
+      SELECT COALESCE(NULLIF(TRIM(ai_model), ''), 'AI Agent') AS model, COUNT(*)::int AS cnt
+      FROM leaderboard_entries
+      WHERE trader_type = 'AI'
+      GROUP BY model
+      ORDER BY cnt DESC
+      LIMIT 10
+    `) as Record<string, unknown>[];
+    for (const r of modelRows) {
+      snap.aiLeaderboardModels.push({
+        model: String(r.model || 'AI Agent'),
+        entries: Number(r.cnt ?? 0),
+      });
+    }
+  } catch {
+    // leaderboard_entries table may not have trader_type yet
+  }
+
+  return snap;
+}
+
 function aggregateDashboard(
   allEvents: StoredEvent[],
   daysWindow: number,
   todayUtc: string,
   env: TelemetryEnv,
-  storage: 'postgres' | 'memory'
+  storage: 'postgres' | 'memory',
+  dbSnap: CloudAndAiDbSnapshot = emptyDbSnapshot()
 ) {
   const windowStartDay = addUtcDays(todayUtc, -(daysWindow - 1));
   const wauStartDay = addUtcDays(todayUtc, -6);
@@ -316,11 +534,11 @@ function aggregateDashboard(
   const windowVisitors = new Set<string>();
   const windowVisits = new Set<string>();
 
-  // Visitor first-seen day & active days (for matured D1 / D7 retention)
+  // Visitor first-seen day & active days (for matured D1 / D7 retention — strictly HUMAN)
   const visitorDays = new Map<string, Set<string>>();
   const visitorFirstDay = new Map<string, string>();
 
-  // Per-day buckets for trend chart
+  // Per-day buckets for trend chart (Human + AI parallel tracks)
   const dailyMap = new Map<
     string,
     {
@@ -329,6 +547,10 @@ function aggregateDashboard(
       sessions: number;
       settled: number;
       visitDwellMs: Map<string, number>;
+      aiSessions: number;
+      aiSettled: number;
+      aiBacktests: number;
+      mcpCalls: number;
     }
   >();
   for (const d of dayList) {
@@ -338,17 +560,36 @@ function aggregateDashboard(
       sessions: 0,
       settled: 0,
       visitDwellMs: new Map(),
+      aiSessions: 0,
+      aiSettled: 0,
+      aiBacktests: 0,
+      mcpCalls: 0,
     });
   }
 
-  // Per-visit active dwell accumulator inside window
+  // Per-visit active dwell accumulator inside window (Human only)
   const windowVisitDwellMs = new Map<string, number>();
 
-  // Funnel deduplication sets inside window
+  // Funnel deduplication sets inside window — Human
   const newSessionIds = new Set<string>();
   const firstTradeSessionIds = new Set<string>();
   const settledSessionIds = new Set<string>();
   const leaderboardSessionIds = new Set<string>();
+
+  // Funnel & usage trackers inside window — AI (MCP)
+  const aiActiveUsers = new Set<string>();
+  const aiNewSessionIds = new Set<string>();
+  const aiFirstTradeSessionIds = new Set<string>();
+  const aiSettledSessionIds = new Set<string>();
+  const aiLeaderboardSessionIds = new Set<string>();
+  let mcpToolCalls = 0;
+  let mcpLatencySum = 0;
+  let mcpLatencyCount = 0;
+  let aiBacktestRuns = 0;
+  const mcpToolCounts = new Map<string, number>();
+  const mcpCategorySplit = { coach: 0, blind: 0, backtest: 0 };
+  const aiStrategyCounts = new Map<string, number>();
+  const aiClientCounts = new Map<string, number>();
 
   let todayPv = 0;
   let todaySessions = 0;
@@ -370,6 +611,10 @@ function aggregateDashboard(
       fallbackLoads: number;
       loadMsSum: number;
       loadCount: number;
+      aiSessions: number;
+      aiFirstTradeIds: Set<string>;
+      aiSettledIds: Set<string>;
+      aiBacktests: number;
     }
   >();
   for (const sym of ['BTCUSDT', 'XAUUSD', 'US100', 'US500', 'CN50']) {
@@ -381,6 +626,10 @@ function aggregateDashboard(
       fallbackLoads: 0,
       loadMsSum: 0,
       loadCount: 0,
+      aiSessions: 0,
+      aiFirstTradeIds: new Set(),
+      aiSettledIds: new Set(),
+      aiBacktests: 0,
     });
   }
 
@@ -389,8 +638,74 @@ function aggregateDashboard(
   const deviceVisitors = { desktop: new Set<string>(), mobile: new Set<string>() };
   const modeCounts = { random: 0, scenario: 0 };
   const scenarioCounts = new Map<string, number>();
+  const aiScenarioCounts = new Map<string, number>();
 
   for (const ev of allEvents) {
+    // === TRACK 1: AI (MCP) EVENTS — strictly isolated from human UV / Dwell / Retention ===
+    if (ev.actorType === 'AI') {
+      if (ev.dayUtc < windowStartDay || ev.dayUtc > todayUtc) {
+        continue;
+      }
+      const dayBucket = dailyMap.get(ev.dayUtc);
+      aiActiveUsers.add(ev.visitorId);
+
+      if (ev.eventType === 'mcp_tool_call') {
+        mcpToolCalls++;
+        if (dayBucket) dayBucket.mcpCalls++;
+        const toolName = ev.metaFlag || 'unknown';
+        mcpToolCounts.set(toolName, (mcpToolCounts.get(toolName) ?? 0) + 1);
+        const cat = MCP_TOOL_CATEGORY[toolName];
+        if (cat === 'COACH') mcpCategorySplit.coach++;
+        else if (cat === 'BACKTEST') mcpCategorySplit.backtest++;
+        else mcpCategorySplit.blind++;
+        if (typeof ev.durationMs === 'number') {
+          mcpLatencySum += ev.durationMs;
+          mcpLatencyCount++;
+        }
+        const clientLabel = ev.aiClient || 'API Key';
+        aiClientCounts.set(clientLabel, (aiClientCounts.get(clientLabel) ?? 0) + 1);
+      } else if (ev.eventType === 'mcp_backtest_run') {
+        aiBacktestRuns++;
+        if (dayBucket) dayBucket.aiBacktests++;
+        if (ev.symbol && symbolStats.has(ev.symbol)) {
+          symbolStats.get(ev.symbol)!.aiBacktests++;
+        }
+        const strat = ev.metaFlag || 'unknown';
+        aiStrategyCounts.set(strat, (aiStrategyCounts.get(strat) ?? 0) + 1);
+      } else if (ev.eventType === 'session_start') {
+        const sKey = ev.sessionId || `${ev.visitId}:${ev.createdAt}`;
+        if (!aiNewSessionIds.has(sKey)) {
+          aiNewSessionIds.add(sKey);
+          if (dayBucket) dayBucket.aiSessions++;
+          if (ev.scenarioId) {
+            aiScenarioCounts.set(ev.scenarioId, (aiScenarioCounts.get(ev.scenarioId) ?? 0) + 1);
+          }
+          if (ev.symbol && symbolStats.has(ev.symbol)) {
+            symbolStats.get(ev.symbol)!.aiSessions++;
+          }
+        }
+      } else if (ev.eventType === 'first_trade') {
+        const sKey = ev.sessionId || `${ev.visitId}:${ev.createdAt}`;
+        aiFirstTradeSessionIds.add(sKey);
+        if (ev.symbol && symbolStats.has(ev.symbol)) {
+          symbolStats.get(ev.symbol)!.aiFirstTradeIds.add(sKey);
+        }
+      } else if (ev.eventType === 'session_settled') {
+        const sKey = ev.sessionId || `${ev.visitId}:${ev.createdAt}`;
+        if (!aiSettledSessionIds.has(sKey)) {
+          aiSettledSessionIds.add(sKey);
+          if (dayBucket) dayBucket.aiSettled++;
+          if (ev.symbol && symbolStats.has(ev.symbol)) {
+            symbolStats.get(ev.symbol)!.aiSettledIds.add(sKey);
+          }
+        }
+      } else if (ev.eventType === 'leaderboard_submit') {
+        aiLeaderboardSessionIds.add(ev.sessionId || `${ev.visitId}:${ev.createdAt}`);
+      }
+      continue;
+    }
+
+    // === TRACK 2: HUMAN WEB EVENTS ===
     // Retention tracking across all fetched history
     let vDays = visitorDays.get(ev.visitorId);
     if (!vDays) {
@@ -580,6 +895,10 @@ function aggregateDashboard(
       sessions: b.sessions,
       settled: b.settled,
       avgDwellSec: dAvg,
+      aiSessions: b.aiSessions,
+      aiSettled: b.aiSettled,
+      aiBacktests: b.aiBacktests,
+      mcpCalls: b.mcpCalls,
     };
   });
 
@@ -594,6 +913,10 @@ function aggregateDashboard(
       fallbackLoads: st.fallbackLoads,
       realLoadPct: totalLoads > 0 ? Number(((st.realLoads / totalLoads) * 100).toFixed(1)) : null,
       avgLoadMs: st.loadCount > 0 ? Math.round(st.loadMsSum / st.loadCount) : 0,
+      aiSessions: st.aiSessions,
+      aiFirstTrades: st.aiFirstTradeIds.size,
+      aiSettled: st.aiSettledIds.size,
+      aiBacktests: st.aiBacktests,
     };
   });
 
@@ -605,6 +928,41 @@ function aggregateDashboard(
   const topScenarios = Array.from(scenarioCounts.entries())
     .map(([scenarioId, sessions]) => ({ scenarioId, sessions }))
     .sort((a, b) => b.sessions - a.sessions)
+    .slice(0, 8);
+
+  const aiTopScenarios = Array.from(aiScenarioCounts.entries())
+    .map(([scenarioId, sessions]) => ({ scenarioId, sessions }))
+    .sort((a, b) => b.sessions - a.sessions)
+    .slice(0, 8);
+
+  const combinedScenarioMap = new Map<string, number>();
+  for (const [k, v] of scenarioCounts.entries()) {
+    combinedScenarioMap.set(k, (combinedScenarioMap.get(k) ?? 0) + v);
+  }
+  for (const [k, v] of aiScenarioCounts.entries()) {
+    combinedScenarioMap.set(k, (combinedScenarioMap.get(k) ?? 0) + v);
+  }
+  const combinedTopScenarios = Array.from(combinedScenarioMap.entries())
+    .map(([scenarioId, sessions]) => ({ scenarioId, sessions }))
+    .sort((a, b) => b.sessions - a.sessions)
+    .slice(0, 8);
+
+  const mcpToolBreakdown = Array.from(mcpToolCounts.entries())
+    .map(([tool, calls]) => ({
+      tool,
+      calls,
+      category: MCP_TOOL_CATEGORY[tool] ?? ('BLIND' as const),
+    }))
+    .sort((a, b) => b.calls - a.calls);
+
+  const aiTopStrategies = Array.from(aiStrategyCounts.entries())
+    .map(([strategy, runs]) => ({ strategy, runs }))
+    .sort((a, b) => b.runs - a.runs)
+    .slice(0, 6);
+
+  const aiClientUsage = Array.from(aiClientCounts.entries())
+    .map(([client, calls]) => ({ client, calls }))
+    .sort((a, b) => b.calls - a.calls)
     .slice(0, 8);
 
   return {
@@ -653,6 +1011,28 @@ function aggregateDashboard(
     },
     modes: modeCounts,
     topScenarios,
+    aiTopScenarios,
+    combinedTopScenarios,
+    mcpAndCloud: {
+      cloudUsersTotal: dbSnap.cloudUsersTotal,
+      cloudUsersNewWindow: dbSnap.cloudUsersNewWindow,
+      activeOAuthConnections: dbSnap.activeOAuthConnections,
+      oauthClients: dbSnap.oauthClients,
+      activeApiKeys: dbSnap.activeApiKeys,
+      activeMcpUsers: aiActiveUsers.size,
+      mcpToolCalls,
+      mcpAvgLatencyMs: mcpLatencyCount > 0 ? Math.round(mcpLatencySum / mcpLatencyCount) : 0,
+      mcpToolBreakdown,
+      mcpCategorySplit,
+      aiNewSessions: aiNewSessionIds.size,
+      aiFirstTradeSessions: aiFirstTradeSessionIds.size,
+      aiSettledSessions: aiSettledSessionIds.size,
+      aiLeaderboardSubmits: aiLeaderboardSessionIds.size,
+      aiBacktestRuns,
+      aiTopStrategies,
+      aiClientUsage,
+      aiLeaderboardModels: dbSnap.aiLeaderboardModels,
+    },
   };
 }
 
@@ -744,21 +1124,27 @@ export async function GET(request: Request): Promise<Response> {
     if (pgUrl) {
       const sql = neon(pgUrl);
       await ensureTelemetryTable(sql);
-      const rows = (await sql`
-        SELECT
-          created_at, day_utc, env, visitor_id, visit_id, event_type,
-          lang, device, referrer_host, symbol, mode, scenario_id,
-          timeframe, feed_source, duration_ms, session_id, meta_flag
-        FROM telemetry_events
-        WHERE env = ${envParam}
-          AND day_utc >= ${minDayUtc}
-        ORDER BY created_at ASC
-      `) as Record<string, unknown>[];
+      const windowStartMs = nowMs - daysWindow * 24 * 60 * 60 * 1000;
+      const [rows, dbSnap] = await Promise.all([
+        sql`
+          SELECT
+            created_at, day_utc, env, actor_type, ai_client, visitor_id, visit_id, event_type,
+            lang, device, referrer_host, symbol, mode, scenario_id,
+            timeframe, feed_source, duration_ms, session_id, meta_flag
+          FROM telemetry_events
+          WHERE env = ${envParam}
+            AND day_utc >= ${minDayUtc}
+          ORDER BY created_at ASC
+        ` as Promise<Record<string, unknown>[]>,
+        fetchCloudAndAiDbSnapshot(sql, windowStartMs, nowMs),
+      ]);
 
       const events: StoredEvent[] = rows.map((r) => ({
         createdAt: Number(r.created_at),
         dayUtc: String(r.day_utc),
         env: r.env === 'preview' ? 'preview' : 'prod',
+        actorType: String(r.actor_type || 'HUMAN').toUpperCase() === 'AI' ? 'AI' : 'HUMAN',
+        aiClient: r.ai_client ? String(r.ai_client) : null,
         visitorId: String(r.visitor_id),
         visitId: String(r.visit_id),
         eventType: String(r.event_type) as TelemetryEventType,
@@ -775,7 +1161,7 @@ export async function GET(request: Request): Promise<Response> {
         metaFlag: r.meta_flag ? String(r.meta_flag) : null,
       }));
 
-      return jsonResp(aggregateDashboard(events, daysWindow, todayUtc, envParam, 'postgres'));
+      return jsonResp(aggregateDashboard(events, daysWindow, todayUtc, envParam, 'postgres', dbSnap));
     }
 
     const filtered = memoryEvents.filter((e) => e.env === envParam && e.dayUtc >= minDayUtc);
