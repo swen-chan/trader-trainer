@@ -13911,6 +13911,7 @@ input {
 
 .mcp-tab-group {
   display: inline-flex;
+  flex-wrap: wrap;
   background: #090b0f;
   border: 1px solid var(--border-subtle);
   border-radius: 2px;
@@ -13933,6 +13934,153 @@ input {
 .mcp-tab-group button.active {
   background: #f2f4f7;
   color: #090a0c;
+}
+
+.mcp-setup-guide {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.mcp-key-nudge {
+  padding: 7px 10px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 2px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #fbbf24;
+}
+
+.mcp-auto-prompt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #090b0f;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  border-radius: 2px;
+}
+
+.mcp-auto-prompt-text {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: #e2e8f0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.mcp-auto-prompt-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.mcp-auto-prompt-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #7dd3fc;
+}
+
+.mcp-primary-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 2px;
+  border: 1px solid #00e676;
+  background: #00e676;
+  color: #090a0c;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.mcp-primary-copy-btn:hover {
+  opacity: 0.92;
+}
+
+.mcp-gui-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mcp-gui-field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  background: #090b0f;
+  border: 1px solid var(--border-subtle);
+  border-radius: 2px;
+}
+
+.mcp-gui-field-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.mcp-gui-field-meta span {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.mcp-gui-field-meta code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #e2e8f0;
+  word-break: break-all;
+}
+
+.mcp-dev-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mcp-sub-pills {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mcp-sub-pills button {
+  padding: 4px 8px;
+  border-radius: 2px;
+  border: 1px solid var(--border-subtle);
+  background: #090b0f;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mcp-sub-pills button.active {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.12);
+  color: #7dd3fc;
 }
 
 .mcp-code-wrap {
