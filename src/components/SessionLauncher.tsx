@@ -665,30 +665,6 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      className="swiss-user-dd-item"
-                      onClick={() => {
-                        setUserMenuOpen(false);
-                        onOpenAnalytics();
-                      }}
-                    >
-                      <BarChart3 size={13} />
-                      <span>{tr('个人交易数据面板', 'Trader Analytics')}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="swiss-user-dd-item"
-                      onClick={() => {
-                        setUserMenuOpen(false);
-                        onOpenMcp();
-                      }}
-                    >
-                      <Bot size={13} />
-                      <span>{tr('MCP / AI 密钥接入', 'MCP & AI Keys')}</span>
-                    </button>
-
                     <a
                       href="/pricing"
                       className="swiss-user-dd-item"
