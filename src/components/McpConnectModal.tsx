@@ -31,7 +31,7 @@ interface McpConnectModalProps {
   onClose: () => void;
 }
 
-type OAuthGuideTab = 'CHATGPT' | 'CLAUDE' | 'AGENT_PROMPT';
+type OAuthGuideTab = 'CHATGPT' | 'CLAUDE' | 'OTHER';
 type DevFormat = 'GENERIC' | 'CODEX' | 'CLAUDE';
 
 export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => {
@@ -199,16 +199,8 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
     },
   ];
 
-  const cursorInstallUrl = useMemo(() => {
-    const cfgJson = JSON.stringify({ url: endpoint });
-    const base64Cfg = typeof btoa !== 'undefined' ? btoa(cfgJson) : '';
-    return `https://cursor.com/link/mcp/install?name=trader-trainer&config=${encodeURIComponent(base64Cfg)}`;
-  }, [endpoint]);
-
   const buildChatGptUrl = (text: string) => `https://chatgpt.com/?q=${encodeURIComponent(text)}`;
   const buildClaudeUrl = (text: string) => `https://claude.ai/new?q=${encodeURIComponent(text)}`;
-  const buildCursorPromptUrl = (text: string) =>
-    `https://cursor.com/link/prompt?text=${encodeURIComponent(text)}`;
 
   return (
     <div
@@ -293,10 +285,10 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
                 </button>
                 <button
                   type="button"
-                  className={oauthGuideTab === 'AGENT_PROMPT' ? 'active' : ''}
-                  onClick={() => setOauthGuideTab('AGENT_PROMPT')}
+                  className={oauthGuideTab === 'OTHER' ? 'active' : ''}
+                  onClick={() => setOauthGuideTab('OTHER')}
                 >
-                  Antigravity / Cursor / Codex
+                  {tr('其他', 'Other')}
                 </button>
               </div>
             </div>
@@ -362,12 +354,12 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
               </ol>
             )}
 
-            {oauthGuideTab === 'AGENT_PROMPT' && (
+            {oauthGuideTab === 'OTHER' && (
               <>
                 <p className="mcp-setup-guide">
                   {tr(
-                    '复制下面这段话直接发给 Antigravity、Cursor、Codex 或 Claude Code，AI 会自动添加并拉起浏览器让你点「同意授权」。',
-                    'Copy and send this message to Antigravity, Cursor, Codex, or Claude Code — it will add the server and open your browser for 1-click approval.'
+                    '支持任意兼容远程 MCP（Streamable HTTP + OAuth）的 AI 客户端。复制上方网址添加到你的客户端，或直接把下面这段话发给支持自动配置的 AI 即可。',
+                    'Works with any AI app supporting remote MCP (Streamable HTTP + OAuth). Add the URL above in your app settings, or send this message to an AI agent that can configure MCP automatically.'
                   )}
                 </p>
                 <div className="mcp-auto-prompt-card">
@@ -382,29 +374,18 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
                         )}
                       </span>
                     </span>
-                    <div className="mcp-auto-prompt-btns">
-                      <a
-                        className="mcp-launch-btn"
-                        href={cursorInstallUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <span>{tr('一键安装到 Cursor', 'Install in Cursor')}</span>
-                        <ExternalLink size={11} />
-                      </a>
-                      <button
-                        type="button"
-                        className="mcp-primary-copy-btn"
-                        onClick={() => copyText('zeroKeyPrompt', zeroKeyPrompt)}
-                      >
-                        {copiedId === 'zeroKeyPrompt' ? <Check size={13} /> : <Copy size={13} />}
-                        <span>
-                          {copiedId === 'zeroKeyPrompt'
-                            ? tr('已复制，直接发给 AI 即可', 'Copied — Paste to Your AI')
-                            : tr('一键复制发给 AI', 'Copy Prompt for AI')}
-                        </span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className="mcp-primary-copy-btn"
+                      onClick={() => copyText('zeroKeyPrompt', zeroKeyPrompt)}
+                    >
+                      {copiedId === 'zeroKeyPrompt' ? <Check size={13} /> : <Copy size={13} />}
+                      <span>
+                        {copiedId === 'zeroKeyPrompt'
+                          ? tr('已复制，直接发给 AI 即可', 'Copied — Paste to Your AI')
+                          : tr('一键复制发给 AI', 'Copy Prompt for AI')}
+                      </span>
+                    </button>
                   </div>
                 </div>
               </>
@@ -496,19 +477,9 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
                       <span>{tr('在 Claude 中打开', 'Open in Claude')}</span>
                       <ExternalLink size={11} />
                     </a>
-                    <a
-                      className={`mcp-launch-btn${oauthGuideTab === 'AGENT_PROMPT' ? ' is-primary' : ''}`}
-                      href={buildCursorPromptUrl(p.text)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => copyText(`${p.id}:cursor`, p.text)}
-                    >
-                      <span>{tr('在 Cursor 中打开', 'Open in Cursor')}</span>
-                      <ExternalLink size={11} />
-                    </a>
                     <button
                       type="button"
-                      className="mcp-launch-btn"
+                      className={`mcp-launch-btn${oauthGuideTab === 'OTHER' ? ' is-primary' : ''}`}
                       onClick={() => copyText(p.id, p.text)}
                     >
                       {copiedId === p.id ? <Check size={11} /> : <Copy size={11} />}
