@@ -2,36 +2,50 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bot,
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   KeyRound,
   LogIn,
   Plus,
+  ShieldCheck,
   Sparkles,
   Terminal,
   Trash2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { ApiKeyInfo, createApiKey, fetchApiKeys, revokeApiKey } from '../data/authService';
+import {
+  ApiKeyInfo,
+  OAuthConnectionInfo,
+  createApiKey,
+  fetchApiKeys,
+  fetchOAuthConnections,
+  revokeApiKey,
+  revokeOAuthConnection,
+} from '../data/authService';
 import { useI18n } from '../i18n/I18nContext';
 
 interface McpConnectModalProps {
   onClose: () => void;
 }
 
-type SetupMode = 'AUTO_PROMPT' | 'GUI_FIELDS' | 'DEV_CONFIG';
+type OAuthGuideTab = 'AGENT_PROMPT' | 'WEB_CONNECTOR';
 type DevFormat = 'GENERIC' | 'CODEX' | 'CLAUDE';
 
 export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => {
   const { tr } = useI18n();
   const { user, openAuthModal } = useAuth();
+  const [connections, setConnections] = useState<OAuthConnectionInfo[]>([]);
+  const [loadingConnections, setLoadingConnections] = useState<boolean>(false);
   const [keys, setKeys] = useState<ApiKeyInfo[]>([]);
   const [loadingKeys, setLoadingKeys] = useState<boolean>(false);
   const [labelInput, setLabelInput] = useState<string>('');
   const [creating, setCreating] = useState<boolean>(false);
   const [freshKey, setFreshKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [setupMode, setSetupMode] = useState<SetupMode>('AUTO_PROMPT');
+  const [oauthGuideTab, setOauthGuideTab] = useState<OAuthGuideTab>('AGENT_PROMPT');
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
   const [devFormat, setDevFormat] = useState<DevFormat>('GENERIC');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -42,10 +56,13 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
   useEffect(() => {
     if (!user) return;
     let active = true;
+    setLoadingConnections(true);
     setLoadingKeys(true);
-    void fetchApiKeys().then((list) => {
+    void Promise.all([fetchOAuthConnections(), fetchApiKeys()]).then(([connList, keyList]) => {
       if (!active) return;
-      setKeys(list);
+      setConnections(connList);
+      setKeys(keyList);
+      setLoadingConnections(false);
       setLoadingKeys(false);
     });
     return () => {
@@ -59,6 +76,13 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
     }
     setCopiedId(id);
     window.setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
+  };
+
+  const handleRevokeConnection = async (id: string) => {
+    const ok = await revokeOAuthConnection(id);
+    if (ok) {
+      setConnections((prev) => prev.filter((c) => c.id !== id));
+    }
   };
 
   const handleCreateKey = async (e: React.FormEvent) => {
@@ -78,7 +102,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
     }
   };
 
-  const handleRevoke = async (id: string) => {
+  const handleRevokeKey = async (id: string) => {
     const ok = await revokeApiKey(id);
     if (ok) {
       setKeys((prev) => prev.filter((k) => k.id !== id));
@@ -87,13 +111,13 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
 
   const tokenPlaceholder = freshKey || 'tt_live_YOUR_API_KEY';
 
-  const autoSetupPrompt = useMemo(
+  const zeroKeyPrompt = useMemo(
     () =>
       tr(
-        `请帮我把 Trader Trainer 的云端 MCP 服务配置到你当前的 MCP 设置中（支持 Streamable HTTP 协议）：\n- 服务名称：trader-trainer\n- 服务器地址 (URL)：${endpoint}\n- 认证请求头 (Header)：Authorization: Bearer ${tokenPlaceholder}\n\n请直接帮我写入/更新对应的 MCP 配置（例如 Antigravity/Cursor 的 mcp.json、Codex 的 config.toml 或 Claude Code 的 mcp add），配置完成后调用 list_scenarios 工具确认连接成功，并告诉我接下来能做什么。`,
-        `Please configure the Trader Trainer cloud MCP server (Streamable HTTP) in your MCP settings:\n- Server name: trader-trainer\n- URL: ${endpoint}\n- Header: Authorization: Bearer ${tokenPlaceholder}\n\nUpdate your own MCP config automatically (e.g. Antigravity/Cursor mcp.json, Codex config.toml, or Claude Code mcp add), then call list_scenarios to verify the connection and tell me once it's ready.`
+        `请帮我连接 Trader Trainer 的云端远程 MCP 服务（Streamable HTTP，支持 OAuth 2.1 网页一键授权）：\n- 服务名称：trader-trainer\n- 服务器地址：${endpoint}\n\n无需任何手动 API Key —— 请直接添加这个远程 MCP 地址并打开浏览器让我点「同意授权」，连接完成后调用 list_scenarios 确认连通。`,
+        `Please connect to the Trader Trainer remote cloud MCP server (Streamable HTTP with OAuth 2.1 browser authorization):\n- Server name: trader-trainer\n- URL: ${endpoint}\n\nNo manual API key is needed — add this remote MCP URL and trigger OAuth sign-in so I can approve in my browser, then call list_scenarios to verify.`
       ),
-    [endpoint, tokenPlaceholder, tr]
+    [endpoint, tr]
   );
 
   const devSnippet = useMemo(() => {
@@ -122,14 +146,14 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
   const devLocationHint = useMemo(() => {
     if (devFormat === 'CODEX') {
       return tr(
-        '追加到 ~/.codex/config.toml 中，并在终端导出环境变量 TRADER_TRAINER_API_KEY。',
+        '追加到 ~/.codex/config.toml 中，并在终端导出环境变量 TRADER_TRAINER_API_KEY（不进聊天记录）。',
         'Append to ~/.codex/config.toml and export TRADER_TRAINER_API_KEY in your shell.'
       );
     }
     if (devFormat === 'CLAUDE') {
       return tr(
-        '打开终端直接粘贴并回车运行，即可将 Trader Trainer 添加到 Claude Code。',
-        'Paste and run directly in your terminal to register Trader Trainer in Claude Code.'
+        '在终端运行（或者直接运行 claude mcp add --transport http trader-trainer <URL> 走 OAuth 网页授权）。',
+        'Run in your terminal (or omit --header to use OAuth 2.1 browser sign-in).'
       );
     }
     return tr(
@@ -178,9 +202,9 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
           <div className="mcp-title-block">
             <span className="mcp-eyebrow">
               <Bot size={12} />
-              {tr('CLOUD MCP SERVER / AI 盲测 · 复盘教练 · 量化回测', 'CLOUD MCP SERVER · STREAMABLE HTTP')}
+              {tr('CLOUD MCP SERVER · OAUTH 2.1 零密钥安全接入', 'CLOUD MCP SERVER · OAUTH 2.1 + STREAMABLE HTTP')}
             </span>
-            <h2>{tr('接入 AI Agent（MCP 协议）', 'Connect Your AI Agent via MCP')}</h2>
+            <h2>{tr('一键接入你的 AI Agent（MCP 协议）', 'Connect Your AI Agent via MCP')}</h2>
           </div>
           <button
             type="button"
@@ -193,21 +217,6 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
         </header>
 
         <div className="mcp-body">
-          <div className="mcp-endpoint-bar">
-            <span className="mcp-endpoint-label">
-              <Terminal size={12} /> MCP Endpoint
-            </span>
-            <code className="mcp-endpoint-url">{endpoint}</code>
-            <button
-              type="button"
-              className="mcp-copy-mini"
-              onClick={() => copyText('endpoint', endpoint)}
-            >
-              {copiedId === 'endpoint' ? <Check size={12} /> : <Copy size={12} />}
-              <span>{copiedId === 'endpoint' ? tr('已复制', 'Copied') : tr('复制', 'Copy')}</span>
-            </button>
-          </div>
-
           {/* 3 Capabilities Strip */}
           <div className="mcp-caps-grid">
             <div className="mcp-cap-card">
@@ -239,239 +248,299 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
             </div>
           </div>
 
-          {/* Step 1: API Key Management */}
-          <section className="mcp-section">
+          {/* Primary Method: OAuth 2.1 Zero-Key Flow */}
+          <section className="mcp-section mcp-section-featured">
             <div className="mcp-section-head">
               <h3>
-                <KeyRound size={13} />
-                <span>{tr('第 1 步 · 生成你的专属密钥 (API Key)', 'Step 1 · Create Your Personal API Key')}</span>
+                <ShieldCheck size={14} />
+                <span>{tr('推荐接入 · OAuth 2.1 网页一键授权（零密钥）', 'Recommended · OAuth 2.1 Browser Sign-In (Zero Keys)')}</span>
               </h3>
-              <span className="mcp-section-sub">
-                {tr('最多保留 5 把活跃密钥，随时可吊销', 'Up to 5 active keys · Revoke anytime')}
-              </span>
-            </div>
-
-            {!user ? (
-              <div className="mcp-guest-gate">
-                <p>
-                  {tr(
-                    '请先登录云端账户，即可免费生成你的个人 MCP API Key，让 Antigravity / Gemini / Codex / Claude / Cursor 直接连接你的交易员账户。',
-                    'Sign in to your cloud account to generate a personal MCP API Key for Antigravity, Gemini, Codex, Claude, or Cursor.'
-                  )}
-                </p>
-                <button
-                  type="button"
-                  className="swiss-auth-btn"
-                  onClick={() => {
-                    onClose();
-                    openAuthModal();
-                  }}
-                >
-                  <LogIn size={13} />
-                  <span>{tr('立即登录生成密钥', 'Sign In to Generate Key')}</span>
-                </button>
-              </div>
-            ) : (
-              <>
-                <form className="mcp-key-form" onSubmit={handleCreateKey}>
-                  <input
-                    type="text"
-                    maxLength={32}
-                    value={labelInput}
-                    onChange={(e) => setLabelInput(e.target.value)}
-                    placeholder={tr(
-                      '密钥备注（如 Antigravity / Codex / 我的量化脚本）',
-                      'Key label (e.g. Antigravity, Codex, Quant Bot)'
-                    )}
-                    disabled={creating}
-                  />
-                  <button type="submit" disabled={creating}>
-                    <Plus size={13} />
-                    <span>{creating ? tr('生成中...', 'Creating...') : tr('生成新密钥', 'Create Key')}</span>
-                  </button>
-                </form>
-
-                {error && <div className="auth-error-msg">{error}</div>}
-
-                {freshKey && (
-                  <div className="mcp-fresh-key-box">
-                    <div className="mcp-fresh-key-head">
-                      <span>
-                        {tr(
-                          '新密钥已生成（仅展示这一次，请立即复制保存）：',
-                          'New key created (shown once — copy it now):'
-                        )}
-                      </span>
-                      <button
-                        type="button"
-                        className="mcp-copy-mini is-accent"
-                        onClick={() => copyText('freshKey', freshKey)}
-                      >
-                        {copiedId === 'freshKey' ? <Check size={12} /> : <Copy size={12} />}
-                        <span>{copiedId === 'freshKey' ? tr('已复制', 'Copied') : tr('复制密钥', 'Copy Key')}</span>
-                      </button>
-                    </div>
-                    <code className="mcp-fresh-key-val">{freshKey}</code>
-                  </div>
-                )}
-
-                {loadingKeys ? (
-                  <div className="mcp-keys-empty">{tr('正在加载密钥列表...', 'Loading keys...')}</div>
-                ) : keys.length === 0 ? (
-                  <div className="mcp-keys-empty">
-                    {tr('暂无活跃密钥，点击上方「生成新密钥」即可开始接入。', 'No active API keys yet. Create one above to connect.')}
-                  </div>
-                ) : (
-                  <div className="mcp-keys-list">
-                    {keys.map((k) => (
-                      <div key={k.id} className="mcp-key-row">
-                        <div className="mcp-key-meta">
-                          <strong>{k.label}</strong>
-                          <code>{k.keyPrefix}</code>
-                          <span>
-                            {k.lastUsedAt
-                              ? tr(
-                                  `最近调用 ${new Date(k.lastUsedAt).toLocaleDateString()}`,
-                                  `Used ${new Date(k.lastUsedAt).toLocaleDateString()}`
-                                )
-                              : tr('尚未使用', 'Unused')}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          className="mcp-revoke-btn"
-                          onClick={() => void handleRevoke(k.id)}
-                          title={tr('吊销此密钥', 'Revoke API key')}
-                        >
-                          <Trash2 size={12} />
-                          <span>{tr('吊销', 'Revoke')}</span>
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-
-          {/* Step 2: Zero-Code & Client Setup */}
-          <section className="mcp-section">
-            <div className="mcp-section-head">
-              <h3>{tr('第 2 步 · 复制发给你的 AI 完成接入', 'Step 2 · Connect Your AI App')}</h3>
               <div className="mcp-tab-group" role="tablist">
                 <button
                   type="button"
-                  className={setupMode === 'AUTO_PROMPT' ? 'active' : ''}
-                  onClick={() => setSetupMode('AUTO_PROMPT')}
+                  className={oauthGuideTab === 'AGENT_PROMPT' ? 'active' : ''}
+                  onClick={() => setOauthGuideTab('AGENT_PROMPT')}
                 >
-                  {tr('让 AI 自动配置（推荐）', 'Auto-Setup Prompt')}
+                  {tr('Antigravity / Cursor / Codex', 'Agent Prompt')}
                 </button>
                 <button
                   type="button"
-                  className={setupMode === 'GUI_FIELDS' ? 'active' : ''}
-                  onClick={() => setSetupMode('GUI_FIELDS')}
+                  className={oauthGuideTab === 'WEB_CONNECTOR' ? 'active' : ''}
+                  onClick={() => setOauthGuideTab('WEB_CONNECTOR')}
                 >
-                  {tr('图形界面填入', 'App Settings (GUI)')}
-                </button>
-                <button
-                  type="button"
-                  className={setupMode === 'DEV_CONFIG' ? 'active' : ''}
-                  onClick={() => setSetupMode('DEV_CONFIG')}
-                >
-                  {tr('手动配置 (JSON/TOML)', 'Manual Config')}
+                  {tr('ChatGPT / Claude / 客户端', 'ChatGPT / Claude / Apps')}
                 </button>
               </div>
             </div>
 
-            {user && !freshKey && (
-              <div className="mcp-key-nudge">
-                {tr(
-                  '提示：点击上方第 1 步「生成新密钥」后，下方内容会自动填入你的真实密钥；如果已有保存好的密钥，复制后把 tt_live_YOUR_API_KEY 替换成你的密钥即可。',
-                  'Tip: Click "Create Key" in Step 1 above to auto-fill your real key below, or replace tt_live_YOUR_API_KEY with your saved key.'
-                )}
-              </div>
-            )}
+            <div className="mcp-endpoint-bar">
+              <span className="mcp-endpoint-label">
+                <Terminal size={12} /> MCP URL
+              </span>
+              <code className="mcp-endpoint-url">{endpoint}</code>
+              <button
+                type="button"
+                className="mcp-copy-mini is-accent"
+                onClick={() => copyText('endpoint', endpoint)}
+              >
+                {copiedId === 'endpoint' ? <Check size={12} /> : <Copy size={12} />}
+                <span>{copiedId === 'endpoint' ? tr('已复制网址', 'Copied URL') : tr('复制网址', 'Copy URL')}</span>
+              </button>
+            </div>
 
-            {setupMode === 'AUTO_PROMPT' && (
+            {oauthGuideTab === 'AGENT_PROMPT' ? (
               <>
                 <p className="mcp-setup-guide">
                   {tr(
-                    '无需懂代码或找配置文件 —— 如果你用的是 Antigravity、Cursor、Codex 或 Claude Code，直接复制下面这段话发给它，AI 会自己改好配置并测试连接。',
-                    'No coding or config files needed — if you use Antigravity, Cursor, Codex, or Claude Code, just copy and send this message to your AI and it will configure itself automatically.'
+                    '全程不需要生成或粘贴任何 API Key —— 复制下面这句话直接发给 Antigravity、Cursor、Codex 或 Claude Code，AI 连接时会自动弹出网页让你点「同意授权」。',
+                    'No API keys in chat — copy and send this single message to Antigravity, Cursor, Codex, or Claude Code. Your browser will open once for 1-click approval.'
                   )}
                 </p>
                 <div className="mcp-auto-prompt-card">
-                  <pre className="mcp-auto-prompt-text">{autoSetupPrompt}</pre>
+                  <pre className="mcp-auto-prompt-text">{zeroKeyPrompt}</pre>
                   <div className="mcp-auto-prompt-actions">
                     <span className="mcp-auto-prompt-tip">
                       <Sparkles size={12} />
                       <span>
                         {tr(
-                          '发送后 AI 会自动完成配置并验证连接',
-                          'Your AI will configure MCP and verify connectivity'
+                          '零密钥进聊天框 · 支持 OAuth 2.1 + PKCE · 随时一键撤销',
+                          'Zero secrets in chat · OAuth 2.1 + PKCE · Revoke anytime'
                         )}
                       </span>
                     </span>
                     <button
                       type="button"
                       className="mcp-primary-copy-btn"
-                      onClick={() => copyText('autoPrompt', autoSetupPrompt)}
+                      onClick={() => copyText('zeroKeyPrompt', zeroKeyPrompt)}
                     >
-                      {copiedId === 'autoPrompt' ? <Check size={13} /> : <Copy size={13} />}
+                      {copiedId === 'zeroKeyPrompt' ? <Check size={13} /> : <Copy size={13} />}
                       <span>
-                        {copiedId === 'autoPrompt'
+                        {copiedId === 'zeroKeyPrompt'
                           ? tr('已复制，直接发给 AI 即可', 'Copied — Paste to Your AI')
-                          : tr('一键复制发给 AI', 'Copy Prompt for AI')}
+                          : tr('一键复制发给 AI（不含密钥）', 'Copy Zero-Key Prompt')}
                       </span>
                     </button>
                   </div>
                 </div>
               </>
-            )}
-
-            {setupMode === 'GUI_FIELDS' && (
-              <>
-                <p className="mcp-setup-guide">
+            ) : (
+              <ol className="mcp-steps-list">
+                <li>
                   {tr(
-                    '适用于 Cherry Studio、ChatWise 等带设置界面的 AI 客户端：打开「设置 → MCP / 连接器 → 添加远程服务（Streamable HTTP）」，依次复制填入下面两项即可。',
-                    'For GUI clients like Cherry Studio or ChatWise: open Settings → MCP / Connectors → Add Remote Server (Streamable HTTP) and paste the two fields below.'
+                    '打开 ChatGPT / Claude / Cherry Studio / Cursor 的「设置 → 连接器 / MCP → 添加远程服务 (Remote MCP)」。',
+                    'Open Settings → Connectors / MCP → Add Remote MCP Server in ChatGPT, Claude, Cherry Studio, or Cursor.'
                   )}
-                </p>
-                <div className="mcp-gui-fields">
-                  <div className="mcp-gui-field-row">
-                    <div className="mcp-gui-field-meta">
-                      <span>{tr('服务器地址 (Server URL)', 'Server URL')}</span>
-                      <code>{endpoint}</code>
-                    </div>
-                    <button
-                      type="button"
-                      className="mcp-copy-mini"
-                      onClick={() => copyText('guiUrl', endpoint)}
-                    >
-                      {copiedId === 'guiUrl' ? <Check size={12} /> : <Copy size={12} />}
-                      <span>{copiedId === 'guiUrl' ? tr('已复制', 'Copied') : tr('复制', 'Copy')}</span>
-                    </button>
-                  </div>
-                  <div className="mcp-gui-field-row">
-                    <div className="mcp-gui-field-meta">
-                      <span>{tr('认证请求头 (Authorization Header)', 'Authorization Header')}</span>
-                      <code>{`Authorization: Bearer ${tokenPlaceholder}`}</code>
-                    </div>
-                    <button
-                      type="button"
-                      className="mcp-copy-mini"
-                      onClick={() => copyText('guiAuth', `Authorization: Bearer ${tokenPlaceholder}`)}
-                    >
-                      {copiedId === 'guiAuth' ? <Check size={12} /> : <Copy size={12} />}
-                      <span>{copiedId === 'guiAuth' ? tr('已复制', 'Copied') : tr('复制', 'Copy')}</span>
-                    </button>
-                  </div>
-                </div>
-              </>
+                </li>
+                <li>
+                  {tr(
+                    `将上方 MCP 网址（${endpoint}）粘贴进去，鉴权方式保持默认「OAuth」（无需填写 Header 或密钥）。`,
+                    `Paste the MCP URL above (${endpoint}) and keep authentication set to OAuth (no manual header or key needed).`
+                  )}
+                </li>
+                <li>
+                  {tr(
+                    '点击连接后浏览器会自动打开 Trader Trainer 授权页，登录并点击「同意授权并连接」即可开始使用！',
+                    'Your browser will open the Trader Trainer consent screen — sign in and click "Approve & Connect".'
+                  )}
+                </li>
+              </ol>
             )}
 
-            {setupMode === 'DEV_CONFIG' && (
-              <>
+            {/* Authorized OAuth Connections */}
+            {user && (
+              <div className="mcp-connected-apps">
+                <div className="mcp-connected-head">
+                  <span>{tr('已通过 OAuth 授权的 AI 客户端', 'Authorized AI Clients (OAuth)')}</span>
+                  <span className="mcp-section-sub">
+                    {loadingConnections
+                      ? tr('加载中...', 'Loading...')
+                      : tr(`${connections.length} 个已连接`, `${connections.length} connected`)}
+                  </span>
+                </div>
+                {connections.length > 0 && (
+                  <div className="mcp-keys-list">
+                    {connections.map((c) => (
+                      <div key={c.id} className="mcp-key-row">
+                        <div className="mcp-key-meta">
+                          <strong>{c.clientName}</strong>
+                          <code>OAuth 2.1</code>
+                          <span>
+                            {c.lastUsedAt
+                              ? tr(
+                                  `最近活跃 ${new Date(c.lastUsedAt).toLocaleDateString()}`,
+                                  `Active ${new Date(c.lastUsedAt).toLocaleDateString()}`
+                                )
+                              : tr(
+                                  `授权于 ${new Date(c.createdAt).toLocaleDateString()}`,
+                                  `Connected ${new Date(c.createdAt).toLocaleDateString()}`
+                                )}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="mcp-revoke-btn"
+                          onClick={() => void handleRevokeConnection(c.id)}
+                          title={tr('撤销此 AI 客户端授权', 'Revoke OAuth access')}
+                        >
+                          <Trash2 size={12} />
+                          <span>{tr('撤销授权', 'Revoke')}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Ready-to-Use Prompts */}
+          <section className="mcp-section">
+            <div className="mcp-section-head">
+              <h3>{tr('接好后直接发给 AI 的玩法指令', 'Ready-to-Use Prompts')}</h3>
+              <span className="mcp-section-sub">
+                {tr('授权完成后复制任意一条发给 AI', 'Paste any prompt into your AI after connecting')}
+              </span>
+            </div>
+            <div className="mcp-prompts-list">
+              {starterPrompts.map((p) => (
+                <div key={p.id} className="mcp-prompt-row">
+                  <span className="mcp-prompt-tag">{p.tag}</span>
+                  <p>{p.text}</p>
+                  <button
+                    type="button"
+                    className="mcp-copy-mini"
+                    onClick={() => copyText(p.id, p.text)}
+                  >
+                    {copiedId === p.id ? <Check size={12} /> : <Copy size={12} />}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Collapsible Advanced Fallback: Personal API Key for Scripts / Legacy Clients */}
+          <section className="mcp-section mcp-advanced-section">
+            <button
+              type="button"
+              className="mcp-advanced-toggle"
+              onClick={() => setAdvancedOpen((v) => !v)}
+              aria-expanded={advancedOpen}
+            >
+              <span className="mcp-advanced-toggle-left">
+                {advancedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                <KeyRound size={13} />
+                <span>
+                  {tr(
+                    '高级接入 · 个人 API Key 与手动配置文件（给脚本或不支持 OAuth 的旧客户端）',
+                    'Advanced · Personal API Keys & Manual Config (Scripts / Legacy Clients)'
+                  )}
+                </span>
+              </span>
+              <span className="mcp-section-sub">
+                {advancedOpen ? tr('收起', 'Hide') : tr('展开', 'Expand')}
+              </span>
+            </button>
+
+            {advancedOpen && (
+              <div className="mcp-advanced-body">
+                {!user ? (
+                  <div className="mcp-guest-gate">
+                    <p>
+                      {tr(
+                        '请先登录云端账户，即可生成个人 Bearer API Key（支持最多 5 把活跃密钥，随时吊销）。',
+                        'Sign in to your cloud account to create personal Bearer API keys (up to 5 active keys, revocable anytime).'
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      className="swiss-auth-btn"
+                      onClick={() => {
+                        onClose();
+                        openAuthModal();
+                      }}
+                    >
+                      <LogIn size={13} />
+                      <span>{tr('立即登录生成密钥', 'Sign In to Create Key')}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <form className="mcp-key-form" onSubmit={handleCreateKey}>
+                      <input
+                        type="text"
+                        maxLength={32}
+                        value={labelInput}
+                        onChange={(e) => setLabelInput(e.target.value)}
+                        placeholder={tr(
+                          '密钥备注（如 Python 回测脚本 / Codex CLI）',
+                          'Key label (e.g. Python Quant Script, Codex CLI)'
+                        )}
+                        disabled={creating}
+                      />
+                      <button type="submit" disabled={creating}>
+                        <Plus size={13} />
+                        <span>{creating ? tr('生成中...', 'Creating...') : tr('生成新密钥', 'Create Key')}</span>
+                      </button>
+                    </form>
+
+                    {error && <div className="auth-error-msg">{error}</div>}
+
+                    {freshKey && (
+                      <div className="mcp-fresh-key-box">
+                        <div className="mcp-fresh-key-head">
+                          <span>
+                            {tr(
+                              '新密钥已生成（仅展示这一次，请存入本地环境变量或配置文件，切勿公开截图）：',
+                              'New key created (shown once — save to your local env/config and never share publicly):'
+                            )}
+                          </span>
+                          <button
+                            type="button"
+                            className="mcp-copy-mini is-accent"
+                            onClick={() => copyText('freshKey', freshKey)}
+                          >
+                            {copiedId === 'freshKey' ? <Check size={12} /> : <Copy size={12} />}
+                            <span>{copiedId === 'freshKey' ? tr('已复制', 'Copied') : tr('复制密钥', 'Copy Key')}</span>
+                          </button>
+                        </div>
+                        <code className="mcp-fresh-key-val">{freshKey}</code>
+                      </div>
+                    )}
+
+                    {loadingKeys ? (
+                      <div className="mcp-keys-empty">{tr('正在加载密钥列表...', 'Loading keys...')}</div>
+                    ) : keys.length > 0 ? (
+                      <div className="mcp-keys-list">
+                        {keys.map((k) => (
+                          <div key={k.id} className="mcp-key-row">
+                            <div className="mcp-key-meta">
+                              <strong>{k.label}</strong>
+                              <code>{k.keyPrefix}</code>
+                              <span>
+                                {k.lastUsedAt
+                                  ? tr(
+                                      `最近调用 ${new Date(k.lastUsedAt).toLocaleDateString()}`,
+                                      `Used ${new Date(k.lastUsedAt).toLocaleDateString()}`
+                                    )
+                                  : tr('尚未使用', 'Unused')}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="mcp-revoke-btn"
+                              onClick={() => void handleRevokeKey(k.id)}
+                              title={tr('吊销此密钥', 'Revoke API key')}
+                            >
+                              <Trash2 size={12} />
+                              <span>{tr('吊销', 'Revoke')}</span>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </>
+                )}
+
                 <div className="mcp-dev-subbar">
                   <div className="mcp-sub-pills">
                     <button
@@ -509,33 +578,8 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
                     <span>{copiedId === 'snippet' ? tr('已复制', 'Copied') : tr('复制配置', 'Copy')}</span>
                   </button>
                 </div>
-              </>
+              </div>
             )}
-          </section>
-
-          {/* Step 3: Starter Prompts */}
-          <section className="mcp-section">
-            <div className="mcp-section-head">
-              <h3>{tr('第 3 步 · 接好后直接发给 AI 的玩法指令', 'Step 3 · Ready-to-Use Prompts')}</h3>
-              <span className="mcp-section-sub">
-                {tr('接好 MCP 后直接复制发给 AI', 'Paste directly into your AI agent')}
-              </span>
-            </div>
-            <div className="mcp-prompts-list">
-              {starterPrompts.map((p) => (
-                <div key={p.id} className="mcp-prompt-row">
-                  <span className="mcp-prompt-tag">{p.tag}</span>
-                  <p>{p.text}</p>
-                  <button
-                    type="button"
-                    className="mcp-copy-mini"
-                    onClick={() => copyText(p.id, p.text)}
-                  >
-                    {copiedId === p.id ? <Check size={12} /> : <Copy size={12} />}
-                  </button>
-                </div>
-              ))}
-            </div>
           </section>
         </div>
       </div>

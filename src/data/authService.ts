@@ -251,3 +251,107 @@ export async function revokeApiKey(id: string): Promise<boolean> {
     return false;
   }
 }
+
+export interface OAuthConnectionInfo {
+  id: string;
+  clientId: string;
+  clientName: string;
+  scope: string;
+  lastUsedAt: number | null;
+  createdAt: number;
+}
+
+export async function fetchOAuthConnections(): Promise<OAuthConnectionInfo[]> {
+  try {
+    const resp = await fetch('/api/oauth?action=connections', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!resp.ok) return [];
+    const ct = resp.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return [];
+    const json = (await resp.json()) as { connections?: OAuthConnectionInfo[] };
+    return Array.isArray(json.connections) ? json.connections : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function revokeOAuthConnection(id: string): Promise<boolean> {
+  try {
+    const resp = await fetch(`/api/oauth?action=connections&id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchOAuthClientInfo(
+  clientId: string,
+  redirectUri: string
+): Promise<{ valid: boolean; clientName?: string; redirectHost?: string; error?: string }> {
+  try {
+    const url = `/api/oauth/client-info?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}`;
+    const resp = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+    const json = (await resp.json().catch(() => ({}))) as {
+      valid?: boolean;
+      clientName?: string;
+      redirectHost?: string;
+      error?: string;
+    };
+    if (!resp.ok || !json.valid) {
+      return { valid: false, error: json.error || `HTTP ${resp.status}` };
+    }
+    return {
+      valid: true,
+      clientName: json.clientName || 'AI MCP Client',
+      redirectHost: json.redirectHost || '',
+    };
+  } catch {
+    return { valid: false, error: 'Network error' };
+  }
+}
+
+export async function submitOAuthDecision(params: {
+  approve: boolean;
+  clientId: string;
+  redirectUri: string;
+  state: string;
+  scope: string;
+  codeChallenge: string;
+  codeChallengeMethod: string;
+  resource: string;
+}): Promise<{ ok: boolean; redirectUrl?: string; error?: string }> {
+  try {
+    const resp = await fetch('/api/oauth/approve', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        approve: params.approve,
+        client_id: params.clientId,
+        redirect_uri: params.redirectUri,
+        state: params.state,
+        scope: params.scope,
+        code_challenge: params.codeChallenge,
+        code_challenge_method: params.codeChallengeMethod,
+        resource: params.resource,
+      }),
+    });
+    const json = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      redirectUrl?: string;
+      error_description?: string;
+      error?: string;
+    };
+    if (!resp.ok || !json.ok || !json.redirectUrl) {
+      return { ok: false, error: json.error_description || json.error || `HTTP ${resp.status}` };
+    }
+    return { ok: true, redirectUrl: json.redirectUrl };
+  } catch {
+    return { ok: false, error: 'Network error' };
+  }
+}

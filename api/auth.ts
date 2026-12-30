@@ -50,6 +50,7 @@ interface StoredApiKey extends ApiKeyInfo {
 
 export const SESSION_COOKIE_NAME = 'tt_session';
 const OAUTH_STATE_COOKIE_NAME = 'tt_oauth_state';
+const AUTH_RETURN_COOKIE_NAME = 'tt_auth_return';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const OTP_MAX_ATTEMPTS = 5;
@@ -155,13 +156,13 @@ export async function ensureAuthTables(sql: NeonQueryFunction<false, false>): Pr
   pgAuthReady = true;
 }
 
-async function sha256Hex(input: string): Promise<string> {
+export async function sha256Hex(input: string): Promise<string> {
   const bytes = new TextEncoder().encode(input);
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function randomHex(byteLen: number): string {
+export function randomHex(byteLen: number): string {
   const buf = new Uint8Array(byteLen);
   globalThis.crypto.getRandomValues(buf);
   return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -179,7 +180,7 @@ function randomSixDigitCode(): string {
   return String(100000 + (val % 900000));
 }
 
-function timingSafeHexEqual(a: string, b: string): boolean {
+export function timingSafeHexEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) {
@@ -227,7 +228,7 @@ function buildCookie(
   return parts.join('; ');
 }
 
-function isAllowedSameOrigin(req: Request): boolean {
+export function isAllowedSameOrigin(req: Request): boolean {
   const reqHost = new URL(req.url).host.toLowerCase();
   const origin = req.headers.get('origin');
   const referer = req.headers.get('referer');
@@ -272,7 +273,7 @@ function normalizeEmail(raw: string): string | null {
   return email;
 }
 
-function rowToAuthUser(row: Record<string, unknown>): AuthUser {
+export function rowToAuthUser(row: Record<string, unknown>): AuthUser {
   const proExpRaw = row.pro_expires_at !== null && row.pro_expires_at !== undefined ? Number(row.pro_expires_at) : null;
   const rawTier = String(row.tier || 'FREE').toUpperCase();
   const isProActive = rawTier === 'PRO' && (!proExpRaw || proExpRaw > Date.now());
@@ -416,6 +417,31 @@ async function revokeSessionToken(rawToken: string): Promise<void> {
  * Shared authentication helper used by both `api/auth.ts` and `api/archives.ts`.
  * Resolves the signed-in user from the `tt_session` HttpOnly cookie, or returns null.
  */
+export async function findAuthUserById(userId: string): Promise<AuthUser | null> {
+  if (!userId) return null;
+  const sql = getAuthPostgresSql();
+  if (sql) {
+    await ensureAuthTables(sql);
+    const rows = (await sql`
+      SELECT * FROM users WHERE id = ${userId} LIMIT 1
+    `) as Record<string, unknown>[];
+    if (rows.length === 0) return null;
+    return rowToAuthUser(rows[0]);
+  }
+  const u = memUsers.get(userId);
+  return u ? storedToAuthUser(u) : null;
+}
+
+function sanitizeSafeReturnTo(raw: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    return null;
+  }
+  if (/[\r\n]/.test(trimmed) || trimmed.length > 2048) return null;
+  return trimmed;
+}
+
 export async function resolveAuthenticatedUser(req: Request): Promise<AuthUser | null> {
   const cookies = parseCookies(req);
   const rawToken = cookies[SESSION_COOKIE_NAME];
@@ -586,6 +612,7 @@ export async function GET(req: Request): Promise<Response> {
       }
 
       const state = randomHex(24);
+      const returnTo = sanitizeSafeReturnTo(url.searchParams.get('returnTo'));
       const redirectUri = `${url.origin}/api/auth/google/callback`;
       const googleUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
       googleUrl.searchParams.set('client_id', clientId);
@@ -595,6 +622,7 @@ export async function GET(req: Request): Promise<Response> {
       googleUrl.searchParams.set('state', state);
       googleUrl.searchParams.set('prompt', 'select_account');
 
+      const secure = isSecureRequest(req);
       const headers = new Headers();
       headers.set('Location', googleUrl.toString());
       headers.set('Cache-Control', 'no-store');
@@ -602,9 +630,23 @@ export async function GET(req: Request): Promise<Response> {
         'Set-Cookie',
         buildCookie(OAUTH_STATE_COOKIE_NAME, state, {
           maxAgeSec: 600,
-          secure: isSecureRequest(req),
+          secure,
         })
       );
+      if (returnTo) {
+        headers.append(
+          'Set-Cookie',
+          buildCookie(AUTH_RETURN_COOKIE_NAME, returnTo, {
+            maxAgeSec: 600,
+            secure,
+          })
+        );
+      } else {
+        headers.append(
+          'Set-Cookie',
+          buildCookie(AUTH_RETURN_COOKIE_NAME, '', { maxAgeSec: 0, secure })
+        );
+      }
       return new Response(null, { status: 302, headers });
     }
 
@@ -675,8 +717,10 @@ export async function GET(req: Request): Promise<Response> {
       const sessionToken = await createSessionToken(user.id);
 
       const secure = isSecureRequest(req);
+      const safeReturnTo = sanitizeSafeReturnTo(cookies[AUTH_RETURN_COOKIE_NAME] || null);
+      const targetLocation = safeReturnTo ? `${url.origin}${safeReturnTo}` : `${url.origin}/?auth=ok`;
       const headers = new Headers();
-      headers.set('Location', `${url.origin}/?auth=ok`);
+      headers.set('Location', targetLocation);
       headers.set('Cache-Control', 'no-store');
       headers.append(
         'Set-Cookie',
@@ -688,6 +732,10 @@ export async function GET(req: Request): Promise<Response> {
       headers.append(
         'Set-Cookie',
         buildCookie(OAUTH_STATE_COOKIE_NAME, '', { maxAgeSec: 0, secure })
+      );
+      headers.append(
+        'Set-Cookie',
+        buildCookie(AUTH_RETURN_COOKIE_NAME, '', { maxAgeSec: 0, secure })
       );
       return new Response(null, { status: 302, headers });
     }

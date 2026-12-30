@@ -4,7 +4,7 @@ export type Lang = 'zh' | 'en';
 
 const STORAGE_KEY = 'trader_trainer_lang';
 
-export const STATIC_APP_ROUTES = ['/admin', '/terms', '/privacy', '/pricing'] as const;
+export const STATIC_APP_ROUTES = ['/admin', '/terms', '/privacy', '/pricing', '/oauth'] as const;
 
 export function isStaticAppRoute(pathname: string): boolean {
   const lower = pathname.toLowerCase();

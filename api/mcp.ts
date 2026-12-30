@@ -1,4 +1,5 @@
 import { AuthUser, resolveUserFromApiKey } from './auth.js';
+import { resolveUserFromOAuthToken } from './oauth.js';
 import {
   getCloudArchiveForUser,
   listCloudArchivesForUser,
@@ -53,16 +54,18 @@ const SUPPORTED_PROTOCOL_VERSION = '2025-03-26';
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, Mcp-Session-Id',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, Mcp-Session-Id, Mcp-Protocol-Version',
+  'Access-Control-Expose-Headers': 'WWW-Authenticate, Mcp-Session-Id',
 };
 
-function mcpJsonResponse(body: unknown, status = 200): Response {
+function mcpJsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       ...CORS_HEADERS,
+      ...(extraHeaders || {}),
     },
   });
 }
@@ -1189,27 +1192,56 @@ export async function OPTIONS(): Promise<Response> {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
-export async function GET(): Promise<Response> {
+export async function GET(req?: Request): Promise<Response> {
+  const origin = req ? new URL(req.url).origin : 'https://tradertrainer.app';
+  const accept = (req?.headers.get('accept') || '').toLowerCase();
+  // MCP Streamable HTTP clients probing SSE stream without credentials expect 401 + WWW-Authenticate
+  if (req && accept.includes('text/event-stream')) {
+    const user = await resolveMcpUser(req);
+    if (!user) {
+      return mcpJsonResponse(
+        rpcError(null, -32001, 'Unauthorized. Authenticate via MCP OAuth 2.1 or Bearer API key.'),
+        401,
+        {
+          'WWW-Authenticate': `Bearer realm="Trader Trainer MCP", resource_metadata="${origin}/.well-known/oauth-protected-resource", scope="mcp:read mcp:trade mcp:backtest"`,
+        }
+      );
+    }
+    return new Response(null, { status: 405, headers: CORS_HEADERS });
+  }
   return mcpJsonResponse({
     server: MCP_SERVER_INFO,
     protocol: 'MCP Streamable HTTP (JSON-RPC 2.0)',
     protocolVersion: SUPPORTED_PROTOCOL_VERSION,
-    auth: 'Authorization: Bearer tt_live_... (generate your personal API key inside Trader Trainer Account Menu)',
+    auth: {
+      oauth2: `${origin}/.well-known/oauth-protected-resource`,
+      apiKeyFallback: 'Authorization: Bearer tt_live_...',
+    },
     toolCount: MCP_TOOL_DEFINITIONS.length,
     tools: MCP_TOOL_DEFINITIONS.map((t) => t.name),
   });
 }
 
+async function resolveMcpUser(req: Request): Promise<AuthUser | null> {
+  const oauthUser = await resolveUserFromOAuthToken(req);
+  if (oauthUser) return oauthUser;
+  return resolveUserFromApiKey(req);
+}
+
 export async function POST(req: Request): Promise<Response> {
-  const user = await resolveUserFromApiKey(req);
+  const reqOrigin = new URL(req.url).origin;
+  const user = await resolveMcpUser(req);
   if (!user) {
     return mcpJsonResponse(
       rpcError(
         null,
         -32001,
-        'Unauthorized. Pass Authorization: Bearer tt_live_... (create a personal MCP API key inside your Trader Trainer account menu).'
+        'Unauthorized. Authenticate via MCP OAuth 2.1 or pass Authorization: Bearer tt_live_...'
       ),
-      401
+      401,
+      {
+        'WWW-Authenticate': `Bearer realm="Trader Trainer MCP", resource_metadata="${reqOrigin}/.well-known/oauth-protected-resource", scope="mcp:read mcp:trade mcp:backtest"`,
+      }
     );
   }
 
@@ -1219,8 +1251,6 @@ export async function POST(req: Request): Promise<Response> {
   } catch {
     return mcpJsonResponse(rpcError(null, -32700, 'Parse error: invalid JSON body'), 400);
   }
-
-  const reqOrigin = new URL(req.url).origin;
 
   if (Array.isArray(body)) {
     const responses: Record<string, unknown>[] = [];

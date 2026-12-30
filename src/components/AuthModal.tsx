@@ -81,6 +81,13 @@ export const AuthModal: React.FC = () => {
   };
 
   const handleGoogleLogin = () => {
+    const path = typeof window !== 'undefined' ? window.location.pathname : '/';
+    const search = typeof window !== 'undefined' ? window.location.search : '';
+    if (path.toLowerCase().startsWith('/oauth/')) {
+      const returnTo = `${path}${search}`;
+      window.location.href = `/api/auth?action=google-start&returnTo=${encodeURIComponent(returnTo)}`;
+      return;
+    }
     window.location.href = '/api/auth?action=google-start';
   };
 
