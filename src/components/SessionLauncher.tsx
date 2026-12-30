@@ -804,7 +804,6 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 <button
                   type="button"
                   className="swiss-quickplay-cta"
-                  data-snow-ledge="cta"
                   onClick={handleQuickPlay}
                 >
                   <span>{tr('立即快速开局', 'Start Quick Play')}</span>

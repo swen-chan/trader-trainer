@@ -34,7 +34,6 @@ interface LedgeState {
   rightLimit: number;
   leftCooldown: number;
   rightCooldown: number;
-  hoverCooldown: number;
 }
 
 function randRange(min: number, max: number): number {
@@ -250,7 +249,7 @@ export const SnowOverlay: React.FC = () => {
         activeIds.add(id);
         const rect = el.getBoundingClientRect();
         if (rect.width < 24) return;
-        const maxDepth = id === 'cta' ? 9.5 : 11.5;
+        const maxDepth = 11.5;
         const cellPx = 4;
         const targetCols = Math.max(14, Math.round(rect.width / cellPx));
         const existing = ledgeMap.get(id);
@@ -266,7 +265,6 @@ export const SnowOverlay: React.FC = () => {
             rightLimit: randRange(4.8, maxDepth * 0.92),
             leftCooldown: randRange(1.5, 4.5),
             rightCooldown: randRange(2.5, 6.0),
-            hoverCooldown: 0,
           });
         } else {
           existing.el = el;
@@ -290,26 +288,7 @@ export const SnowOverlay: React.FC = () => {
 
     syncLedges();
 
-    // Gentle tactile surprise: hovering over the Quick Play CTA sheds a soft puff of edge snow
-    const onPointerMove = (e: PointerEvent) => {
-      const cta = ledgeMap.get('cta');
-      if (!cta || cta.hoverCooldown > 0) return;
-      const rect = cta.el.getBoundingClientRect();
-      if (
-        e.clientX >= rect.left &&
-        e.clientX <= rect.right &&
-        e.clientY >= rect.top - 8 &&
-        e.clientY <= rect.bottom
-      ) {
-        const side: 'left' | 'right' =
-          e.clientX < rect.left + rect.width * 0.5 ? 'left' : 'right';
-        triggerEdgeSlide(cta, rect, side, slideParticles, 0.72);
-        cta.hoverCooldown = randRange(2.6, 5.2);
-      }
-    };
-
     window.addEventListener('resize', resizeCanvas);
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
 
     let rafId = 0;
     let lastTs = performance.now();
@@ -374,9 +353,7 @@ export const SnowOverlay: React.FC = () => {
             );
             const surfaceY = rect.top - ledge.heights[col];
             if (prevY <= surfaceY + 4 && f.y >= surfaceY) {
-              // Add organic snow mass (slightly heavier on CTA so the button catches snow visibly too)
-              const boost = ledge.id === 'cta' ? 1.55 : 1.05;
-              depositSnow(ledge, localX, f.r * 0.56 * boost);
+              depositSnow(ledge, localX, f.r * 0.62);
               landed = true;
               break;
             }
@@ -394,7 +371,6 @@ export const SnowOverlay: React.FC = () => {
         relaxSnow(ledge, dt);
         ledge.leftCooldown = Math.max(0, ledge.leftCooldown - dt);
         ledge.rightCooldown = Math.max(0, ledge.rightCooldown - dt);
-        ledge.hoverCooldown = Math.max(0, ledge.hoverCooldown - dt);
 
         const h = ledge.heights;
         const n = h.length;
@@ -509,7 +485,6 @@ export const SnowOverlay: React.FC = () => {
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resizeCanvas);
-      window.removeEventListener('pointermove', onPointerMove);
     };
   }, []);
 
