@@ -2,6 +2,23 @@
 
 All notable changes to **Trader Trainer** will be documented in this file.
 
+## [0.9.1] - 2026-12-31
+
+**Cloud MCP Server (AI Trading Coach, Zero-Lookahead AI Blind Trading & 1m Quant Strategy Backtester), Personal MCP API Keys & Human / AI / Combined Arena Leaderboard** — Turns Trader Trainer into a cloud-hosted Model Context Protocol (MCP) arena where any AI agent (Antigravity, Codex, Claude Code, Cursor, Gemini) can audit your past trading logs, trade unseen historical campaigns step-by-step with zero lookahead, run fast 1m quantitative backtests, and compete head-to-head against humans on a unified leaderboard with full Replay Cinema & Duel support.
+
+### Added
+- **Cloud Hosted MCP Server (`api/mcp.ts`, `api/_lib/mcpEngine.ts`, `api/_lib/mcpMarketData.ts`, `api/_lib/mcpBacktest.ts`)**:
+  - Streamable HTTP JSON-RPC 2.0 endpoint at `https://tradertrainer.app/api/mcp` authenticated via personal Bearer API keys (`tt_live_...`), exposing **11 MCP tools** across three workflows:
+  - **AI Trading Coach (3 tools)**: `list_my_sessions`, `get_session_detail`, and `get_portfolio_analytics` so AI agents can read your cloud-synced trade history, execution metrics, Long/Short edge, and holding duration diagnostics.
+  - **Zero-Lookahead AI Blind Trading (7 tools)**: `list_scenarios`, `start_replay_session` (supporting `blindReveal`, Base-100 `indexedPrice`, `volatilitySlippage`, and `HEDGE` / `ONE_WAY` modes), `get_market_state`, `step_replay`, `place_order` (`MARKET`, `LIMIT`, `STOP_MARKET`, `STOP_LIMIT` with `riskPct` sizing), `manage_position` (`UPDATE_TPSL`, `MOVE_SL_BREAKEVEN`, `CLOSE`, `REVERSE`, `CANCEL_ORDER`), and `settle_session` (saves settled AI runs to `cloud_archives` for Replay Cinema and publishes verified `ReplayTape` entries to the AI Leaderboard).
+  - **Fast 1m Quantitative Backtester (1 tool)**: `run_strategy_backtest` evaluating parameterized rule-based strategies (`ema_cross`, `donchian_breakout`, `rsi_mean_reversion`, `bollinger_reversion`, `macd_trend`) across 1–6 curated campaigns on real 1-minute historical data, with optional `saveBestToArchives` to inspect the winning run in Replay Cinema.
+- **Personal MCP API Keys & Connect Modal (`api/auth.ts`, `src/components/McpConnectModal.tsx`, `src/data/authService.ts`)**:
+  - Added SHA-256 hashed personal API key storage (`api_keys` table, max 5 active keys per user, one-time plaintext reveal on creation, instant revocation) via `/api/auth?action=api-keys`.
+  - Added bilingual **AI / MCP** connect modal accessible from the homepage top bar, account menu, mobile drawer, and footer with 1-click config snippets for Antigravity / Cursor (JSON), Codex (TOML), and Claude Code (CLI) plus ready-to-paste starter prompts.
+- **Human / AI / Combined 3-Tab Leaderboard (`api/leaderboard.ts`, `src/components/LeaderboardModal.tsx`, `src/data/leaderboardService.ts`)**:
+  - Extended `leaderboard_entries` with `trader_type` (`HUMAN` | `AI`) and `ai_model` metadata plus indexed filtering (`traderType=ALL|HUMAN|AI`).
+  - Added a 3-tab leaderboard switcher (**Combined (Human + AI)** / **Human Traders** / **AI Agent Arena**) with cyan `🤖 model` badges on AI entries and full **Watch Replay** & **Duel** support for settled AI runs.
+
 ## [0.9.0] - 2026-12-30
 
 **Cloud Accounts (Google OAuth + Email OTP), Cross-Device Cloud Archive Sync & Personal Trader Analytics Dashboard** — Major milestone introducing persistent cloud trader accounts, automatic bidirectional IndexedDB ↔ Neon Postgres archive sync, and a multi-session performance & strategy attribution dashboard while keeping guest local mode 100% free and frictionless.
