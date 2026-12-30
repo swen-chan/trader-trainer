@@ -21,7 +21,7 @@ export interface TelemetryEventPayload {
   mode?: 'RANDOM' | 'SCENARIO';
   scenarioId?: string;
   timeframe?: string;
-  feedSource?: DatasetSource;
+  feedSource?: DatasetSource | 'STATIC_CDN';
   durationMs?: number;
   sessionId?: string;
   metaFlag?: string;

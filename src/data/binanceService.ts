@@ -1,6 +1,8 @@
 import { getBucketTime } from '../engine/aggregator';
 import { ALL_TIMEFRAMES, Candle, MarketSymbol, TIMEFRAME_SECONDS, Timeframe } from '../types/trading';
 import { getAssetSpec, roundAssetPrice } from './assets';
+import { SCENARIO_PRESETS } from './scenarios';
+import { PRECOOKED_TRADFI_CAMPAIGN_IDS } from './precookedCampaigns';
 import { getCachedKlines, setCachedKlines } from './storage';
 
 const BINANCE_ENDPOINTS = [
@@ -13,6 +15,8 @@ export interface MarketDataset {
   preWarm: Record<Timeframe, Candle[]>;
   minuteBars: Candle[];
   source: 'BINANCE' | 'DUKASCOPY' | 'SYNTHETIC_FALLBACK';
+  /** True when loaded instantaneously from pre-baked static CDN campaign JSON */
+  fromStaticCdn?: boolean;
   /** Start timestamp of the 3~5s opening warmup fly-through */
   flythroughStartClock: number;
 }
@@ -203,14 +207,181 @@ async function fetchBinancePreWarmTimeframe(tf: Timeframe, beforeSec: number): P
   return rows;
 }
 
-/* ==================== DUKASCOPY PROXY FETCHER (XAUUSD / US100 / US500 / CN50) ==================== */
+/* ==================== STATIC CDN TRADFI CAMPAIGN LOADER & DUKASCOPY PROXY ==================== */
+
+type TradFiSymbol = 'XAUUSD' | 'US100' | 'US500' | 'CN50';
+
+interface StaticCampaignPayload {
+  v: number;
+  id: string;
+  symbol: TradFiSymbol;
+  d: CompactTuple[]; // daily bars (~3y pre-warm)
+  h: CompactTuple[]; // hourly bars (~6m pre-warm)
+  m: CompactTuple[]; // 1m bars (~12d pre-warm + full replay window)
+}
+
+const DUKASCOPY_COOLDOWN_MS = 60_000;
+let dukascopyCooldownUntil = 0;
+
+/** Exported for unit tests */
+export function resetDukascopyCircuitBreaker(): void {
+  dukascopyCooldownUntil = 0;
+}
+
+export function isDukascopyCircuitOpen(nowMs = Date.now()): boolean {
+  return nowMs < dukascopyCooldownUntil;
+}
+
+function tripDukascopyCircuitBreaker(nowMs = Date.now()): void {
+  dukascopyCooldownUntil = nowMs + DUKASCOPY_COOLDOWN_MS;
+}
+
+function dedupeAndSortCandles(bars: Candle[]): Candle[] {
+  const sorted = [...bars].sort((a, b) => a.time - b.time);
+  const out: Candle[] = [];
+  for (const b of sorted) {
+    if (out.length === 0 || out[out.length - 1].time !== b.time) {
+      out.push(b);
+    }
+  }
+  return out;
+}
+
+function assembleTradFiDataset(
+  symbol: TradFiSymbol,
+  startTimeSec: number,
+  endTimeSec: number,
+  streamStartSec: number,
+  dailyBars: Candle[],
+  hourlyBars: Candle[],
+  preMinBars: Candle[],
+  replayMinBars: Candle[],
+  fromStaticCdn: boolean
+): MarketDataset {
+  const rawDaily = dedupeAndSortCandles(
+    dailyBars.filter((b) => b.time < getBucketTime(streamStartSec, '1d'))
+  );
+  const rawHourly = dedupeAndSortCandles(
+    hourlyBars.filter((b) => b.time < getBucketTime(streamStartSec, '1h'))
+  );
+  const rawPreMin = dedupeAndSortCandles(preMinBars.filter((b) => b.time < streamStartSec));
+
+  const preWarm: Record<Timeframe, Candle[]> = {
+    '1m': rawPreMin.slice(-PREWARM_BAR_TARGETS['1m']),
+    '5m': rollupCandles(rawPreMin, '5m').slice(-PREWARM_BAR_TARGETS['5m']),
+    '15m': rollupCandles(rawPreMin, '15m').slice(-PREWARM_BAR_TARGETS['15m']),
+    '1h': rollupCandles(rawHourly, '1h').slice(-PREWARM_BAR_TARGETS['1h']),
+    '4h': rollupCandles(rawHourly, '4h').slice(-PREWARM_BAR_TARGETS['4h']),
+    '1d': rollupCandles(rawDaily, '1d').slice(-PREWARM_BAR_TARGETS['1d']),
+    '1w': rollupCandles(rawDaily, '1w').slice(-PREWARM_BAR_TARGETS['1w']),
+  };
+
+  const deduped = dedupeAndSortCandles(
+    replayMinBars.filter((b) => b.time >= streamStartSec && b.time < endTimeSec)
+  );
+  if (deduped.length < 30) {
+    throw new Error(`Insufficient Dukascopy bars returned for ${symbol}`);
+  }
+
+  const startIdx = deduped.findIndex((b) => b.time >= startTimeSec);
+  const flyIdx = startIdx > 0 ? Math.max(0, startIdx - 900) : 0;
+  const flythroughStartClock = deduped[flyIdx]?.time ?? streamStartSec;
+
+  return {
+    symbol,
+    preWarm,
+    minuteBars: deduped,
+    source: 'DUKASCOPY',
+    fromStaticCdn,
+    flythroughStartClock,
+  };
+}
+
+/**
+ * Finds a pre-baked featured TradFi scenario matching the requested `[startTimeSec, endTimeSec]` window.
+ * Allows ±36h start tolerance because non-24/7 sessions snap `startTime` to the first active market bar.
+ */
+export function matchStaticTradFiScenarioId(
+  symbol: TradFiSymbol,
+  startTimeSec: number,
+  endTimeSec: number
+): string | null {
+  for (const sc of SCENARIO_PRESETS) {
+    if (sc.symbol !== symbol) continue;
+    const scStart = Math.floor(Date.parse(`${sc.startDate}T00:00:00Z`) / 1000);
+    const scEnd = Math.floor(Date.parse(`${sc.endDate}T23:59:00Z`) / 1000) + 60;
+    const startDelta = Math.abs(startTimeSec - scStart);
+    const endDelta = Math.abs(endTimeSec - scEnd);
+    if (startDelta <= 36 * 3600 && endDelta <= 12 * 3600) {
+      return sc.id;
+    }
+  }
+  return null;
+}
+
+async function tryLoadStaticCampaignDataset(
+  symbol: TradFiSymbol,
+  startTimeSec: number,
+  endTimeSec: number,
+  streamStartSec: number,
+  onProgress?: (pct: number, message: string) => void
+): Promise<MarketDataset | null> {
+  const scenarioId = matchStaticTradFiScenarioId(symbol, startTimeSec, endTimeSec);
+  if (!scenarioId || !PRECOOKED_TRADFI_CAMPAIGN_IDS.has(scenarioId)) return null;
+
+  const isEn = typeof document !== 'undefined' && document.documentElement.lang === 'en';
+  onProgress?.(
+    25,
+    isEn
+      ? `Loading ${symbol} real historical bundle (CDN)...`
+      : `正在高速加载 ${symbol} 精选历史数据 (静态 CDN)...`
+  );
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const resp = await fetch(`/data/campaigns/${scenarioId}.json`, {
+      signal: ctrl.signal,
+      cache: 'force-cache',
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return null;
+    const ct = resp.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return null;
+    const payload = (await resp.json()) as StaticCampaignPayload;
+    if (!payload || payload.symbol !== symbol || !Array.isArray(payload.m) || payload.m.length < 30) {
+      return null;
+    }
+
+    const daily = parseCompactTuples(payload.d ?? []);
+    const hourly = parseCompactTuples(payload.h ?? []);
+    const allMin = parseCompactTuples(payload.m ?? []);
+    const ds = assembleTradFiDataset(
+      symbol,
+      startTimeSec,
+      endTimeSec,
+      streamStartSec,
+      daily,
+      hourly,
+      allMin,
+      allMin,
+      true
+    );
+    onProgress?.(100, isEn ? 'Historical data ready' : '历史行情准备就绪');
+    return ds;
+  } catch {
+    clearTimeout(timer);
+    return null;
+  }
+}
 
 async function fetchDukascopyProxy(
-  symbol: 'XAUUSD' | 'US100' | 'US500' | 'CN50',
+  symbol: TradFiSymbol,
   granularity: 'min' | 'hour' | 'day',
   year: number,
   month?: number,
-  day?: number
+  day?: number,
+  opts?: { probe?: boolean; timeoutMs?: number }
 ): Promise<Candle[]> {
   const cacheKey = `DUKA_${symbol}_${granularity}_${year}_${month ?? 'x'}_${day ?? 'x'}`;
   const cached = await getCachedKlines(cacheKey);
@@ -225,9 +396,11 @@ async function fetchDukascopyProxy(
   });
   if (month !== undefined) qs.set('month', String(month));
   if (day !== undefined) qs.set('day', String(day));
+  if (opts?.probe) qs.set('probe', '1');
 
+  const timeoutMs = opts?.timeoutMs ?? (opts?.probe ? 4000 : 6500);
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 14000);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const resp = await fetch(`/api/market-data?${qs.toString()}`, { signal: ctrl.signal });
     clearTimeout(timer);
@@ -238,10 +411,18 @@ async function fetchDukascopyProxy(
     if (!contentType.includes('application/json')) {
       throw new Error('Proxy unavailable (non-JSON response)');
     }
-    const json = (await resp.json()) as { candles?: CompactTuple[]; error?: string };
+    const json = (await resp.json()) as {
+      candles?: CompactTuple[];
+      error?: string;
+      unavailable?: boolean;
+      reason?: string;
+    };
+    if (json.unavailable) {
+      throw new Error(json.reason || 'Upstream Dukascopy temporarily unavailable');
+    }
     if (json.error) throw new Error(json.error);
     const candles = parseCompactTuples(json.candles ?? []);
-    // Cache both non-empty and empty weekend/holiday days for past dates
+    // Cache both non-empty and empty weekend/holiday days for past dates (never caches unavailable!)
     await setCachedKlines(cacheKey, candles);
     return candles;
   } catch (e) {
@@ -250,157 +431,198 @@ async function fetchDukascopyProxy(
   }
 }
 
+/**
+ * Runs async jobs with bounded concurrency and immediate fail-fast cancellation when
+ * upstream starts failing (prevents sibling workers from firing 20+ cascading requests).
+ */
+async function runWithGentleConcurrency<T>(
+  jobs: Array<() => Promise<T>>,
+  concurrency: number,
+  onItemDone?: (completed: number, total: number) => void
+): Promise<T[]> {
+  const results: T[] = new Array(jobs.length);
+  let nextIdx = 0;
+  let completed = 0;
+  let abortedErr: unknown = null;
+
+  const worker = async () => {
+    while (nextIdx < jobs.length && !abortedErr) {
+      const idx = nextIdx++;
+      try {
+        results[idx] = await jobs[idx]();
+        completed++;
+        onItemDone?.(completed, jobs.length);
+      } catch (err) {
+        if (!abortedErr) abortedErr = err;
+        return;
+      }
+    }
+  };
+
+  const workers = Array.from({ length: Math.min(concurrency, jobs.length) }, () => worker());
+  await Promise.all(workers);
+  if (abortedErr) throw abortedErr;
+  return results;
+}
+
 async function loadDukascopyDataset(
-  symbol: 'XAUUSD' | 'US100' | 'US500' | 'CN50',
+  symbol: TradFiSymbol,
   startTimeSec: number,
   endTimeSec: number,
   streamStartSec: number,
   onProgress?: (pct: number, message: string) => void
 ): Promise<MarketDataset> {
   const isEn = typeof document !== 'undefined' && document.documentElement.lang === 'en';
+
+  // 0. Fast-path: check pre-baked static CDN bundle for featured TradFi campaigns (0 serverless calls!)
+  const staticDs = await tryLoadStaticCampaignDataset(
+    symbol,
+    startTimeSec,
+    endTimeSec,
+    streamStartSec,
+    onProgress
+  );
+  if (staticDs) {
+    return staticDs;
+  }
+
+  // 1. Client-side 60s circuit breaker: if Dukascopy just failed, switch to fallback immediately (0ms)
+  if (isDukascopyCircuitOpen()) {
+    throw new Error('Dukascopy circuit breaker active (cooldown)');
+  }
+
   const startDateObj = new Date(streamStartSec * 1000);
   const startYear = startDateObj.getUTCFullYear();
   const startMonth = startDateObj.getUTCMonth();
 
+  // 2. Single-point health probe (≤4s timeout) BEFORE launching batch fetches!
   onProgress?.(
-    10,
+    8,
+    isEn
+      ? `Checking ${symbol} historical feed availability...`
+      : `正在探测 ${symbol} 历史数据源连通性...`
+  );
+  const dailyYears = [startYear - 2, startYear - 1, startYear].filter((y) => y >= 2016);
+  const probeYear = dailyYears[dailyYears.length - 1] ?? startYear;
+  let probeDailyBars: Candle[];
+  try {
+    probeDailyBars = await fetchDukascopyProxy(symbol, 'day', probeYear, undefined, undefined, {
+      probe: true,
+      timeoutMs: 4000,
+    });
+  } catch (probeErr) {
+    tripDukascopyCircuitBreaker();
+    throw probeErr;
+  }
+
+  onProgress?.(
+    18,
     isEn
       ? `Loading ${symbol} multi-timeframe pre-warm history (Dukascopy)...`
       : `正在加载 ${symbol} 多周期前置历史数据 (Dukascopy 机构源)...`
   );
 
-  // 1. Fetch 3 years of daily bars for 1d & 1w pre-warm
-  const dailyYears = [startYear - 2, startYear - 1, startYear].filter((y) => y >= 2016);
-  // 2. Fetch 6 months of hourly bars for 1h & 4h pre-warm (aligns 4h/1h depth with daily history)
+  // 3. Build remaining pre-warm & replay fetch jobs with gentle concurrency (max 3 in-flight)
+  const remainingDailyYears = dailyYears.filter((y) => y !== probeYear);
   const hourlyMonths: { y: number; m: number }[] = [];
   for (let offset = 5; offset >= 0; offset--) {
     const dt = new Date(Date.UTC(startYear, startMonth - offset, 1));
     hourlyMonths.push({ y: dt.getUTCFullYear(), m: dt.getUTCMonth() });
   }
-  // 3. Fetch 12 calendar days (~8-9 trading days) of 1m bars prior to streamStartSec for 1m/5m/15m pre-warm
   const preMinDays: Date[] = [];
   const streamDayFloor = Math.floor(streamStartSec / 86400) * 86400;
   for (let d = streamDayFloor - 12 * 86400; d < streamDayFloor; d += 86400) {
     const dt = new Date(d * 1000);
-    // Skip Saturday UTC (always closed)
     if (dt.getUTCDay() === 6) continue;
     preMinDays.push(dt);
   }
-
-  const fetchPreMinBatched = async (): Promise<Candle[][]> => {
-    const out: Candle[][] = [];
-    const batchSize = 4;
-    for (let i = 0; i < preMinDays.length; i += batchSize) {
-      const batch = preMinDays.slice(i, i + batchSize);
-      const res = await Promise.all(
-        batch.map((dt) =>
-          fetchDukascopyProxy(
-            symbol,
-            'min',
-            dt.getUTCFullYear(),
-            dt.getUTCMonth(),
-            dt.getUTCDate()
-          ).catch(() => [] as Candle[])
-        )
-      );
-      out.push(...res);
-    }
-    return out;
-  };
-
-  const [dailyChunks, hourlyChunks, preMinChunks] = await Promise.all([
-    Promise.all(dailyYears.map((y) => fetchDukascopyProxy(symbol, 'day', y))),
-    Promise.all(hourlyMonths.map(({ y, m }) => fetchDukascopyProxy(symbol, 'hour', y, m))),
-    fetchPreMinBatched(),
-  ]);
-
-  const rawDaily = dailyChunks
-    .flat()
-    .filter((b) => b.time < getBucketTime(streamStartSec, '1d'))
-    .sort((a, b) => a.time - b.time);
-  const rawHourly = hourlyChunks
-    .flat()
-    .filter((b) => b.time < getBucketTime(streamStartSec, '1h'))
-    .sort((a, b) => a.time - b.time);
-  const rawPreMin = preMinChunks
-    .flat()
-    .filter((b) => b.time < streamStartSec)
-    .sort((a, b) => a.time - b.time);
-
-  const preWarm: Record<Timeframe, Candle[]> = {
-    '1m': rawPreMin.slice(-PREWARM_BAR_TARGETS['1m']),
-    '5m': rollupCandles(rawPreMin, '5m').slice(-PREWARM_BAR_TARGETS['5m']),
-    '15m': rollupCandles(rawPreMin, '15m').slice(-PREWARM_BAR_TARGETS['15m']),
-    '1h': rollupCandles(rawHourly, '1h').slice(-PREWARM_BAR_TARGETS['1h']),
-    '4h': rollupCandles(rawHourly, '4h').slice(-PREWARM_BAR_TARGETS['4h']),
-    '1d': rollupCandles(rawDaily, '1d').slice(-PREWARM_BAR_TARGETS['1d']),
-    '1w': rollupCandles(rawDaily, '1w').slice(-PREWARM_BAR_TARGETS['1w']),
-  };
-
-  // 4. Fetch 1m bars for the full replay range [streamStartSec, endTimeSec)
   const streamEndDayCeil = Math.ceil(endTimeSec / 86400) * 86400;
-  const days: Date[] = [];
+  const replayDays: Date[] = [];
   for (let d = streamDayFloor; d < streamEndDayCeil; d += 86400) {
     const dt = new Date(d * 1000);
-    if (dt.getUTCDay() === 6) continue; // Saturday is always closed
-    days.push(dt);
+    if (dt.getUTCDay() === 6) continue;
+    replayDays.push(dt);
   }
 
-  const dayChunks: Candle[][] = new Array(days.length);
-  let completed = 0;
-  const concurrency = 5;
+  type TaggedChunk = { bucket: 'day' | 'hour' | 'preMin' | 'replayMin'; bars: Candle[] };
+  const jobs: Array<() => Promise<TaggedChunk>> = [
+    ...remainingDailyYears.map(
+      (y) => async () => ({ bucket: 'day' as const, bars: await fetchDukascopyProxy(symbol, 'day', y) })
+    ),
+    ...hourlyMonths.map(
+      ({ y, m }) =>
+        async () => ({
+          bucket: 'hour' as const,
+          bars: await fetchDukascopyProxy(symbol, 'hour', y, m),
+        })
+    ),
+    ...preMinDays.map(
+      (dt) => async () => ({
+        bucket: 'preMin' as const,
+        bars: await fetchDukascopyProxy(
+          symbol,
+          'min',
+          dt.getUTCFullYear(),
+          dt.getUTCMonth(),
+          dt.getUTCDate()
+        ),
+      })
+    ),
+    ...replayDays.map(
+      (dt) => async () => ({
+        bucket: 'replayMin' as const,
+        bars: await fetchDukascopyProxy(
+          symbol,
+          'min',
+          dt.getUTCFullYear(),
+          dt.getUTCMonth(),
+          dt.getUTCDate()
+        ),
+      })
+    ),
+  ];
 
-  for (let i = 0; i < days.length; i += concurrency) {
-    const slice = days.slice(i, i + concurrency);
-    const results = await Promise.all(
-      slice.map((dt) =>
-        fetchDukascopyProxy(symbol, 'min', dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate())
-      )
-    );
-    for (let j = 0; j < results.length; j++) {
-      dayChunks[i + j] = results[j];
-      completed++;
-    }
-    const pct = Math.min(96, Math.round(22 + (completed / Math.max(1, days.length)) * 74));
-    onProgress?.(
-      pct,
-      isEn
-        ? `Syncing ${symbol} 1m Dukascopy feed (${completed}/${days.length} trading days)...`
-        : `正在同步 ${symbol} 1m 历史明细 (${completed}/${days.length} 个交易日)...`
-    );
+  let taggedResults: TaggedChunk[];
+  try {
+    taggedResults = await runWithGentleConcurrency(jobs, 3, (done, total) => {
+      const pct = Math.min(96, Math.round(20 + (done / Math.max(1, total)) * 76));
+      onProgress?.(
+        pct,
+        isEn
+          ? `Syncing ${symbol} Dukascopy feed (${done}/${total} chunks)...`
+          : `正在同步 ${symbol} 历史行情 (${done}/${total})...`
+      );
+    });
+  } catch (batchErr) {
+    tripDukascopyCircuitBreaker();
+    throw batchErr;
   }
 
-  const minuteBars = dayChunks
-    .flat()
-    .filter((b) => b.time >= streamStartSec && b.time < endTimeSec)
-    .sort((a, b) => a.time - b.time);
-
-  // Deduplicate timestamps if any
-  const deduped: Candle[] = [];
-  for (const b of minuteBars) {
-    if (deduped.length === 0 || deduped[deduped.length - 1].time !== b.time) {
-      deduped.push(b);
-    }
+  const dailyAll: Candle[] = [...probeDailyBars];
+  const hourlyAll: Candle[] = [];
+  const preMinAll: Candle[] = [];
+  const replayMinAll: Candle[] = [];
+  for (const item of taggedResults) {
+    if (!item) continue;
+    if (item.bucket === 'day') dailyAll.push(...item.bars);
+    else if (item.bucket === 'hour') hourlyAll.push(...item.bars);
+    else if (item.bucket === 'preMin') preMinAll.push(...item.bars);
+    else replayMinAll.push(...item.bars);
   }
 
-  if (deduped.length < 30) {
-    throw new Error(`Insufficient Dukascopy bars returned for ${symbol}`);
-  }
-
-  onProgress?.(100, isEn ? 'Historical data ready' : '历史行情准备就绪');
-
-  // Choose warmup flythrough start ~800 trading bars before startTimeSec so it glides smoothly
-  const startIdx = deduped.findIndex((b) => b.time >= startTimeSec);
-  const flyIdx = startIdx > 0 ? Math.max(0, startIdx - 900) : 0;
-  const flythroughStartClock = deduped[flyIdx]?.time ?? streamStartSec;
-
-  return {
+  const ds = assembleTradFiDataset(
     symbol,
-    preWarm,
-    minuteBars: deduped,
-    source: 'DUKASCOPY',
-    flythroughStartClock,
-  };
+    startTimeSec,
+    endTimeSec,
+    streamStartSec,
+    dailyAll,
+    hourlyAll,
+    preMinAll,
+    replayMinAll,
+    false
+  );
+  onProgress?.(100, isEn ? 'Historical data ready' : '历史行情准备就绪');
+  return ds;
 }
 
 /* ==================== DETERMINISTIC MULTI-ASSET FALLBACK ==================== */

@@ -28,6 +28,13 @@ import {
   parseDukascopyBi5,
   resolveDukascopyDivisor,
 } from '../../../api/market-data';
+import {
+  isDukascopyCircuitOpen,
+  loadMarketDataset,
+  matchStaticTradFiScenarioId,
+  resetDukascopyCircuitBreaker,
+} from '../../data/binanceService';
+import { PRECOOKED_TRADFI_CAMPAIGN_IDS } from '../../data/precookedCampaigns';
 import lzma from 'lzma-purejs';
 
 function createMockSession(startTime: number): ReplaySession {
@@ -1295,5 +1302,140 @@ describe('Perpetual futures matching engine', () => {
     expect(closedAll.session.positions?.LONG).toBeNull();
     expect(closedAll.session.positions?.SHORT).toBeNull();
     expect(closedAll.session.position).toBeNull();
+  });
+
+  it('degrades /api/market-data upstream failures gracefully without 5xx storms and marks X-Market-Data-Status', async () => {
+    const origFetch = globalThis.fetch;
+    try {
+      // 1. Upstream HTTP 503 -> 200 graceful unavailable + short edge cache + diagnostic header
+      globalThis.fetch = (async () => new Response('Service Unavailable', { status: 503 })) as typeof fetch;
+      const res503 = await marketDataGET(
+        new Request('https://tradertrainer.app/api/market-data?symbol=XAUUSD&granularity=day&year=2024&probe=1', {
+          headers: { Origin: 'https://tradertrainer.app' },
+        })
+      );
+      expect(res503.status).toBe(200);
+      expect(res503.headers.get('X-Market-Data-Status')).toBe('upstream-5xx');
+      expect(res503.headers.get('Cache-Control')).toContain('s-maxage=20');
+      const body503 = (await res503.json()) as { unavailable?: boolean; candles: unknown[]; upstreamStatus?: number };
+      expect(body503.unavailable).toBe(true);
+      expect(body503.upstreamStatus).toBe(503);
+      expect(body503.candles).toEqual([]);
+
+      // 2. Upstream HTTP 429 -> 200 graceful unavailable with upstream-429 header
+      globalThis.fetch = (async () => new Response('Too Many Requests', { status: 429 })) as typeof fetch;
+      const res429 = await marketDataGET(
+        new Request('https://tradertrainer.app/api/market-data?symbol=US100&granularity=day&year=2024', {
+          headers: { Origin: 'https://tradertrainer.app' },
+        })
+      );
+      expect(res429.status).toBe(200);
+      expect(res429.headers.get('X-Market-Data-Status')).toBe('upstream-429');
+      const body429 = (await res429.json()) as { unavailable?: boolean; upstreamStatus?: number };
+      expect(body429.unavailable).toBe(true);
+      expect(body429.upstreamStatus).toBe(429);
+
+      // 3. Upstream network abort -> 200 graceful unavailable with upstream-timeout header
+      globalThis.fetch = (async () => {
+        const err = new Error('aborted');
+        err.name = 'AbortError';
+        throw err;
+      }) as typeof fetch;
+      const resTimeout = await marketDataGET(
+        new Request('https://tradertrainer.app/api/market-data?symbol=CN50&granularity=day&year=2024&probe=1', {
+          headers: { Origin: 'https://tradertrainer.app' },
+        })
+      );
+      expect(resTimeout.status).toBe(200);
+      expect(resTimeout.headers.get('X-Market-Data-Status')).toBe('upstream-timeout');
+      const bodyTimeout = (await resTimeout.json()) as { unavailable?: boolean; candles: unknown[] };
+      expect(bodyTimeout.unavailable).toBe(true);
+      expect(bodyTimeout.candles).toEqual([]);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('matches featured TradFi campaigns for static CDN and trips circuit breaker after 1 probe failure on random dates', async () => {
+    // 1. Exact & weekend-snapped (+24h) featured campaign matching
+    const covidStart = Math.floor(Date.parse('2020-03-09T00:00:00Z') / 1000);
+    const covidEnd = Math.floor(Date.parse('2020-03-20T23:59:00Z') / 1000) + 60;
+    expect(matchStaticTradFiScenarioId('XAUUSD', covidStart, covidEnd)).toBe('xau_2020_covid_flush');
+    expect(matchStaticTradFiScenarioId('XAUUSD', covidStart + 24 * 3600, covidEnd)).toBe('xau_2020_covid_flush');
+
+    // Arbitrary random dates must NOT match any static featured bundle
+    const randStart = Math.floor(Date.parse('2021-07-12T00:00:00Z') / 1000);
+    const randEnd = Math.floor(Date.parse('2021-07-19T23:59:00Z') / 1000) + 60;
+    expect(matchStaticTradFiScenarioId('XAUUSD', randStart, randEnd)).toBeNull();
+
+    const origFetch = globalThis.fetch;
+    resetDukascopyCircuitBreaker();
+    try {
+      // 2. Single-point probe fails -> must make ONLY 1 /api/market-data call, trip circuit breaker, and fall back
+      const calledUrls: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        calledUrls.push(url);
+        return new Response(
+          JSON.stringify({
+            symbol: 'XAUUSD',
+            granularity: 'day',
+            candles: [],
+            unavailable: true,
+            upstreamStatus: 503,
+            reason: 'upstream-5xx',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as typeof fetch;
+
+      const ds1 = await loadMarketDataset(randStart, randEnd, undefined, 'XAUUSD');
+      expect(ds1.source).toBe('SYNTHETIC_FALLBACK');
+      expect(calledUrls).toHaveLength(1);
+      expect(calledUrls[0]).toContain('/api/market-data?');
+      expect(calledUrls[0]).toContain('probe=1');
+      expect(isDukascopyCircuitOpen()).toBe(true);
+
+      // 3. Second call while circuit breaker is open -> 0 /api/market-data requests!
+      const ds2 = await loadMarketDataset(randStart, randEnd, undefined, 'XAUUSD');
+      expect(ds2.source).toBe('SYNTHETIC_FALLBACK');
+      expect(calledUrls).toHaveLength(1);
+
+      // 4. Static CDN fast-path for precooked featured campaign -> 0 /api/market-data requests even if circuit breaker is open!
+      PRECOOKED_TRADFI_CAMPAIGN_IDS.add('xau_2020_covid_flush');
+      const synthMinutes: [number, number, number, number, number, number][] = [];
+      const streamStart = covidStart - 48 * 3600;
+      for (let i = 0; i < 60; i++) {
+        const t = streamStart + i * 60;
+        synthMinutes.push([t, 1650 + i * 0.1, 1651 + i * 0.1, 1649 + i * 0.1, 1650.5 + i * 0.1, 10]);
+      }
+      const cdnUrls: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        cdnUrls.push(url);
+        return new Response(
+          JSON.stringify({
+            v: 1,
+            id: 'xau_2020_covid_flush',
+            symbol: 'XAUUSD',
+            startDate: '2020-03-09',
+            endDate: '2020-03-20',
+            d: [[covidStart - 86400, 1640, 1660, 1630, 1650, 100]],
+            h: [[covidStart - 3600, 1648, 1652, 1647, 1650, 20]],
+            m: synthMinutes,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }) as typeof fetch;
+
+      const staticDs = await loadMarketDataset(covidStart, covidEnd, undefined, 'XAUUSD');
+      expect(staticDs.source).toBe('DUKASCOPY');
+      expect(staticDs.fromStaticCdn).toBe(true);
+      expect(cdnUrls).toEqual(['/data/campaigns/xau_2020_covid_flush.json']);
+    } finally {
+      PRECOOKED_TRADFI_CAMPAIGN_IDS.delete('xau_2020_covid_flush');
+      globalThis.fetch = origFetch;
+      resetDukascopyCircuitBreaker();
+    }
   });
 });

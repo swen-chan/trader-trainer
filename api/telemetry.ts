@@ -68,7 +68,12 @@ const ALLOWED_EVENTS = new Set<string>([
 ]);
 
 const ALLOWED_SYMBOLS = new Set<string>(['BTCUSDT', 'XAUUSD', 'US100', 'US500', 'CN50']);
-const ALLOWED_FEED_SOURCES = new Set<string>(['BINANCE', 'DUKASCOPY', 'SYNTHETIC_FALLBACK']);
+const ALLOWED_FEED_SOURCES = new Set<string>([
+  'BINANCE',
+  'DUKASCOPY',
+  'STATIC_CDN',
+  'SYNTHETIC_FALLBACK',
+]);
 
 // Ephemeral in-memory fallback when running locally without DATABASE_URL
 const memoryEvents: StoredEvent[] = [];
@@ -474,7 +479,11 @@ function aggregateDashboard(
         const st = symbolStats.get(ev.symbol)!;
         if (ev.feedSource === 'SYNTHETIC_FALLBACK') {
           st.fallbackLoads++;
-        } else if (ev.feedSource === 'BINANCE' || ev.feedSource === 'DUKASCOPY') {
+        } else if (
+          ev.feedSource === 'BINANCE' ||
+          ev.feedSource === 'DUKASCOPY' ||
+          ev.feedSource === 'STATIC_CDN'
+        ) {
           st.realLoads++;
         }
         if (typeof ev.durationMs === 'number') {

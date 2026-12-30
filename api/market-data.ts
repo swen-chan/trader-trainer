@@ -597,13 +597,19 @@ function isAllowedOrigin(request: Request): boolean {
   return true;
 }
 
-function jsonResp(body: unknown, status = 200, cacheControl = 'no-store'): Response {
+function jsonResp(
+  body: unknown,
+  status = 200,
+  cacheControl = 'no-store',
+  dataStatus = 'ok'
+): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': cacheControl,
       'X-Content-Type-Options': 'nosniff',
+      'X-Market-Data-Status': dataStatus,
     },
   });
 }
@@ -676,44 +682,93 @@ export async function GET(request: Request): Promise<Response> {
       ? 'public, s-maxage=31536000, stale-while-revalidate=86400, immutable'
       : 'public, s-maxage=300, stale-while-revalidate=600';
 
+    const isProbe = url.searchParams.get('probe') === '1';
+    const upstreamTimeoutMs = isProbe ? 3500 : 5000;
+
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 12000);
+    const timer = setTimeout(() => ctrl.abort(), upstreamTimeoutMs);
     let upstreamResp: Response;
     try {
       upstreamResp = await fetch(upstreamUrl, {
         signal: ctrl.signal,
         headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; TraderTrainer/0.4)',
+          'User-Agent': 'Mozilla/5.0 (compatible; TraderTrainer/0.8)',
         },
       });
+    } catch (fetchErr) {
+      const isTimeout =
+        fetchErr instanceof Error &&
+        (fetchErr.name === 'AbortError' || /abort|timeout/i.test(fetchErr.message));
+      const statusTag = isTimeout ? 'upstream-timeout' : 'upstream-network';
+      const reason = isTimeout
+        ? `Dukascopy timeout (${upstreamTimeoutMs}ms)`
+        : fetchErr instanceof Error
+          ? fetchErr.message
+          : 'Upstream network error';
+      console.warn(
+        `[market-data] unavailable symbol=${symbol} gran=${granularity} probe=${isProbe ? 1 : 0} status=${statusTag} reason=${reason}`
+      );
+      return jsonResp(
+        {
+          symbol,
+          granularity,
+          candles: [],
+          unavailable: true,
+          upstreamStatus: isTimeout ? 504 : 502,
+          reason,
+        },
+        200,
+        'public, s-maxage=20, stale-while-revalidate=10',
+        statusTag
+      );
     } finally {
       clearTimeout(timer);
     }
 
     if (upstreamResp.status === 404) {
-      return jsonResp({ symbol, granularity, candles: [], empty: true }, 200, cacheHeader);
+      return jsonResp({ symbol, granularity, candles: [], empty: true }, 200, cacheHeader, 'empty');
     }
     if (!upstreamResp.ok) {
+      const statusTag =
+        upstreamResp.status === 429
+          ? 'upstream-429'
+          : upstreamResp.status >= 500
+            ? 'upstream-5xx'
+            : `upstream-${upstreamResp.status}`;
+      const reason = `Upstream Dukascopy HTTP ${upstreamResp.status}`;
+      console.warn(
+        `[market-data] unavailable symbol=${symbol} gran=${granularity} probe=${isProbe ? 1 : 0} status=${statusTag} reason=${reason}`
+      );
       return jsonResp(
-        { error: `Upstream Dukascopy HTTP ${upstreamResp.status}` },
-        502,
-        'no-store'
+        {
+          symbol,
+          granularity,
+          candles: [],
+          unavailable: true,
+          upstreamStatus: upstreamResp.status,
+          reason,
+        },
+        200,
+        'public, s-maxage=20, stale-while-revalidate=10',
+        statusTag
       );
     }
 
     const arrayBuf = await upstreamResp.arrayBuffer();
     const bytes = new Uint8Array(arrayBuf);
     if (bytes.length === 0) {
-      return jsonResp({ symbol, granularity, candles: [], empty: true }, 200, cacheHeader);
+      return jsonResp({ symbol, granularity, candles: [], empty: true }, 200, cacheHeader, 'empty');
     }
 
     const candles = parseDukascopyBi5(bytes, baseTimeSec, symbol);
-    return jsonResp({ symbol, granularity, candles }, 200, cacheHeader);
+    return jsonResp({ symbol, granularity, candles }, 200, cacheHeader, 'ok');
   } catch (err) {
+    console.error('[market-data] unexpected server error:', err);
     return jsonResp(
       { error: err instanceof Error ? err.message : 'Market data proxy error' },
       500,
-      'no-store'
+      'no-store',
+      'server-error'
     );
   }
 }

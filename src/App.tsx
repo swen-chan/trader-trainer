@@ -628,7 +628,7 @@ export const App: React.FC = () => {
     trackEvent({
       eventType: 'market_loaded',
       symbol: sym,
-      feedSource: ds.source,
+      feedSource: ds.fromStaticCdn ? 'STATIC_CDN' : ds.source,
       durationMs: loadDurationMs,
     });
 
