@@ -15,7 +15,15 @@ import {
   POST as leaderboardPOST,
   resetLeaderboardMemoryStoreForTests,
 } from '../../../api/leaderboard';
+import {
+  MCP_ASSET_SPECS,
+  getServerDailyChallengeForDate,
+} from '../../../api/_lib/mcpMarketData';
+import { MAKER_FEE_RATE, TAKER_FEE_RATE } from '../matchingEngine';
+import { computeRiskBasedOrderSize } from '../riskTools';
+import { computeSpectatorSnapshot } from '../spectatorReplayer';
 import type { ReplaySession } from '../../types/trading';
+import type { ReplayTape } from '../../utils/replayTape';
 
 function addUtcDays(baseYmd: string, offsetDays: number): string {
   const ms = Date.parse(`${baseYmd}T00:00:00Z`) + offsetDays * 86400000;
@@ -137,10 +145,18 @@ describe('Daily Challenge rotation, rules & attempt cap', () => {
     expect(snap2.bestReturnPct).toBe(19.2);
   });
 
-  it('deduplicates best score per trader on Daily Leaderboard while counting total daily runs', async () => {
+  it('deduplicates best score per trader on Daily Leaderboard while counting total daily runs and enforcing server validation + 3-attempt cap', async () => {
     const todayKey = getTodayDailyKey();
+    const expectedDaily = getDailyChallengeForDate(todayKey);
 
-    const submit = async (id: string, username: string, returnPct: number, dailyDate?: string) => {
+    const submitRaw = async (
+      id: string,
+      username: string,
+      returnPct: number,
+      dailyDate?: string,
+      overrideSymbol?: string,
+      overrideScenarioId?: string
+    ) => {
       const req = new Request('http://localhost:5173/api/leaderboard', {
         method: 'POST',
         headers: {
@@ -150,12 +166,12 @@ describe('Daily Challenge rotation, rules & attempt cap', () => {
         body: JSON.stringify({
           id,
           username,
-          symbol: 'XAUUSD',
+          symbol: overrideSymbol ?? expectedDaily.symbol,
           mode: 'SCENARIO',
-          scenarioId: 'xau_2024_ath_breakout',
+          scenarioId: overrideScenarioId ?? expectedDaily.preset.id,
           dailyDate,
-          sessionLabel: 'Gold Daily',
-          durationDays: 7,
+          sessionLabel: 'Official Daily Run',
+          durationDays: expectedDaily.durationDays,
           returnPct,
           netPnl: returnPct * 100,
           maxDrawdownPct: 4.5,
@@ -165,20 +181,31 @@ describe('Daily Challenge rotation, rules & attempt cap', () => {
           totalExecutions: 8,
         }),
       });
-      const resp = await leaderboardPOST(req);
-      expect(resp.status).toBe(200);
-      return (await resp.json()) as {
-        ok: boolean;
-        dailyRank?: number;
-        dailyTotalCount?: number;
-      };
+      return leaderboardPOST(req);
     };
 
-    // Alice plays twice (+6%, then +22%), Bob plays once (+14%), Carol plays a normal non-daily run (+50%)
-    await submit('daily_a1', 'Alice', 6, todayKey);
-    const aliceBest = await submit('daily_a2', 'Alice', 22, todayKey);
-    const bobRes = await submit('daily_b1', 'Bob', 14, todayKey);
-    await submit('normal_c1', 'Carol', 50, undefined);
+    // Rejects spoofed scenario/symbol claiming today's dailyDate
+    const spoofResp = await submitRaw('daily_spoof', 'Cheater', 99, todayKey, 'BTCUSDT', 'wrong_scenario');
+    expect(spoofResp.status).toBe(400);
+
+    // Alice plays 3 attempts (+6%, +22%, +11%), Bob plays once (+14%), Carol plays a normal non-daily run (+50%)
+    expect((await submitRaw('daily_a1', 'Alice', 6, todayKey)).status).toBe(200);
+    const aliceBestResp = await submitRaw('daily_a2', 'Alice', 22, todayKey);
+    expect(aliceBestResp.status).toBe(200);
+    const aliceBest = (await aliceBestResp.json()) as { dailyRank?: number; dailyTotalCount?: number };
+    expect((await submitRaw('daily_a3', 'Alice', 11, todayKey)).status).toBe(200);
+
+    // 4th distinct session on the same day must be rejected by server cap
+    const fourthResp = await submitRaw('daily_a4', 'Alice', 88, todayKey);
+    expect(fourthResp.status).toBe(400);
+
+    // Re-upserting an existing attempt ID (e.g. archive rename) remains allowed
+    expect((await submitRaw('daily_a2', 'Alice', 22, todayKey)).status).toBe(200);
+
+    const bobResp = await submitRaw('daily_b1', 'Bob', 14, todayKey);
+    expect(bobResp.status).toBe(200);
+    const bobRes = (await bobResp.json()) as { dailyRank?: number; dailyTotalCount?: number };
+    expect((await submitRaw('normal_c1', 'Carol', 50, undefined)).status).toBe(200);
 
     expect(aliceBest.dailyRank).toBe(1);
     expect(bobRes.dailyRank).toBe(2);
@@ -195,12 +222,92 @@ describe('Daily Challenge rotation, rules & attempt cap', () => {
       entries: { id: string; username: string; returnPct: number }[];
     };
 
-    // Total runs today = 3 (Alice x2 + Bob x1), deduplicated ranked players = 2 (Alice +22%, Bob +14%)
-    expect(data.dailyAttemptsCount).toBe(3);
+    // Total runs today = 4 (Alice x3 + Bob x1), deduplicated ranked players = 2 (Alice +22%, Bob +14%)
+    expect(data.dailyAttemptsCount).toBe(4);
     expect(data.totalCount).toBe(2);
     expect(data.entries.map((e) => `${e.username}:${e.returnPct}`)).toEqual([
       'Alice:22',
       'Bob:14',
     ]);
+  });
+
+  it('keeps frontend & server Daily Challenge rotation and Web vs MCP fees/leverage 100% aligned', () => {
+    for (let i = 0; i < 30; i++) {
+      const d = addUtcDays('2026-12-31', i);
+      const fe = getDailyChallengeForDate(d);
+      const be = getServerDailyChallengeForDate(d);
+      expect(be.id).toBe(fe.preset.id);
+      expect(be.symbol).toBe(fe.symbol);
+    }
+
+    for (const spec of Object.values(MCP_ASSET_SPECS)) {
+      expect(spec.makerFeeRate).toBe(MAKER_FEE_RATE);
+      expect(spec.takerFeeRate).toBe(TAKER_FEE_RATE);
+      expect(spec.maxLeverage).toBe(100);
+    }
+  });
+
+  it('reserves volatility slippage in leverage-clamped Risk% sizing and preserves remaining position on partial TP in spectator replay', () => {
+    const noSlip = computeRiskBasedOrderSize({
+      symbol: 'BTCUSDT',
+      entryPrice: 50000,
+      stopLoss: 49900,
+      riskMode: 'PCT',
+      riskValue: 50,
+      equityBase: 10000,
+      availableBalance: 10000,
+      leverage: 20,
+      openFeeRate: TAKER_FEE_RATE,
+      adverseSlippagePct: 0,
+    });
+    const withSlip = computeRiskBasedOrderSize({
+      symbol: 'BTCUSDT',
+      entryPrice: 50000,
+      stopLoss: 49900,
+      riskMode: 'PCT',
+      riskValue: 50,
+      equityBase: 10000,
+      availableBalance: 10000,
+      leverage: 20,
+      openFeeRate: TAKER_FEE_RATE,
+      adverseSlippagePct: 0.005,
+    });
+    expect(withSlip.valid).toBe(true);
+    expect(withSlip.clampedByLeverage).toBe(true);
+    expect(withSlip.targetSize).toBeLessThan(noSlip.targetSize);
+
+    const tape: ReplayTape = {
+      v: 1,
+      startTime: 1000,
+      endTime: 5000,
+      settledAt: 5000,
+      dataSource: 'BINANCE',
+      initialCapital: 10000,
+      positionMode: 'HEDGE',
+      marginMode: 'ISOLATED',
+      defaultTimeframe: '15m',
+      trades: [
+        { t: 1200, a: 'OPEN', s: 'LONG', ps: 'LONG', p: 100, q: 10, f: 0.5, rp: 0, gp: 0, ba: 9999.5 },
+        { t: 1800, a: 'TP', s: 'SHORT', ps: 'LONG', p: 110, q: 4, f: 0.22, rp: 39.78, gp: 40, ba: 10039.28 },
+      ],
+      drawings: [],
+      equity: [],
+    };
+    const trades = tape.trades.map((t, i) => ({
+      id: `t_${i}`,
+      time: t.t,
+      action: t.a as 'OPEN' | 'TP',
+      side: t.s,
+      positionSide: t.ps,
+      price: t.p,
+      size: t.q,
+      fee: t.f,
+      realizedPnl: t.rp,
+      grossPnl: t.gp,
+      balanceAfter: t.ba,
+    }));
+    const snap = computeSpectatorSnapshot(tape, trades, 2000, 115);
+    expect(snap.positions.LONG?.size).toBe(6);
+    expect(snap.unrealizedPnl).toBeCloseTo(90, 2);
   });
 });

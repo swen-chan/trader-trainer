@@ -6,7 +6,7 @@ import {
   logoutAuth,
   updateProfileDisplayName,
 } from '../data/authService';
-import { saveUsername } from '../data/leaderboardService';
+import { resetGuestUsername, saveUsername } from '../data/leaderboardService';
 
 const HANDLE_SYNC_EVENT = 'tt:trader-handle-changed';
 
@@ -155,6 +155,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await logoutAuth();
     setUser(null);
     setSyncStatus('idle');
+    const freshGuest = resetGuestUsername();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent<string>(HANDLE_SYNC_EVENT, { detail: freshGuest }));
+    }
   }, []);
 
   return (

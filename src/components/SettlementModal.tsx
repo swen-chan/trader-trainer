@@ -103,7 +103,17 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   const [noteSaved, setNoteSaved] = useState<boolean>(false);
 
   // Unified trader identity: cloud account displayName takes priority over guest handle
-  const [guestUsername] = useState<string>(() => getOrCreateDefaultUsername());
+  const [guestUsername, setGuestUsername] = useState<string>(() => getOrCreateDefaultUsername());
+  useEffect(() => {
+    const onHandleSync = (e: Event) => {
+      const next = (e as CustomEvent<string>).detail;
+      if (typeof next === 'string' && next.trim().length >= 2) {
+        setGuestUsername(next.trim().slice(0, 20));
+      }
+    };
+    window.addEventListener('tt:trader-handle-changed', onHandleSync);
+    return () => window.removeEventListener('tt:trader-handle-changed', onHandleSync);
+  }, []);
   const username = user?.displayName || guestUsername;
   const [lbResult, setLbResult] = useState<{
     rank: number;
@@ -143,6 +153,13 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   const effectiveTitle = nameInput.trim() || localizedDefaultName;
   const effectiveUsername = username.trim() || undefined;
 
+  const shareRank =
+    session.dailyChallengeDate && lbResult?.dailyRank ? lbResult.dailyRank : lbResult?.rank;
+  const shareTotalRanked =
+    session.dailyChallengeDate && lbResult?.dailyTotalCount
+      ? lbResult.dailyTotalCount
+      : lbResult?.totalCount;
+
   // Auto-render crisp 1200x675 PNG battle card immediately on mount & when title/rank changes
   useEffect(() => {
     let cancelled = false;
@@ -154,8 +171,8 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
       stats,
       sessionTitle: effectiveTitle,
       username: effectiveUsername,
-      rank: lbResult?.rank,
-      totalRanked: lbResult?.totalCount,
+      rank: shareRank,
+      totalRanked: shareTotalRanked,
       lang,
     })
       .then((blob) => {
@@ -184,8 +201,8 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     stats,
     effectiveTitle,
     effectiveUsername,
-    lbResult?.rank,
-    lbResult?.totalCount,
+    shareRank,
+    shareTotalRanked,
     lang,
   ]);
 
@@ -205,11 +222,11 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
         stats,
         sessionTitle: effectiveTitle,
         username: effectiveUsername,
-        rank: lbResult?.rank,
-        totalRanked: lbResult?.totalCount,
+        rank: shareRank,
+        totalRanked: shareTotalRanked,
         lang,
       }),
-    [session, stats, effectiveTitle, effectiveUsername, lbResult?.rank, lbResult?.totalCount, lang]
+    [session, stats, effectiveTitle, effectiveUsername, shareRank, shareTotalRanked, lang]
   );
 
   const handleCopyCardImage = async () => {

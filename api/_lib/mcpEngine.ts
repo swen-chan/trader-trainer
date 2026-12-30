@@ -78,6 +78,8 @@ export interface McpReplaySession {
   name: string;
   scenarioId?: string;
   isBlindReveal?: boolean;
+  dailyChallengeDate?: string;
+  dailyAttemptNumber?: number;
   symbol: McpMarketSymbol;
   dataSource?: 'BINANCE' | 'DUKASCOPY' | 'SYNTHETIC_FALLBACK';
   startTime: number;

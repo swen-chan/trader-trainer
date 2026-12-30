@@ -453,12 +453,16 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 {entries.map((item, idx) => {
                   const rank = (page - 1) * LB_PAGE_SIZE + idx + 1;
                   const isMine = highlightSessionId && item.id === highlightSessionId;
-                  const hideDailySpoiler = boardScope === 'DAILY' && !dailySnapshot.hasCompletedToday;
+                  const isTodaysDailyEntry =
+                    boardScope === 'DAILY' || item.dailyDate === todayKey;
+                  const hideDailySpoiler =
+                    isTodaysDailyEntry && !dailySnapshot.hasCompletedToday;
                   const canWatch = Boolean(onSpectateEntry && item.hasReplay && !hideDailySpoiler);
                   const canChallenge = Boolean(
                     onChallengeEntry &&
                       !hideDailySpoiler &&
                       boardScope !== 'DAILY' &&
+                      !isTodaysDailyEntry &&
                       (item.hasReplay || (item.mode === 'SCENARIO' && item.scenarioId))
                   );
                   const displaySessionLabel = hideDailySpoiler

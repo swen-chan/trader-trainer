@@ -17,6 +17,7 @@ export interface PortfolioCurvePoint {
   sessionId: string;
   name: string;
   scenarioId?: string;
+  isUnrevealed?: boolean;
   symbol: MarketSymbol;
   timestampMs: number;
   sessionPnl: number;
@@ -230,6 +231,7 @@ export function computePortfolioAnalytics(
       sessionId: session.id,
       name: session.name,
       scenarioId: session.scenarioId,
+      isUnrevealed: Boolean(session.isBlindReveal && session.status !== 'COMPLETED'),
       symbol: sym,
       timestampMs: session.updatedAt || session.createdAt || nowMs,
       sessionPnl: Number(st.netPnl.toFixed(2)),
@@ -258,8 +260,9 @@ export function computePortfolioAnalytics(
     symEntry.sumRet += st.returnPct;
     symEntry.netPnl += st.netPnl;
 
-    // Track per-slot open timestamps to measure closed-trade holding duration
+    // Track per-slot open timestamps & remaining size to measure closed-trade holding duration accurately across partial TP/SL
     const openTimeBySide: Partial<Record<OrderSide, number>> = {};
+    const openSizeBySide: Record<OrderSide, number> = { LONG: 0, SHORT: 0 };
 
     for (const t of session.trades) {
       totalSlippage += t.slippageCost ?? 0;
@@ -267,10 +270,12 @@ export function computePortfolioAnalytics(
 
       if (t.action === 'OPEN') {
         openTimeBySide[posSide] = t.time;
+        openSizeBySide[posSide] = t.size;
       } else if (t.action === 'ADD') {
         if (openTimeBySide[posSide] === undefined) {
           openTimeBySide[posSide] = t.time;
         }
+        openSizeBySide[posSide] = Number((openSizeBySide[posSide] + t.size).toFixed(6));
       } else if (CLOSING_ACTIONS.has(t.action)) {
         closedTradeCount++;
         symEntry.closed++;
@@ -306,14 +311,20 @@ export function computePortfolioAnalytics(
 
         if (t.action === 'CLOSE' || t.action === 'LIQUIDATION') {
           delete openTimeBySide[posSide];
+          openSizeBySide[posSide] = 0;
         } else if (t.action === 'REVERSE') {
           delete openTimeBySide[posSide];
+          openSizeBySide[posSide] = 0;
           const opposite: OrderSide = posSide === 'LONG' ? 'SHORT' : 'LONG';
           openTimeBySide[opposite] = t.time;
-        } else if (t.action === 'TP' || t.action === 'SL') {
-          // Only clear open time if it wasn't clearly a partial close note
-          if (!t.note || !t.note.includes('%')) {
+          openSizeBySide[opposite] = t.size;
+        } else if (t.action === 'PARTIAL_CLOSE' || t.action === 'TP' || t.action === 'SL') {
+          const rem = Number((openSizeBySide[posSide] - t.size).toFixed(6));
+          if (rem <= 1e-6) {
             delete openTimeBySide[posSide];
+            openSizeBySide[posSide] = 0;
+          } else {
+            openSizeBySide[posSide] = rem;
           }
         }
       }

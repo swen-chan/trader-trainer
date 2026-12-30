@@ -260,10 +260,11 @@ function getClientIp(req: Request): string {
 }
 
 function sanitizeDisplayName(raw: string, fallbackEmail: string): string {
-  const cleaned = raw.replace(/[\r\n\t<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
-  if (cleaned.length >= 1) return cleaned;
+  const cleaned = raw.replace(/[\r\n\t<>&"'`]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 20);
+  if (cleaned.length >= 2) return cleaned;
   const prefix = fallbackEmail.split('@')[0] || 'Trader';
-  return prefix.replace(/[^a-zA-Z0-9_\-\u4e00-\u9fa5 ]/g, '').trim().slice(0, 20) || 'Trader';
+  const fallback = prefix.replace(/[^a-zA-Z0-9_\-\u4e00-\u9fa5 ]/g, '').trim().slice(0, 20);
+  return fallback.length >= 2 ? fallback : 'Trader';
 }
 
 function normalizeEmail(raw: string): string | null {

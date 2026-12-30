@@ -285,12 +285,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
         : pDisplay > 0
           ? toRealPrice(pDisplay, priceScale, session.symbol)
           : 0;
-    const sz =
-      szDisplay > 0
-        ? editOrderSliderPct >= 100 && editOrderMaxSize > 0
-          ? editOrderMaxSize
-          : toRealQty(szDisplay, priceScale, session.symbol)
-        : 0;
+    const sz = szDisplay > 0 ? toRealQty(szDisplay, priceScale, session.symbol) : 0;
     if (!(p > 0) || !(sz > 0) || (isCond && !(trig && trig > 0))) {
       setEditOrdError(tr('请输入有效的委托价格与数量', 'Enter valid limit price and size'));
       return;
@@ -623,7 +618,7 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                                 beInfo.breakevenPrice,
                                 pos.side,
                                 pos.takeProfitPct,
-                                pos.stopLossPct ?? 100
+                                100
                               );
                             }}
                           >

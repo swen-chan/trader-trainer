@@ -1,4 +1,8 @@
 import { NeonQueryFunction, neon } from '@neondatabase/serverless';
+import {
+  SERVER_DAILY_MAX_ATTEMPTS,
+  getServerDailyChallengeForDate,
+} from './_lib/mcpMarketData.js';
 
 // Vercel Serverless Function (Web Standard Request/Response)
 // Priority 1: Neon Serverless Postgres (DATABASE_URL / POSTGRES_URL / STORAGE_DATABASE_URL / STORAGE_POSTGRES_URL)
@@ -509,7 +513,7 @@ async function queryReplayTape(
       SELECT
         id, username, trader_type, ai_model, symbol, mode, scenario_id, session_label, duration_days,
         return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
-        closed_trade_count, total_executions, calmar_score, submitted_at,
+        closed_trade_count, total_executions, calmar_score, submitted_at, daily_date,
         (replay_tape IS NOT NULL) AS has_replay,
         replay_tape
       FROM leaderboard_entries
@@ -531,6 +535,66 @@ async function queryReplayTape(
     return { entry: memEntry, replayTape: memTape };
   }
   return null;
+}
+
+async function countDistinctDailyAttempts(
+  username: string,
+  traderType: LeaderboardTraderType,
+  dailyDate: string,
+  excludeSessionId: string
+): Promise<number> {
+  const lowerName = username.toLowerCase();
+  const pgUrl = getPostgresUrl();
+  if (pgUrl) {
+    const sql = neon(pgUrl);
+    await ensurePgTable(sql);
+    const rows = (await sql`
+      SELECT COUNT(*)::int AS cnt
+      FROM leaderboard_entries
+      WHERE daily_date = ${dailyDate}
+        AND LOWER(username) = ${lowerName}
+        AND trader_type = ${traderType}
+        AND id <> ${excludeSessionId}
+    `) as Record<string, unknown>[];
+    return Number(rows[0]?.cnt ?? 0);
+  }
+
+  const redis = getRedisCreds();
+  if (redis) {
+    const rawList = await redisCommand<string[]>(redis, ['HVALS', HASH_KEY]);
+    let cnt = 0;
+    if (Array.isArray(rawList)) {
+      for (const raw of rawList) {
+        try {
+          const e = JSON.parse(raw) as LeaderboardEntry;
+          if (
+            e.dailyDate === dailyDate &&
+            e.id !== excludeSessionId &&
+            e.username.toLowerCase() === lowerName &&
+            normalizeTraderType(e.traderType) === traderType
+          ) {
+            cnt += 1;
+          }
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return cnt;
+  }
+
+  let cnt = 0;
+  for (const e of memoryStore.values()) {
+    if (
+      e.dailyDate === dailyDate &&
+      e.id !== excludeSessionId &&
+      e.username.toLowerCase() === lowerName &&
+      normalizeTraderType(e.traderType) === traderType
+    ) {
+      cnt += 1;
+    }
+  }
+  return cnt;
 }
 
 export async function upsertLeaderboardEntryFromServer(
@@ -1132,6 +1196,23 @@ export async function POST(request: Request): Promise<Response> {
     const rawDailyDate = normalizeDailyDate(body.dailyDate);
     const dailyDate = rawDailyDate && isRecentDailyDate(rawDailyDate) ? rawDailyDate : undefined;
 
+    if (dailyDate) {
+      const expectedDaily = getServerDailyChallengeForDate(dailyDate);
+      if (symbol !== expectedDaily.symbol || scenarioId !== expectedDaily.id) {
+        return jsonResponse(
+          { ok: false, error: '每日挑战标的或剧本与当日官方题目不匹配，核验未通过' },
+          400
+        );
+      }
+      const priorDailyAttempts = await countDistinctDailyAttempts(username, 'HUMAN', dailyDate, id);
+      if (priorDailyAttempts >= SERVER_DAILY_MAX_ATTEMPTS) {
+        return jsonResponse(
+          { ok: false, error: `今日挑战每日最多提交 ${SERVER_DAILY_MAX_ATTEMPTS} 次成绩` },
+          400
+        );
+      }
+    }
+
     const calmarScore = Number((returnPct / Math.max(1, maxDrawdownPct)).toFixed(2));
 
     const entry: LeaderboardEntry = {
@@ -1165,6 +1246,11 @@ export async function POST(request: Request): Promise<Response> {
     if (hasRawTape) {
       if (!replayTape) {
         return jsonResponse({ ok: false, error: '回放录像格式异常，核验未通过' }, 400);
+      }
+      if (dailyDate) {
+        if (replayTape.positionMode !== 'HEDGE' || Math.abs(replayTape.initialCapital - 10000) > 1) {
+          return jsonResponse({ ok: false, error: '每日挑战须遵守统一锁定公平规则（10,000 初始资金 + 双向持仓）' }, 400);
+        }
       }
       const integrityErr = verifyReplayTapeIntegrity(entry, replayTape);
       if (integrityErr) {

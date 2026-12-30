@@ -52,6 +52,8 @@ interface OrderPanelProps {
   volQuote?: VolatilityExecutionQuote | null;
   /** Display scale factor for Indexed Price mode (1 when real prices, 100/anchor when indexed) */
   priceScale?: number;
+  /** Hides macro monitor widget during unrevealed Blind Reveal / Daily Challenge runs */
+  maskBlindDates?: boolean;
   prefillOrder?: OrderPrefillRequest | null;
   onInspectMacro: (viewId: MacroModalViewId) => void;
   onChangeMarginMode: (mode: MarginMode) => string | undefined;
@@ -132,6 +134,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   disabled,
   volQuote,
   priceScale = 1,
+  maskBlindDates = false,
   prefillOrder,
   onInspectMacro,
   onChangeMarginMode,
@@ -291,10 +294,13 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       ? toRealPrice(parseFloat(slStr), priceScale, session.symbol)
       : undefined;
 
-  const feeRate =
-    orderType === 'LIMIT' || (orderType === 'TRIGGER' && triggerExecType === 'LIMIT')
-      ? MAKER_FEE_RATE
-      : TAKER_FEE_RATE;
+  const isLimitStyleOrder =
+    orderType === 'LIMIT' || (orderType === 'TRIGGER' && triggerExecType === 'LIMIT');
+  const feeRate = isLimitStyleOrder ? MAKER_FEE_RATE : TAKER_FEE_RATE;
+  const marketAdverseSlipPct =
+    !isLimitStyleOrder && session.volatilitySlippageEnabled && volQuote
+      ? volQuote.totalAdversePct
+      : 0;
 
   const riskValueNum = parseFloat(riskInputStr) > 0 ? parseFloat(riskInputStr) : 0;
   const riskCalc = useMemo(
@@ -311,6 +317,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         leverage,
         openFeeRate: feeRate,
         closeFeeRate: TAKER_FEE_RATE,
+        adverseSlippagePct: marketAdverseSlipPct,
       }),
     [
       session.symbol,
@@ -323,6 +330,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       availableBalance,
       leverage,
       feeRate,
+      marketAdverseSlipPct,
     ]
   );
 
@@ -457,16 +465,17 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       const maxRem = maxReduceOnlyBtc;
       if (maxRem <= 0) return '';
       const targetQty = pct >= 100 ? maxRem : floorAssetQty((maxRem * pct) / 100, session.symbol);
-      if (sizeUnit === 'USDT') {
+      if (effectiveSizeUnit === 'USDT') {
         return targetQty > 0 && execPrice > 0 ? (targetQty * execPrice).toFixed(2) : '';
       }
       return targetQty > 0 ? (pct >= 100 && !isIndexed ? String(targetQty) : fmtQty(targetQty)) : '';
     }
     if (execPrice <= 0) return '';
-    const usableForMargin = availableBalance / (1 + targetLev * TAKER_FEE_RATE * 1.05);
+    const effectiveMarginPrice = execPrice * (1 + marketAdverseSlipPct * 1.05);
+    const usableForMargin = availableBalance / (1 + targetLev * feeRate * 1.05);
     const targetMargin = (usableForMargin * pct) / 100;
-    const qty = floorAssetQty((targetMargin * targetLev) / execPrice, session.symbol);
-    if (sizeUnit === 'USDT') {
+    const qty = floorAssetQty((targetMargin * targetLev) / effectiveMarginPrice, session.symbol);
+    if (effectiveSizeUnit === 'USDT') {
       return qty > 0 ? (qty * execPrice).toFixed(2) : '';
     }
     return qty > 0 ? fmtQty(qty) : '';
@@ -670,8 +679,8 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       className={`order-panel ${isMobileSheet ? 'mobile-sheet-panel' : ''}`}
       style={isMobileSheet ? { width: '100%' } : { width: `${widthPx}px` }}
     >
-      {/* Top-Right Compact Collapsible Macro Environment (desktop dock only) */}
-      {!isMobileSheet && (
+      {/* Top-Right Compact Collapsible Macro Environment (hidden in blind/Daily runs to prevent date/price spoilers) */}
+      {!isMobileSheet && !maskBlindDates && (
         <MacroMonitorWidget
           currentClock={currentClock}
           symbol={assetSpec.symbol}
@@ -1341,7 +1350,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                 onChange={(e) => setSlStr(e.target.value)}
                 placeholder={tr('选填', 'Optional')}
               />
-              {slVal && (
+              {slVal && effectiveSizeUnit !== 'RISK' && (
                 <PercentSlider
                   value={slPct}
                   min={1}
@@ -1472,7 +1481,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
           <div
             className={`order-slippage-row ${volQuote.isHighVol || volQuote.isMacroShock ? 'is-hot' : ''}`}
             title={
-              orderType === 'LIMIT'
+              isLimitStyleOrder
                 ? tr(
                     '限价单不吃不利滑点，但需 K 线穿透半个动态点差（买单 Ask≤挂单 / 卖单 Bid≥挂单）才成交，模拟数据窗口擦边未成交',
                     'Limit orders incur zero adverse slippage, but require Bid/Ask half-spread penetration (Ask ≤ Buy Limit / Bid ≥ Sell Limit) to fill — modeling touch-without-fill on spikes'
@@ -1484,7 +1493,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             }
           >
             <span>
-              {orderType === 'LIMIT'
+              {isLimitStyleOrder
                 ? volQuote.isMacroShock
                   ? tr('数据窗口穿价缓冲', 'Macro Limit Buffer')
                   : tr('限价穿价缓冲', 'Limit Penetration')
@@ -1493,7 +1502,7 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
                   : tr('动态点差 / 滑点', 'Dynamic Spread / Slip')}
             </span>
             <b>
-              {orderType === 'LIMIT'
+              {isLimitStyleOrder
                 ? `${volQuote.multiplier.toFixed(1)}x (±${(volQuote.halfSpreadPct * 100).toFixed(3)}%)`
                 : `${volQuote.multiplier.toFixed(1)}x (${(volQuote.totalAdversePct * 100).toFixed(3)}%)`}
             </b>

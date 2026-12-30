@@ -87,8 +87,8 @@ export const MCP_ASSET_SPECS: Record<McpMarketSymbol, McpAssetSpec> = {
     qtyDecimals: 2,
     minQty: 0.01,
     maxLeverage: 100,
-    makerFeeRate: 0.0001,
-    takerFeeRate: 0.00025,
+    makerFeeRate: 0.0002,
+    takerFeeRate: 0.0005,
     baseSpreadBps: 1.4,
     is24x7: false,
     defaultBasePrice: 2350,
@@ -99,13 +99,13 @@ export const MCP_ASSET_SPECS: Record<McpMarketSymbol, McpAssetSpec> = {
     quoteUnit: 'USD',
     baseUnit: 'U',
     priceTick: 0.25,
-    priceDecimals: 2,
-    qtyStep: 0.01,
-    qtyDecimals: 2,
-    minQty: 0.01,
-    maxLeverage: 50,
-    makerFeeRate: 0.0001,
-    takerFeeRate: 0.00025,
+    priceDecimals: 1,
+    qtyStep: 0.001,
+    qtyDecimals: 3,
+    minQty: 0.001,
+    maxLeverage: 100,
+    makerFeeRate: 0.0002,
+    takerFeeRate: 0.0005,
     baseSpreadBps: 1.2,
     is24x7: false,
     defaultBasePrice: 18500,
@@ -116,13 +116,13 @@ export const MCP_ASSET_SPECS: Record<McpMarketSymbol, McpAssetSpec> = {
     quoteUnit: 'USD',
     baseUnit: 'U',
     priceTick: 0.1,
-    priceDecimals: 2,
-    qtyStep: 0.01,
-    qtyDecimals: 2,
-    minQty: 0.01,
-    maxLeverage: 50,
-    makerFeeRate: 0.0001,
-    takerFeeRate: 0.00025,
+    priceDecimals: 1,
+    qtyStep: 0.001,
+    qtyDecimals: 3,
+    minQty: 0.001,
+    maxLeverage: 100,
+    makerFeeRate: 0.0002,
+    takerFeeRate: 0.0005,
     baseSpreadBps: 1.0,
     is24x7: false,
     defaultBasePrice: 5400,
@@ -137,9 +137,9 @@ export const MCP_ASSET_SPECS: Record<McpMarketSymbol, McpAssetSpec> = {
     qtyStep: 0.01,
     qtyDecimals: 2,
     minQty: 0.01,
-    maxLeverage: 50,
-    makerFeeRate: 0.00015,
-    takerFeeRate: 0.0003,
+    maxLeverage: 100,
+    makerFeeRate: 0.0002,
+    takerFeeRate: 0.0005,
     baseSpreadBps: 1.8,
     is24x7: false,
     defaultBasePrice: 13200,
@@ -617,4 +617,60 @@ export function getMarkPriceAtClock(ds: ServerMarketDataset, clock: number): num
     }
   }
   return bars[ans].close;
+}
+
+export const SERVER_DAILY_MAX_ATTEMPTS = 3;
+
+export function getServerTodayDailyKey(nowMs: number = Date.now()): string {
+  const d = new Date(nowMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function dailyMulberry32(seed: number): () => number {
+  let t = seed >>> 0;
+  return () => {
+    t = (t + 0x6d2b79f5) >>> 0;
+    let x = Math.imul(t ^ (t >>> 15), 1 | t);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function buildServerDailyCycleOrder(n: number, cycle: number): number[] {
+  const arr = Array.from({ length: n }, (_, i) => i);
+  const rng = dailyMulberry32((cycle * 2654435761) ^ 0x51f29a3b);
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
+
+/**
+ * Mirrors `src/data/dailyChallenge.ts` bit-for-bit so server validation and MCP AI agents
+ * always resolve the exact same Daily Challenge scenario as the frontend for any UTC dateKey.
+ */
+export function getServerDailyChallengeForDate(
+  dateKey: string = getServerTodayDailyKey()
+): (typeof MCP_SCENARIOS)[number] {
+  const n = MCP_SCENARIOS.length;
+  const ms = Date.parse(`${dateKey}T00:00:00Z`);
+  const dayIndex = Number.isFinite(ms) ? Math.floor(ms / 86400000) : Math.floor(Date.now() / 86400000);
+  const cycle = Math.floor(dayIndex / n);
+  const posInCycle = ((dayIndex % n) + n) % n;
+  const order = buildServerDailyCycleOrder(n, cycle);
+  if (posInCycle === 0 && n > 1) {
+    const prevOrder = buildServerDailyCycleOrder(n, cycle - 1);
+    if (order[0] === prevOrder[n - 1]) {
+      const tmp = order[0];
+      order[0] = order[1];
+      order[1] = tmp;
+    }
+  }
+  return MCP_SCENARIOS[order[posInCycle]] ?? MCP_SCENARIOS[0];
 }

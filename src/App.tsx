@@ -1244,6 +1244,10 @@ export const App: React.FC = () => {
               : 0;
           recordDailyAttemptCompletion(next.dailyChallengeDate, next.id, finalRet);
         }
+        void saveSession(next).then(() => refreshSavedList());
+        if (userIdRef.current) {
+          void pushCloudArchive(next);
+        }
         setShowSettlement(true);
         trackEvent({
           eventType: 'session_settled',
@@ -1304,12 +1308,28 @@ export const App: React.FC = () => {
     setWeekendPause(null);
     setIsPlaying(false);
     if (next.status === 'COMPLETED') {
+      if (next.dailyChallengeDate) {
+        const finalEq =
+          next.equityHistory.length > 0
+            ? next.equityHistory[next.equityHistory.length - 1].equity
+            : next.walletBalance;
+        const finalRet =
+          next.initialCapital > 0
+            ? ((finalEq - next.initialCapital) / next.initialCapital) * 100
+            : 0;
+        recordDailyAttemptCompletion(next.dailyChallengeDate, next.id, finalRet);
+      }
+      void saveSession(next).then(() => refreshSavedList());
+      if (userIdRef.current) {
+        void pushCloudArchive(next);
+      }
       setShowSettlement(true);
       trackEvent({
         eventType: 'session_settled',
         symbol: next.symbol,
         mode: next.scenarioId ? 'SCENARIO' : 'RANDOM',
         sessionId: next.id,
+        metaFlag: next.dailyChallengeDate ? `DAILY:${next.dailyChallengeDate}` : undefined,
       });
     }
   }, [dataset, weekendPause, macroEvents, pushToast, tr]);
@@ -1321,6 +1341,7 @@ export const App: React.FC = () => {
       warmupClock !== null ||
       weekendPause !== null ||
       fridayAlarm !== null ||
+      showDailyBriefing ||
       !activeSession ||
       activeSession.status === 'COMPLETED'
     ) {
@@ -1340,7 +1361,16 @@ export const App: React.FC = () => {
     }, intervalMs);
 
     return () => clearInterval(timer);
-  }, [isPlaying, speed, warmupClock, weekendPause, fridayAlarm, activeSession?.status, advanceMinutes]);
+  }, [
+    isPlaying,
+    speed,
+    warmupClock,
+    weekendPause,
+    fridayAlarm,
+    showDailyBriefing,
+    activeSession?.status,
+    advanceMinutes,
+  ]);
 
   const handleStepNextBar = useCallback(() => {
     const cur = sessionRef.current;
@@ -1349,6 +1379,7 @@ export const App: React.FC = () => {
       warmupClock !== null ||
       weekendPause !== null ||
       fridayAlarm !== null ||
+      showDailyBriefing ||
       cur.status === 'COMPLETED'
     ) {
       return;
@@ -1358,7 +1389,7 @@ export const App: React.FC = () => {
     const nextBarEnd = getBucketTime(cur.currentClock, tf) + TIMEFRAME_SECONDS[tf];
     const mins = Math.max(1, Math.min(10080, Math.round((nextBarEnd - cur.currentClock) / 60)));
     advanceMinutes(mins);
-  }, [warmupClock, weekendPause, fridayAlarm, advanceMinutes]);
+  }, [warmupClock, weekendPause, fridayAlarm, showDailyBriefing, advanceMinutes]);
 
   const handleQuickMarketOrder = useCallback(
     (side: OrderSide, notional: number, leverage: number) => {
@@ -1481,10 +1512,33 @@ export const App: React.FC = () => {
     if (!activeSession || spectatorState) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (isTextInputElement(e.target)) return;
+      const modalBlocking =
+        showCalendarPrompt ||
+        showDailyBriefing ||
+        showSettlement ||
+        showLeaderboard ||
+        inspectedMacroAsset !== null ||
+        weekendPause !== null ||
+        fridayAlarm !== null ||
+        mobileSheet !== 'NONE';
+
+      if (e.code === 'Escape') {
+        setDrawingTool('CURSOR');
+        setOpenPopover(null);
+        if (showDailyBriefing) setShowDailyBriefing(false);
+        if (showStartGuide) setShowStartGuide(false);
+        if (fridayAlarm) setFridayAlarm(null);
+        if (inspectedMacroAsset) setInspectedMacroAsset(null);
+        if (showLeaderboard) setShowLeaderboard(false);
+        if (showSettlement) setShowSettlement(false);
+        if (mobileSheet !== 'NONE') setMobileSheet('NONE');
+        return;
+      }
+
+      if (modalBlocking) return;
 
       if (e.code === 'Space') {
         e.preventDefault();
-        if (showCalendarPrompt || weekendPause !== null || fridayAlarm !== null) return;
         if (showStartGuide) {
           if (dontShowGuideAgain) {
             try {
@@ -1507,26 +1561,21 @@ export const App: React.FC = () => {
           setIsPlaying((p) => !p);
         }
       } else if (e.code === 'ArrowRight') {
-        if (showCalendarPrompt || showStartGuide || weekendPause !== null || fridayAlarm !== null) return;
+        if (showStartGuide) return;
         e.preventDefault();
         handleStepNextBar();
       } else if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyB') {
-        if (showCalendarPrompt || showStartGuide || weekendPause !== null || fridayAlarm !== null) return;
+        if (showStartGuide) return;
         e.preventDefault();
         handleQuickMarketOrder('LONG', uiPrefsRef.current.quickTradeNotional, uiPrefsRef.current.quickTradeLeverage);
       } else if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.code === 'KeyS') {
-        if (showCalendarPrompt || showStartGuide || weekendPause !== null || fridayAlarm !== null) return;
+        if (showStartGuide) return;
         e.preventDefault();
         handleQuickMarketOrder('SHORT', uiPrefsRef.current.quickTradeNotional, uiPrefsRef.current.quickTradeLeverage);
       } else if (e.shiftKey && e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyP') {
-        if (showCalendarPrompt || showStartGuide || weekendPause !== null || fridayAlarm !== null) return;
+        if (showStartGuide) return;
         e.preventDefault();
         handleCloseAllPositions();
-      } else if (e.code === 'Escape') {
-        setDrawingTool('CURSOR');
-        setOpenPopover(null);
-        if (showStartGuide) setShowStartGuide(false);
-        if (fridayAlarm) setFridayAlarm(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1538,6 +1587,11 @@ export const App: React.FC = () => {
     weekendPause,
     fridayAlarm,
     showCalendarPrompt,
+    showDailyBriefing,
+    showSettlement,
+    showLeaderboard,
+    inspectedMacroAsset,
+    mobileSheet,
     showStartGuide,
     dontShowGuideAgain,
     handleStepNextBar,
@@ -1916,6 +1970,7 @@ export const App: React.FC = () => {
     }
     setActiveSession(next);
     await saveSession(next);
+    await refreshSavedList();
     if (userIdRef.current) {
       void pushCloudArchive(next);
     }
@@ -3121,10 +3176,15 @@ export const App: React.FC = () => {
       {warmupClock !== null && (
         <div className="warmup-banner">
           <span>
-            {tr(
-              `PRE-SESSION WARMUP · 正在快速推演开局前历史走势 (${formatUTC(warmupClock)})`,
-              `PRE-SESSION WARMUP · Fast-forwarding pre-session context (${formatUTC(warmupClock)})`
-            )}
+            {maskBlindDates
+              ? tr(
+                  `PRE-SESSION WARMUP · 正在快速推演开局前历史走势 (${formatRelativeDayClock(warmupClock, activeSession.startTime)})`,
+                  `PRE-SESSION WARMUP · Fast-forwarding pre-session context (${formatRelativeDayClock(warmupClock, activeSession.startTime)})`
+                )
+              : tr(
+                  `PRE-SESSION WARMUP · 正在快速推演开局前历史走势 (${formatUTC(warmupClock)})`,
+                  `PRE-SESSION WARMUP · Fast-forwarding pre-session context (${formatUTC(warmupClock)})`
+                )}
           </span>
           <button onClick={() => setWarmupClock(null)}>{tr('跳过热身', 'Skip')}</button>
         </div>
@@ -3144,8 +3204,8 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Mobile-Only Top Banners: 4-Column Macro Strip + Scrolling Breaking News Marquee */}
-      {isMobile && (
+      {/* Mobile-Only Top Banners: hidden during Blind Reveal / Daily Challenge to prevent date/price spoilers */}
+      {isMobile && !maskBlindDates && (
         <MobileMacroNewsBanners
           currentClock={effectiveClock}
           symbol={activeSession.symbol}
@@ -3156,7 +3216,7 @@ export const App: React.FC = () => {
       {/* Main Workspace */}
       <div className="terminal-body">
         <div className="workspace-left">
-          {!isMobile && (
+          {!isMobile && !maskBlindDates && (
             <NewsTickerBar
               currentClock={effectiveClock}
               symbol={activeSession.symbol}
@@ -3656,6 +3716,7 @@ export const App: React.FC = () => {
             }
             volQuote={activeSession.volatilitySlippageEnabled ? liveVolQuote : null}
             priceScale={displayPriceScale}
+            maskBlindDates={maskBlindDates}
             prefillOrder={prefillOrder}
             onInspectMacro={(viewId) => setInspectedMacroAsset(viewId)}
             onChangeMarginMode={(mode: MarginMode) => {
@@ -4256,7 +4317,7 @@ export const App: React.FC = () => {
         </>
       )}
 
-      {inspectedMacroAsset && (
+      {inspectedMacroAsset && !maskBlindDates && (
         <MacroInspectorModal
           initialView={inspectedMacroAsset}
           currentClock={effectiveClock}
@@ -4480,7 +4541,11 @@ export const App: React.FC = () => {
             <div className="weekend-info-grid">
               <div>
                 <span>{tr('预计收盘休市时间', 'Est. Weekend Close')}</span>
-                <strong>{formatUTC(fridayAlarm.closeTime)}</strong>
+                <strong>
+                  {maskBlindDates
+                    ? formatRelativeDayClock(fridayAlarm.closeTime, activeSession.startTime)
+                    : formatUTC(fridayAlarm.closeTime)}
+                </strong>
               </div>
               <div>
                 <span>{tr('当前持仓状态', 'Current Exposure')}</span>
@@ -4556,7 +4621,11 @@ export const App: React.FC = () => {
             <div className="weekend-info-grid">
               <div>
                 <span>{tr('周五收盘时间', 'Friday Close')}</span>
-                <strong>{formatUTC(weekendPause.closeTime)}</strong>
+                <strong>
+                  {maskBlindDates
+                    ? formatRelativeDayClock(weekendPause.closeTime, activeSession.startTime)
+                    : formatUTC(weekendPause.closeTime)}
+                </strong>
               </div>
               <div>
                 <span>{tr('收盘标记价', 'Close Price')}</span>
@@ -4567,7 +4636,11 @@ export const App: React.FC = () => {
               </div>
               <div>
                 <span>{tr('下周开盘时间', 'Next Open')}</span>
-                <strong>{formatUTC(weekendPause.nextOpenTime)}</strong>
+                <strong>
+                  {maskBlindDates
+                    ? formatRelativeDayClock(weekendPause.nextOpenTime, activeSession.startTime)
+                    : formatUTC(weekendPause.nextOpenTime)}
+                </strong>
               </div>
               <div>
                 <span>{tr('过周末仓位状态', 'Weekend Exposure')}</span>
@@ -4692,6 +4765,35 @@ export const App: React.FC = () => {
           initialTab={leaderboardInitialTab}
           savedSessions={savedSessions}
           highlightSessionId={activeSession.id}
+          onStartDailyChallenge={() => {
+            setShowLeaderboard(false);
+            setShowSettlement(false);
+            const todayKey = getTodayDailyKey();
+            const info = getDailyChallengeForDate(todayKey);
+            const snap = getDailyAttemptSnapshot(todayKey, savedSessions);
+            if (snap.activeSession) {
+              void handleResumeSession(snap.activeSession);
+              return;
+            }
+            if (snap.attemptsRemaining <= 0) return;
+            void handleStartNewSession({
+              symbol: info.symbol,
+              name: lang === 'en' ? info.preset.titleEn ?? info.preset.title : info.preset.title,
+              scenarioId: info.preset.id,
+              isBlindReveal: DAILY_CHALLENGE_RULES.isBlindReveal,
+              dailyChallengeDate: todayKey,
+              dailyAttemptNumber: snap.attemptsUsed + 1,
+              skipCalendarPrompt: true,
+              startDate: info.preset.startDate,
+              endDate: info.preset.endDate,
+              initialCapital: DAILY_CHALLENGE_RULES.initialCapital,
+              pinnedTimeframes: activeSession.pinnedTimeframes,
+              calendarEnabled: DAILY_CHALLENGE_RULES.calendarEnabled,
+              positionMode: DAILY_CHALLENGE_RULES.positionMode,
+              volatilitySlippageEnabled: DAILY_CHALLENGE_RULES.volatilitySlippageEnabled,
+              indexedPriceEnabled: DAILY_CHALLENGE_RULES.indexedPriceEnabled,
+            });
+          }}
           onClose={() => setShowLeaderboard(false)}
           onSpectateEntry={(entry) => {
             void handleSpectateLeaderboardEntry(entry);

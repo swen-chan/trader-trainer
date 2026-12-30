@@ -1170,12 +1170,19 @@ export function reversePosition(
   const closedTrade = closeRes.session.trades[closeRes.session.trades.length - 1];
   const closeRealizedPnl = closedTrade?.realizedPnl ?? 0;
 
-  // Compute max affordable size on the opposite side after close PnL/fees
+  // Compute max affordable size on the opposite side after close PnL/fees (reserving adverse slippage if enabled)
   const availAfterClose = computeAvailableBalance(closeRes.session);
+  const openVolQuote = prevSession.volatilitySlippageEnabled
+    ? computeVolatilityExecutionCost(prevSession.symbol, currentBar, macroEvents)
+    : null;
+  const worstOpenPrice =
+    oppSide === 'LONG' && openVolQuote
+      ? markPrice * (1 + openVolQuote.totalAdversePct * 1.05)
+      : markPrice;
   const usableForMargin = availAfterClose / (1 + pos.leverage * TAKER_FEE_RATE * 1.15);
   const maxAffordable =
-    markPrice > 0
-      ? floorAssetQty((usableForMargin * pos.leverage) / markPrice, prevSession.symbol)
+    worstOpenPrice > 0
+      ? floorAssetQty((usableForMargin * pos.leverage) / worstOpenPrice, prevSession.symbol)
       : 0;
   const targetReverseSize = Math.min(pos.size, maxAffordable);
 
@@ -1425,11 +1432,14 @@ export function updateLimitOrder(
     );
     const maxAllowed = Number((targetPos.size - otherPending).toFixed(6));
     if (nextSize > maxAllowed + 1e-6) {
+      const pScale = getPriceScaleFactor(prevSession);
+      const dispMax = formatDisplayQty(Math.max(0, maxAllowed), prevSession.symbol, pScale);
+      const dispUnit = getDisplayBaseUnit(prevSession.symbol, pScale);
       return {
         session: prevSession,
         error: msg(
-          `超出剩余可平仓数量（最多可设 ${Math.max(0, maxAllowed)} ${spec.baseUnit}）`,
-          `Exceeds remaining closable size (max ${Math.max(0, maxAllowed)} ${spec.baseUnit})`
+          `超出剩余可平仓数量（最多可设 ${dispMax} ${dispUnit}）`,
+          `Exceeds remaining closable size (max ${dispMax} ${dispUnit})`
         ),
       };
     }

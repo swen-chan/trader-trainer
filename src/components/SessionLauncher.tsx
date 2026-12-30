@@ -323,8 +323,21 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   useEffect(() => {
     if (user?.displayName) {
       setSavedUsername(user.displayName);
+    } else {
+      setSavedUsername(loadSavedUsername());
     }
   }, [user?.displayName]);
+
+  useEffect(() => {
+    const onHandleSync = (e: Event) => {
+      const next = (e as CustomEvent<string>).detail;
+      if (typeof next === 'string' && next.trim().length >= 2) {
+        setSavedUsername(next.trim());
+      }
+    };
+    window.addEventListener('tt:trader-handle-changed', onHandleSync);
+    return () => window.removeEventListener('tt:trader-handle-changed', onHandleSync);
+  }, []);
 
   useEffect(() => {
     if (!userMenuOpen && !mobileMenuOpen) return;
@@ -613,7 +626,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                         <input
                           type="text"
                           value={draftName}
-                          maxLength={24}
+                          maxLength={20}
                           onChange={(e) => {
                             setDraftName(e.target.value);
                             setNameError(null);
@@ -1516,14 +1529,16 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                               ? tr('复盘', 'Review')
                               : tr('继续', 'Resume')}
                           </button>
-                          <ShareResultButton
-                            session={s}
-                            stats={archiveStats}
-                            sessionTitle={displaySessionName}
-                            username={user?.displayName || savedUsername || undefined}
-                            variant="table"
-                            title={tr('分享此存档战绩', 'Share session result')}
-                          />
+                          {!isUnrevealed && (
+                            <ShareResultButton
+                              session={s}
+                              stats={archiveStats}
+                              sessionTitle={displaySessionName}
+                              username={user?.displayName || savedUsername || undefined}
+                              variant="table"
+                              title={tr('分享此存档战绩', 'Share session result')}
+                            />
+                          )}
                           {s.status === 'COMPLETED' && s.trades.length > 0 && (
                             <ExportStatementButton
                               session={s}

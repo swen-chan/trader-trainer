@@ -99,6 +99,16 @@ export function getOrCreateDefaultUsername(): string {
   return generated;
 }
 
+/** Clear cached cloud displayName on sign-out and generate a fresh guest handle */
+export function resetGuestUsername(): string {
+  try {
+    localStorage.removeItem(USERNAME_KEY);
+  } catch {
+    // ignore
+  }
+  return getOrCreateDefaultUsername();
+}
+
 function readLocalEntries(): LeaderboardEntry[] {
   try {
     const raw = localStorage.getItem(LOCAL_LB_KEY);

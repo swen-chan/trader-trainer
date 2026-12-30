@@ -13,8 +13,11 @@ import {
   McpCandle,
   McpMarketSymbol,
   McpTimeframe,
+  SERVER_DAILY_MAX_ATTEMPTS,
   buildZeroLookaheadCandles,
   getMarkPriceAtClock,
+  getServerDailyChallengeForDate,
+  getServerTodayDailyKey,
   loadServerMarketDataset,
   normalizeMcpSymbol,
   roundMcpPrice,
@@ -253,6 +256,12 @@ export const MCP_TOOL_DEFINITIONS = [
       type: 'object',
       properties: {
         symbol: { type: 'string', enum: ['BTCUSDT', 'XAUUSD', 'US100', 'US500', 'CN50'], default: 'BTCUSDT' },
+        dailyChallenge: {
+          type: 'boolean',
+          default: false,
+          description:
+            'Set true to join today’s official Daily Challenge (automatically selects today’s global blind scenario, locks Hedge + Volatility Slippage + Base 100 + Blind Reveal, max 3 attempts/day, ranked on Daily AI Arena).',
+        },
         scenarioId: {
           type: 'string',
           description: 'Optional scenario ID from list_scenarios. Omit to pick a random featured scenario for blind testing.',
@@ -498,13 +507,36 @@ async function executeMcpTool(
   }
 
   if (toolName === 'start_replay_session') {
-    const symbol = normalizeMcpSymbol(args.symbol ? String(args.symbol) : 'BTCUSDT');
-    const pool = MCP_SCENARIOS.filter((s) => s.symbol === symbol);
-    let scenario = args.scenarioId
-      ? MCP_SCENARIOS.find((s) => s.id === String(args.scenarioId))
-      : pool[Math.floor(Math.random() * pool.length)];
-    if (!scenario) {
-      return toolResult({ error: `Scenario '${String(args.scenarioId)}' not found` }, true);
+    const isDaily = args.dailyChallenge === true;
+    const todayKey = getServerTodayDailyKey();
+    let scenario: (typeof MCP_SCENARIOS)[number];
+    let dailyAttemptNumber: number | undefined;
+
+    if (isDaily) {
+      const existingArchives = await listCloudArchivesForUser(user.id);
+      const dailyRunsToday = existingArchives.filter(
+        (s) => (s as unknown as McpReplaySession).dailyChallengeDate === todayKey
+      );
+      if (dailyRunsToday.length >= SERVER_DAILY_MAX_ATTEMPTS) {
+        return toolResult(
+          {
+            error: `Daily Challenge limit reached (${SERVER_DAILY_MAX_ATTEMPTS}/${SERVER_DAILY_MAX_ATTEMPTS} attempts used today for ${todayKey}). Resets at 00:00 UTC.`,
+          },
+          true
+        );
+      }
+      dailyAttemptNumber = dailyRunsToday.length + 1;
+      scenario = getServerDailyChallengeForDate(todayKey);
+    } else {
+      const symbol = normalizeMcpSymbol(args.symbol ? String(args.symbol) : 'BTCUSDT');
+      const pool = MCP_SCENARIOS.filter((s) => s.symbol === symbol);
+      const found = args.scenarioId
+        ? MCP_SCENARIOS.find((s) => s.id === String(args.scenarioId))
+        : pool[Math.floor(Math.random() * pool.length)];
+      if (!found) {
+        return toolResult({ error: `Scenario '${String(args.scenarioId)}' not found` }, true);
+      }
+      scenario = found;
     }
 
     const startTime = Math.floor(Date.parse(`${scenario.startDate}T00:00:00Z`) / 1000);
@@ -519,10 +551,10 @@ async function executeMcpTool(
     });
 
     const anchorPrice = getMarkPriceAtClock(ds, startTime);
-    const blindReveal = args.blindReveal !== false;
-    const indexedPrice = args.indexedPrice !== false;
-    const volatilitySlippage = args.volatilitySlippage !== false;
-    const positionMode = args.positionMode === 'HEDGE' ? 'HEDGE' : 'ONE_WAY';
+    const blindReveal = isDaily ? true : args.blindReveal !== false;
+    const indexedPrice = isDaily ? true : args.indexedPrice !== false;
+    const volatilitySlippage = isDaily ? true : args.volatilitySlippage !== false;
+    const positionMode = isDaily ? 'HEDGE' : args.positionMode === 'HEDGE' ? 'HEDGE' : 'ONE_WAY';
     const aiModel = args.aiModel ? String(args.aiModel).trim().slice(0, 32) : undefined;
     const now = Date.now();
     const idBuf = new Uint8Array(6);
@@ -534,6 +566,7 @@ async function executeMcpTool(
       name: aiModel ? `[AI · ${aiModel}] ${scenario.titleEn}` : `[AI] ${scenario.titleEn}`,
       scenarioId: scenario.id,
       isBlindReveal: blindReveal,
+      ...(isDaily ? { dailyChallengeDate: todayKey, dailyAttemptNumber } : {}),
       symbol: scenario.symbol,
       dataSource: ds.source,
       startTime,
@@ -1060,7 +1093,12 @@ async function executeMcpTool(
     const stats = computeServerSessionStats(session, markPrice);
     const scenario = MCP_SCENARIOS.find((s) => s.id === session.scenarioId);
 
-    let aiLeaderboard: { rank: number; totalAiEntries: number } | null = null;
+    let aiLeaderboard: {
+      rank: number;
+      totalAiEntries: number;
+      dailyRank?: number;
+      dailyTotalCount?: number;
+    } | null = null;
     const submitToAi = args.submitToAiLeaderboard !== false;
     if (submitToAi && stats.totalExecutions >= 1) {
       const durationDays = Math.max(
@@ -1069,15 +1107,19 @@ async function executeMcpTool(
       );
       const tape = buildServerReplayTape(session);
       const aiModel = session.aiModel || 'AI Agent';
+      const cleanLbUsername =
+        user.displayName.replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20) ||
+        'AI Trader';
       const saved = await upsertLeaderboardEntryFromServer(
         {
           id: session.id,
-          username: user.displayName,
+          username: cleanLbUsername,
           traderType: 'AI',
           aiModel,
           symbol: session.symbol,
           mode: session.scenarioId ? 'SCENARIO' : 'RANDOM',
           scenarioId: session.scenarioId,
+          dailyDate: session.dailyChallengeDate,
           sessionLabel: scenario ? scenario.titleEn : session.name,
           durationDays,
           returnPct: stats.returnPct,
@@ -1092,7 +1134,12 @@ async function executeMcpTool(
         },
         tape
       );
-      aiLeaderboard = { rank: saved.rank, totalAiEntries: saved.totalCount };
+      aiLeaderboard = {
+        rank: saved.rank,
+        totalAiEntries: saved.totalCount,
+        ...(saved.dailyRank !== undefined ? { dailyRank: saved.dailyRank } : {}),
+        ...(saved.dailyTotalCount !== undefined ? { dailyTotalCount: saved.dailyTotalCount } : {}),
+      };
     }
 
     await recordServerTelemetry({

@@ -96,7 +96,11 @@ export function computeSpectatorSnapshot(
           margin: (avgEntry * nextSize) / cur.leverage,
         };
       }
-    } else if (tr.action === 'PARTIAL_CLOSE') {
+    } else if (
+      tr.action === 'PARTIAL_CLOSE' ||
+      tr.action === 'TP' ||
+      tr.action === 'SL'
+    ) {
       const cur = slots[slotSide];
       if (cur) {
         const rem = Number((cur.size - tr.size).toFixed(6));
@@ -110,12 +114,7 @@ export function computeSpectatorSnapshot(
           };
         }
       }
-    } else if (
-      tr.action === 'CLOSE' ||
-      tr.action === 'TP' ||
-      tr.action === 'SL' ||
-      tr.action === 'LIQUIDATION'
-    ) {
+    } else if (tr.action === 'CLOSE' || tr.action === 'LIQUIDATION') {
       slots[slotSide] = null;
     } else if (tr.action === 'REVERSE') {
       const opp = slotSide === 'LONG' ? 'SHORT' : 'LONG';

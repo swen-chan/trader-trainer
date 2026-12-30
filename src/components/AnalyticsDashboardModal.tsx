@@ -359,7 +359,9 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                     <div className="analytics-curve-tooltip">
                       <span className="arch-sym-badge">{hoveredPoint.symbol}</span>
                       <strong>
-                        {localizeSessionName(hoveredPoint.name, lang, hoveredPoint.scenarioId)}
+                        {hoveredPoint.isUnrevealed
+                          ? tr('盲测进行中 · 结算后揭晓', 'Blind Drill · Unrevealed')
+                          : localizeSessionName(hoveredPoint.name, lang, hoveredPoint.scenarioId)}
                       </strong>
                       <span className={hoveredPoint.sessionPnl >= 0 ? 'text-up' : 'text-down'}>
                         {formatUSDT(hoveredPoint.sessionPnl, true)} ({formatPct(hoveredPoint.sessionReturnPct)})

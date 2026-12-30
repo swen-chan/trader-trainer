@@ -227,7 +227,15 @@ export async function GET(request: Request): Promise<Response> {
   const days = Math.round(clampNum(searchParams.get('d'), 7, 1, 90));
   const rank = Math.round(clampNum(searchParams.get('rk'), 0, 0, 99999));
   const totalRanked = Math.round(clampNum(searchParams.get('tot'), 0, 0, 99999));
-  const mode = searchParams.get('m') === 'R' ? 'RANDOM' : searchParams.get('m') === 'B' ? 'REVEAL' : 'CAMPAIGN';
+  const rawMode = searchParams.get('m');
+  const mode =
+    rawMode === 'D'
+      ? 'DAILY'
+      : rawMode === 'R'
+        ? 'RANDOM'
+        : rawMode === 'B'
+          ? 'REVEAL'
+          : 'CAMPAIGN';
   const lang = searchParams.get('l') === 'en' ? 'en' : 'zh';
   const handle = (searchParams.get('u') || '').replace(/[<>&"'`]/g, '').trim().slice(0, 20);
   const rawTitle = (searchParams.get('t') || `${sym} Replay`).trim().slice(0, 64);
@@ -240,17 +248,21 @@ export async function GET(request: Request): Promise<Response> {
   const accentSoft = isPositive ? 'rgba(0, 208, 132, 0.14)' : 'rgba(255, 77, 94, 0.14)';
 
   const rawHookBadge =
-    mode === 'REVEAL'
+    mode === 'DAILY'
       ? lang === 'en'
-        ? 'REVEALED EVENT'
-        : '实战揭晓'
-      : mode === 'CAMPAIGN'
+        ? 'DAILY CHALLENGE'
+        : '每日挑战'
+      : mode === 'REVEAL'
         ? lang === 'en'
-          ? 'HISTORIC EVENT'
-          : '历史战役'
-        : lang === 'en'
-          ? 'REPLAY SESSION'
-          : '随机实战';
+          ? 'REVEALED EVENT'
+          : '实战揭晓'
+        : mode === 'CAMPAIGN'
+          ? lang === 'en'
+            ? 'HISTORIC EVENT'
+            : '历史战役'
+          : lang === 'en'
+            ? 'REPLAY SESSION'
+            : '随机实战';
 
   const cjkSource = `${rawTitle}${rawHookBadge}`;
   const cjkFontData = await loadCjkSubsetFont(cjkSource);
@@ -260,11 +272,13 @@ export async function GET(request: Request): Promise<Response> {
   const displayTitle = hasCjk && !canRenderCjk ? fallbackEnTitle : rawTitle;
   const hookBadge =
     hasCjk && !canRenderCjk
-      ? mode === 'REVEAL'
-        ? 'REVEALED EVENT'
-        : mode === 'CAMPAIGN'
-          ? 'HISTORIC EVENT'
-          : 'REPLAY SESSION'
+      ? mode === 'DAILY'
+        ? 'DAILY CHALLENGE'
+        : mode === 'REVEAL'
+          ? 'REVEALED EVENT'
+          : mode === 'CAMPAIGN'
+            ? 'HISTORIC EVENT'
+            : 'REPLAY SESSION'
       : rawHookBadge;
 
   const fontFamily = canRenderCjk
@@ -288,11 +302,13 @@ export async function GET(request: Request): Promise<Response> {
   const lastY = eqPoints.length >= 2 ? toY(eqPoints[eqPoints.length - 1]) : baselineY;
 
   const modePillText =
-    mode === 'REVEAL'
-      ? `QUICK PLAY · ${days}D`
-      : mode === 'CAMPAIGN'
-        ? `CAMPAIGN · ${days}D`
-        : `RANDOM · ${days}D`;
+    mode === 'DAILY'
+      ? `DAILY CHALLENGE · ${days}D`
+      : mode === 'REVEAL'
+        ? `QUICK PLAY · ${days}D`
+        : mode === 'CAMPAIGN'
+          ? `CAMPAIGN · ${days}D`
+          : `RANDOM · ${days}D`;
 
   const kpis = [
     { label: 'MAX DRAWDOWN', value: `-${dd.toFixed(2)}%`, color: '#FF4D5E' },
@@ -498,14 +514,14 @@ export async function GET(request: Request): Promise<Response> {
                   {
                     style: {
                       padding: '2px 10px',
-                      background: '#F2F4F7',
+                      background: mode === 'DAILY' ? '#F59E0B' : '#F2F4F7',
                       color: '#090A0C',
                       fontSize: '12px',
                       fontWeight: 700,
                       borderRadius: '2px',
                     },
                   },
-                  `RANK #${rank} / ${totalRanked}`
+                  mode === 'DAILY' ? `DAILY #${rank} / ${totalRanked}` : `RANK #${rank} / ${totalRanked}`
                 )
               : null
           ),

@@ -30,6 +30,8 @@ export interface RiskSizingParams {
   leverage: number;
   openFeeRate: number;
   closeFeeRate?: number;
+  /** Optional expected adverse slippage ratio (e.g. 0.002 = 0.2%) reserved in max-leverage margin cap */
+  adverseSlippagePct?: number;
 }
 
 export interface RiskSizingResult {
@@ -70,6 +72,7 @@ export function computeRiskBasedOrderSize(params: RiskSizingParams): RiskSizingR
     leverage,
     openFeeRate,
     closeFeeRate = TAKER_FEE_RATE,
+    adverseSlippagePct = 0,
   } = params;
 
   const safeEquity = Number.isFinite(equityBase) && equityBase > 0 ? equityBase : 0;
@@ -129,8 +132,10 @@ export function computeRiskBasedOrderSize(params: RiskSizingParams): RiskSizingR
     return empty('SL_EQUALS_ENTRY', inferredSide);
   }
 
+  const safeSlip = Number.isFinite(adverseSlippagePct) && adverseSlippagePct > 0 ? adverseSlippagePct : 0;
+  const effectiveMarginEntry = entryPrice * (1 + safeSlip * 1.05);
   const usableForMargin = safeAvail / (1 + safeLev * openFeeRate * 1.05);
-  const maxLeverageSize = floorAssetQty((usableForMargin * safeLev) / entryPrice, symbol);
+  const maxLeverageSize = floorAssetQty((usableForMargin * safeLev) / effectiveMarginEntry, symbol);
   if (safeAvail <= 0 || maxLeverageSize <= 0) {
     return empty('NO_MARGIN', inferredSide, unitRisk, 0);
   }

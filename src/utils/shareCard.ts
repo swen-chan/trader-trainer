@@ -98,7 +98,7 @@ export function buildDynamicShareUrl(input: ShareCardInput): string {
     pf: payoffText,
     tr: String(stats.totalExecutions),
     d: String(durationDays),
-    m: session.isBlindReveal ? 'B' : session.scenarioId ? 'C' : 'R',
+    m: session.dailyChallengeDate ? 'D' : session.isBlindReveal ? 'B' : session.scenarioId ? 'C' : 'R',
     l: lang,
     t: sessionTitle.slice(0, 60),
     te: enFallbackTitle.slice(0, 60),
@@ -159,7 +159,11 @@ export function buildShareCopy(input: ShareCardInput): string {
       `🛡️ Max DD: -${stats.maxDrawdownPct.toFixed(2)}% · Win Rate ${stats.winRatePct.toFixed(1)}% · Payoff ${payoffText}`,
     ];
     if (rank && totalRanked) {
-      lines.push(`🏆 Global Rank: #${rank} / ${totalRanked}`);
+      lines.push(
+        session.dailyChallengeDate
+          ? `⚡ Daily Rank: #${rank} / ${totalRanked}`
+          : `🏆 Global Rank: #${rank} / ${totalRanked}`
+      );
     }
     lines.push('', hashtag, cardShareUrl);
     return lines.join('\n');
@@ -192,7 +196,11 @@ export function buildShareCopy(input: ShareCardInput): string {
     `🛡️ 最大回撤：-${stats.maxDrawdownPct.toFixed(2)}% · 胜率 ${stats.winRatePct.toFixed(1)}% · 盈亏比 ${payoffText}`,
   ];
   if (rank && totalRanked) {
-    lines.push(`🏆 全网排名：#${rank} / ${totalRanked}`);
+    lines.push(
+      session.dailyChallengeDate
+        ? `⚡ 今日挑战榜：#${rank} / ${totalRanked}`
+        : `🏆 全网排名：#${rank} / ${totalRanked}`
+    );
   }
   lines.push('', hashtagZh, cardShareUrl);
 
@@ -415,9 +423,11 @@ export async function generateShareCardBlob(input: ShareCardInput): Promise<Blob
     1,
     Math.round((session.endTime - session.startTime) / 86400)
   );
-  const modeLabel = session.scenarioId
-    ? `CAMPAIGN · ${durationDays}D`
-    : `RANDOM REPLAY · ${durationDays}D`;
+  const modeLabel = session.dailyChallengeDate
+    ? `DAILY · ${session.dailyChallengeDate}`
+    : session.scenarioId
+      ? `CAMPAIGN · ${durationDays}D`
+      : `RANDOM REPLAY · ${durationDays}D`;
 
   ctx.font = `600 11.5px ${fontMono}`;
   const modeW = ctx.measureText(modeLabel).width + 24;
@@ -463,23 +473,31 @@ export async function generateShareCardBlob(input: ShareCardInput): Promise<Blob
   ctx.fillStyle = accentColor;
   ctx.fillRect(56, bannerY, 3.5, bannerH);
 
-  const hookBadge = session.isBlindReveal
+  const hookBadge = session.dailyChallengeDate
     ? isEn
-      ? 'REVEALED EVENT'
-      : '实战揭晓'
-    : session.scenarioId
+      ? 'DAILY CHALLENGE'
+      : '每日挑战'
+    : session.isBlindReveal
       ? isEn
-        ? 'HISTORIC EVENT'
-        : '历史战役'
-      : isEn
-        ? 'REPLAY SESSION'
-        : '随机实战';
+        ? 'REVEALED EVENT'
+        : '实战揭晓'
+      : session.scenarioId
+        ? isEn
+          ? 'HISTORIC EVENT'
+          : '历史战役'
+        : isEn
+          ? 'REPLAY SESSION'
+          : '随机实战';
   ctx.font = `700 11px ${fontMono}`;
   const hookBadgeW = ctx.measureText(hookBadge).width + 16;
   drawRoundedRect(ctx, 72, bannerY + 11, hookBadgeW, 22, 2);
-  ctx.fillStyle = isPositive ? 'rgba(0, 208, 132, 0.14)' : 'rgba(255, 77, 94, 0.14)';
+  ctx.fillStyle = session.dailyChallengeDate
+    ? 'rgba(245, 158, 11, 0.18)'
+    : isPositive
+      ? 'rgba(0, 208, 132, 0.14)'
+      : 'rgba(255, 77, 94, 0.14)';
   ctx.fill();
-  ctx.fillStyle = accentColor;
+  ctx.fillStyle = session.dailyChallengeDate ? '#FBBF24' : accentColor;
   ctx.fillText(hookBadge, 80, bannerY + 26);
 
   const windowStr = `${formatUTC(session.startTime).slice(0, 10)} → ${formatUTC(session.currentClock).slice(0, 10)} UTC`;
@@ -502,13 +520,15 @@ export async function generateShareCardBlob(input: ShareCardInput): Promise<Blob
 
   // Rank pill beside eyebrow if ranked
   if (rank && totalRanked) {
-    const rankStr = `RANK #${rank} / ${totalRanked}`;
+    const rankStr = session.dailyChallengeDate
+      ? `DAILY #${rank} / ${totalRanked}`
+      : `RANK #${rank} / ${totalRanked}`;
     ctx.font = `700 11.5px ${fontMono}`;
     const rw = ctx.measureText(rankStr).width + 18;
     drawRoundedRect(ctx, 250, heroTop - 2, rw, 22, 2);
-    ctx.fillStyle = '#F2F4F7';
+    ctx.fillStyle = session.dailyChallengeDate ? '#F59E0B' : '#F2F4F7';
     ctx.fill();
-    ctx.strokeStyle = '#F2F4F7';
+    ctx.strokeStyle = session.dailyChallengeDate ? '#F59E0B' : '#F2F4F7';
     ctx.stroke();
     ctx.fillStyle = '#090A0C';
     ctx.fillText(rankStr, 259, heroTop + 13);
