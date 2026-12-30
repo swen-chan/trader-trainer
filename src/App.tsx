@@ -1058,6 +1058,15 @@ export const App: React.FC = () => {
       pinnedTimeframes: upgradedPinned,
       indexedPriceAnchor:
         saved.indexedPriceAnchor ?? resolveSessionStartAnchor(ds.minuteBars, saved.startTime),
+      ...(saved.dailyChallengeDate
+        ? {
+            isBlindReveal: DAILY_CHALLENGE_RULES.isBlindReveal,
+            positionMode: DAILY_CHALLENGE_RULES.positionMode,
+            volatilitySlippageEnabled: DAILY_CHALLENGE_RULES.volatilitySlippageEnabled,
+            indexedPriceEnabled: DAILY_CHALLENGE_RULES.indexedPriceEnabled,
+            calendarEnabled: DAILY_CHALLENGE_RULES.calendarEnabled,
+          }
+        : {}),
     };
 
     setDataset(ds);
@@ -2289,7 +2298,7 @@ export const App: React.FC = () => {
               <span className="perp-tag">
                 {lang === 'en' ? activeAssetSpec.badgeEn : activeAssetSpec.badgeZh}
               </span>
-              {activeSession.dailyChallengeDate && (
+              {activeSession.dailyChallengeDate ? (
                 <button
                   type="button"
                   className="source-tag daily-topbar-tag"
@@ -2304,8 +2313,7 @@ export const App: React.FC = () => {
                     )}
                   </span>
                 </button>
-              )}
-              {maskBlindDates ? (
+              ) : maskBlindDates ? (
                 <span className="source-tag blind-reveal-tag">
                   {tr('事件待揭晓', 'EVENT HIDDEN')}
                 </span>
@@ -2824,108 +2832,112 @@ export const App: React.FC = () => {
 
           <span className="toolbar-divider" />
 
-          <button
-            className={`tool-btn ${activeSession.calendarEnabled ? 'active-gold' : ''}`}
-            onClick={() =>
-              setActiveSession({
-                ...activeSession,
-                calendarEnabled: !activeSession.calendarEnabled,
-              })
-            }
-            title={tr('开关结构化财经日历模块', 'Toggle Economic Calendar panel')}
-          >
-            <Calendar size={13} /> {tr('财经日历', 'Calendar')}
-          </button>
+          {!activeSession.dailyChallengeDate && (
+            <>
+              <button
+                className={`tool-btn ${activeSession.calendarEnabled ? 'active-gold' : ''}`}
+                onClick={() =>
+                  setActiveSession({
+                    ...activeSession,
+                    calendarEnabled: !activeSession.calendarEnabled,
+                  })
+                }
+                title={tr('开关结构化财经日历模块', 'Toggle Economic Calendar panel')}
+              >
+                <Calendar size={13} /> {tr('财经日历', 'Calendar')}
+              </button>
 
-          <button
-            type="button"
-            className={`tool-btn slippage-toggle-btn ${
-              activeSession.volatilitySlippageEnabled ? 'active' : ''
-            } ${
-              activeSession.volatilitySlippageEnabled &&
-              (liveVolQuote?.isHighVol || liveVolQuote?.isMacroShock)
-                ? 'is-hot'
-                : ''
-            }`}
-            onClick={(e) => {
-              const nextOn = !activeSession.volatilitySlippageEnabled;
-              setActiveSession({
-                ...activeSession,
-                volatilitySlippageEnabled: nextOn,
-              });
-              pushToast(
-                nextOn
-                  ? tr(
-                      '已开启「动态点差与波动滑点」— 市价/止损按波动放大滑点，限价单需穿透半个动态点差成交',
-                      'Volatility Spread & Slippage ON — market/SL slippage scales with volatility; limit orders require half-spread penetration'
-                    )
-                  : tr(
-                      '已关闭动态滑点 — 恢复理想零滑点撮合（可对比策略差异）',
-                      'Volatility Spread & Slippage OFF — zero-slippage ideal fills restored'
-                    ),
-                'info'
-              );
-              e.currentTarget.blur();
-            }}
-            title={
-              activeSession.volatilitySlippageEnabled
-                ? tr(
-                    '动态点差与波动滑点已开启（点击随时关闭）· 市价/止损按 1m 振幅与宏观数据放大滑点，限价单需穿透半个动态点差才成交（模拟擦边未成交）',
-                    'Volatility Spread & Slippage ON (click to toggle OFF) · Market/SL slippage scales with 1m spikes & macro releases; limit orders require half-spread penetration (models touch-without-fill)'
-                  )
-                : tr(
-                    '开启「动态点差与波动滑点」· 按 1m 波动率与宏观数据放大点差/滑点，限价单按半个点差穿价成交（盘中随时可开关对比）',
-                    'Enable Volatility Spread & Slippage · Scales spread & slippage with 1m volatility & macro shocks, with half-spread limit penetration (toggle anytime)'
-                  )
-            }
-          >
-            <Activity size={13} />
-            <span>{tr('波动滑点', 'Slippage')}</span>
-            {activeSession.volatilitySlippageEnabled && liveVolQuote && (
-              <span className="slip-mult-tag">{liveVolQuote.multiplier.toFixed(1)}x</span>
-            )}
-          </button>
+              <button
+                type="button"
+                className={`tool-btn slippage-toggle-btn ${
+                  activeSession.volatilitySlippageEnabled ? 'active' : ''
+                } ${
+                  activeSession.volatilitySlippageEnabled &&
+                  (liveVolQuote?.isHighVol || liveVolQuote?.isMacroShock)
+                    ? 'is-hot'
+                    : ''
+                }`}
+                onClick={(e) => {
+                  const nextOn = !activeSession.volatilitySlippageEnabled;
+                  setActiveSession({
+                    ...activeSession,
+                    volatilitySlippageEnabled: nextOn,
+                  });
+                  pushToast(
+                    nextOn
+                      ? tr(
+                          '已开启「动态点差与波动滑点」— 市价/止损按波动放大滑点，限价单需穿透半个动态点差成交',
+                          'Volatility Spread & Slippage ON — market/SL slippage scales with volatility; limit orders require half-spread penetration'
+                        )
+                      : tr(
+                          '已关闭动态滑点 — 恢复理想零滑点撮合（可对比策略差异）',
+                          'Volatility Spread & Slippage OFF — zero-slippage ideal fills restored'
+                        ),
+                    'info'
+                  );
+                  e.currentTarget.blur();
+                }}
+                title={
+                  activeSession.volatilitySlippageEnabled
+                    ? tr(
+                        '动态点差与波动滑点已开启（点击随时关闭）· 市价/止损按 1m 振幅与宏观数据放大滑点，限价单需穿透半个动态点差才成交（模拟擦边未成交）',
+                        'Volatility Spread & Slippage ON (click to toggle OFF) · Market/SL slippage scales with 1m spikes & macro releases; limit orders require half-spread penetration (models touch-without-fill)'
+                      )
+                    : tr(
+                        '开启「动态点差与波动滑点」· 按 1m 波动率与宏观数据放大点差/滑点，限价单按半个点差穿价成交（盘中随时可开关对比）',
+                        'Enable Volatility Spread & Slippage · Scales spread & slippage with 1m volatility & macro shocks, with half-spread limit penetration (toggle anytime)'
+                      )
+                }
+              >
+                <Activity size={13} />
+                <span>{tr('波动滑点', 'Slippage')}</span>
+                {activeSession.volatilitySlippageEnabled && liveVolQuote && (
+                  <span className="slip-mult-tag">{liveVolQuote.multiplier.toFixed(1)}x</span>
+                )}
+              </button>
 
-          <button
-            type="button"
-            className={`tool-btn indexed-toggle-btn ${isIndexedPrice ? 'active' : ''}`}
-            disabled={activeSession.status === 'COMPLETED'}
-            onClick={(e) => {
-              const nextOn = !activeSession.indexedPriceEnabled;
-              setActiveSession({
-                ...activeSession,
-                indexedPriceEnabled: nextOn,
-                indexedPriceAnchor: effectivePriceAnchor ?? activeSession.indexedPriceAnchor,
-              });
-              pushToast(
-                nextOn
-                  ? tr(
-                      '已开启「等比价格」— 开局价统一归 100.0000，屏蔽真实价位记忆（结算自动揭晓）',
-                      'Indexed Price ON — start normalized to 100.0000 to mask historical price memory (revealed at settlement)'
-                    )
-                  : tr(
-                      '已关闭等比价格 — 恢复显示真实历史价格',
-                      'Indexed Price OFF — real market prices restored'
-                    ),
-                'info'
-              );
-              e.currentTarget.blur();
-            }}
-            title={
-              isIndexedPrice
-                ? tr(
-                    '等比价格已开启（点击随时切回真实价）· 开局价统一映射为 100.0000，按比例缩放走势与仓位单位，结算揭晓真实价位',
-                    'Indexed Price ON (click to show real prices) · Session start normalized to 100.0000, scaling chart & units proportionally until settlement reveal'
-                  )
-                : tr(
-                    '开启「等比价格」· 将开局价格统一归为 100.0000，专注裸 K 结构训练，避免靠价位背出历史走势',
-                    'Enable Indexed Price · Normalize session start to 100.0000 for pure price-action drills without historical price anchoring'
-                  )
-            }
-          >
-            <Scale size={13} />
-            <span>{tr('等比 100', 'Base 100')}</span>
-          </button>
+              <button
+                type="button"
+                className={`tool-btn indexed-toggle-btn ${isIndexedPrice ? 'active' : ''}`}
+                disabled={activeSession.status === 'COMPLETED'}
+                onClick={(e) => {
+                  const nextOn = !activeSession.indexedPriceEnabled;
+                  setActiveSession({
+                    ...activeSession,
+                    indexedPriceEnabled: nextOn,
+                    indexedPriceAnchor: effectivePriceAnchor ?? activeSession.indexedPriceAnchor,
+                  });
+                  pushToast(
+                    nextOn
+                      ? tr(
+                          '已开启「等比价格」— 开局价统一归 100.0000，屏蔽真实价位记忆（结算自动揭晓）',
+                          'Indexed Price ON — start normalized to 100.0000 to mask historical price memory (revealed at settlement)'
+                        )
+                      : tr(
+                          '已关闭等比价格 — 恢复显示真实历史价格',
+                          'Indexed Price OFF — real market prices restored'
+                        ),
+                    'info'
+                  );
+                  e.currentTarget.blur();
+                }}
+                title={
+                  isIndexedPrice
+                    ? tr(
+                        '等比价格已开启（点击随时切回真实价）· 开局价统一映射为 100.0000，按比例缩放走势与仓位单位，结算揭晓真实价位',
+                        'Indexed Price ON (click to show real prices) · Session start normalized to 100.0000, scaling chart & units proportionally until settlement reveal'
+                      )
+                    : tr(
+                        '开启「等比价格」· 将开局价格统一归为 100.0000，专注裸 K 结构训练，避免靠价位背出历史走势',
+                        'Enable Indexed Price · Normalize session start to 100.0000 for pure price-action drills without historical price anchoring'
+                      )
+                }
+              >
+                <Scale size={13} />
+                <span>{tr('等比 100', 'Base 100')}</span>
+              </button>
+            </>
+          )}
 
           {/* Terminal Preferences Popover (Color Palette, Chart Quick Trade, Sound FX, Profit Glow, Hotkeys) */}
           <div className="popover-anchor">
