@@ -11,13 +11,21 @@ import {
   FileText,
   Home,
   Play,
+  Plus,
   Repeat,
   RotateCcw,
   Sparkles,
   Swords,
+  Tag,
   Trophy,
   X,
 } from 'lucide-react';
+import {
+  PRESET_REVIEW_TAGS,
+  getPresetReviewTag,
+  normalizeReviewTags,
+  sanitizeCustomTag,
+} from '../data/reviewTags';
 import { computeSessionAnalytics } from '../engine/analytics';
 import {
   getOrCreateDefaultUsername,
@@ -60,6 +68,7 @@ interface SettlementModalProps {
   onNextQuickPlay?: () => void;
   onRenameSession: (newName: string) => void;
   onSaveReviewNote?: (note: string) => void;
+  onSaveReviewTags?: (tags: string[]) => void;
   onOpenLeaderboard: () => void;
   onJumpToTrade: (time: number) => void;
 }
@@ -76,6 +85,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   onNextQuickPlay,
   onRenameSession,
   onSaveReviewNote,
+  onSaveReviewTags,
   onOpenLeaderboard,
   onJumpToTrade,
 }) => {
@@ -91,6 +101,28 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   const [justSaved, setJustSaved] = useState<boolean>(false);
   const [noteInput, setNoteInput] = useState<string>(session.reviewNote ?? '');
   const [noteSaved, setNoteSaved] = useState<boolean>(false);
+  const [reviewTags, setReviewTags] = useState<string[]>(() =>
+    normalizeReviewTags(session.reviewTags)
+  );
+  const [customTagInput, setCustomTagInput] = useState<string>('');
+
+  const handleToggleTag = (tagId: string) => {
+    const next = reviewTags.includes(tagId)
+      ? reviewTags.filter((t) => t !== tagId)
+      : normalizeReviewTags([...reviewTags, tagId]);
+    setReviewTags(next);
+    onSaveReviewTags?.(next);
+  };
+
+  const handleAddCustomTag = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = sanitizeCustomTag(customTagInput);
+    if (!cleaned) return;
+    const next = normalizeReviewTags([...reviewTags, cleaned]);
+    setReviewTags(next);
+    setCustomTagInput('');
+    onSaveReviewTags?.(next);
+  };
 
   // Auto-assigned trader handle & automatic leaderboard sync state
   const [username, setUsername] = useState<string>(() => getOrCreateDefaultUsername());
@@ -783,6 +815,71 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Strategy & Discipline Tags (auto-saved to archive & analytics) */}
+        {onSaveReviewTags && (
+          <div className="settlement-tags-box">
+            <div className="settlement-tags-header">
+              <span className="settlement-tags-label">
+                <Tag size={13} />
+                <span>
+                  {tr(
+                    '策略与情绪标签（实时同步至个人数据面板）',
+                    'Strategy & Discipline Tags (Synced to Analytics)'
+                  )}
+                </span>
+              </span>
+              <span className="settlement-tags-count">
+                {reviewTags.length}/8
+              </span>
+            </div>
+            <div className="review-tag-chips">
+              {PRESET_REVIEW_TAGS.map((pt) => {
+                const active = reviewTags.includes(pt.id);
+                return (
+                  <button
+                    key={pt.id}
+                    type="button"
+                    className={`review-tag-pill is-${pt.tone} ${active ? 'active' : ''}`}
+                    onClick={() => handleToggleTag(pt.id)}
+                  >
+                    {active && <Check size={10} />}
+                    <span>{lang === 'en' ? pt.en : pt.zh}</span>
+                  </button>
+                );
+              })}
+              {reviewTags
+                .filter((t) => !getPresetReviewTag(t))
+                .map((ct) => (
+                  <button
+                    key={ct}
+                    type="button"
+                    className="review-tag-pill active"
+                    onClick={() => handleToggleTag(ct)}
+                  >
+                    <Check size={10} />
+                    <span>{ct}</span>
+                  </button>
+                ))}
+            </div>
+            <form className="review-custom-tag-form" onSubmit={handleAddCustomTag}>
+              <input
+                type="text"
+                value={customTagInput}
+                maxLength={18}
+                onChange={(e) => setCustomTagInput(e.target.value)}
+                placeholder={tr(
+                  '输入自定义标签（如 EMA25回踩 / 流动性扫损）后回车',
+                  'Add custom setup tag (e.g. EMA Pullback) and press Enter'
+                )}
+              />
+              <button type="submit">
+                <Plus size={12} />
+                <span>{tr('添加标签', 'Add')}</span>
+              </button>
+            </form>
+          </div>
+        )}
 
         {/* Post-Session Review Note (Journal) */}
         <form className="settlement-note-box" onSubmit={handleSaveNote}>

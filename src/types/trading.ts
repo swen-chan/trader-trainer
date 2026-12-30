@@ -250,6 +250,8 @@ export interface ReplaySession {
   notifiedMacroIds: string[];
   /** Optional post-session trader journal / review note */
   reviewNote?: string;
+  /** Optional strategy & discipline/emotion tags for multi-session analytics attribution */
+  reviewTags?: string[];
   /** Optional head-to-head benchmark when launched via "Challenge Same Market" from Leaderboard */
   challengeTarget?: {
     username: string;

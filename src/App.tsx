@@ -26,6 +26,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { AnalyticsDashboardModal } from './components/AnalyticsDashboardModal';
 import { BottomAccountPanel } from './components/BottomAccountPanel';
 import { BrandLogo } from './components/BrandLogo';
 import {
@@ -328,6 +329,7 @@ export const App: React.FC = () => {
   const [showStartGuide, setShowStartGuide] = useState<boolean>(false);
   const [dontShowGuideAgain, setDontShowGuideAgain] = useState<boolean>(false);
   const [showLeaderboard, setShowLeaderboard] = useState<boolean>(false);
+  const [showAnalytics, setShowAnalytics] = useState<boolean>(false);
   const [inspectedMacroAsset, setInspectedMacroAsset] = useState<MacroModalViewId | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ time: number; seq: number } | null>(null);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
@@ -985,6 +987,30 @@ export const App: React.FC = () => {
     }
     await refreshSavedList();
   };
+
+  const handleUpdateSessionTags = useCallback(
+    async (sessionId: string, nextTags: string[]) => {
+      const target =
+        activeSession?.id === sessionId
+          ? activeSession
+          : savedSessions.find((s) => s.id === sessionId);
+      if (!target) return;
+      const updated: ReplaySession = {
+        ...target,
+        reviewTags: nextTags,
+        updatedAt: Date.now(),
+      };
+      await saveSession(updated);
+      if (activeSession?.id === sessionId) {
+        setActiveSession(updated);
+      }
+      if (userIdRef.current) {
+        void pushCloudArchive(updated);
+      }
+      await refreshSavedList();
+    },
+    [activeSession, savedSessions, refreshSavedList]
+  );
 
   // Core step executor: steps N 1m bars sequentially through matching engine
   const advanceMinutes = useCallback(
@@ -2043,7 +2069,18 @@ export const App: React.FC = () => {
           }}
           onDeleteSession={handleDeleteSession}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
+          onOpenAnalytics={() => setShowAnalytics(true)}
         />
+        {showAnalytics && (
+          <AnalyticsDashboardModal
+            sessions={savedSessions}
+            onClose={() => setShowAnalytics(false)}
+            onUpdateSessionTags={handleUpdateSessionTags}
+            onOpenSession={(s) => {
+              void handleResumeSession(s);
+            }}
+          />
+        )}
         {showLeaderboard && (
           <LeaderboardModal
             onClose={() => setShowLeaderboard(false)}
@@ -4478,6 +4515,9 @@ export const App: React.FC = () => {
                 : tr('复盘笔记已保存至本地存档', 'Review note saved to archive'),
               'success'
             );
+          }}
+          onSaveReviewTags={(tags: string[]) => {
+            void handleUpdateSessionTags(activeSession.id, tags);
           }}
           onJumpToTrade={(time: number) =>
             setFocusRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }))

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
+  BarChart3,
   Check,
   ChevronDown,
   Cloud,
@@ -74,6 +75,7 @@ interface SessionLauncherProps {
   onWatchArchiveReplay?: (session: ReplaySession) => void;
   onDeleteSession: (id: string) => void;
   onOpenLeaderboard: () => void;
+  onOpenAnalytics: () => void;
 }
 
 type LaunchMode = 'RANDOM' | 'SCENARIO';
@@ -164,6 +166,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   onWatchArchiveReplay,
   onDeleteSession,
   onOpenLeaderboard,
+  onOpenAnalytics,
 }) => {
   const { lang, setLang, tr } = useI18n();
   const {
@@ -435,6 +438,15 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
             <button
               type="button"
               className="swiss-nav-btn"
+              onClick={onOpenAnalytics}
+              title={tr('查看个人全历史收益曲线与策略归因面板', 'Open personal performance & edge analytics')}
+            >
+              <BarChart3 size={13} />
+              <span>{tr('数据面板', 'Analytics')}</span>
+            </button>
+            <button
+              type="button"
+              className="swiss-nav-btn"
               onClick={onOpenLeaderboard}
             >
               <span>{tr('全网排行榜', 'Leaderboard')}</span>
@@ -547,6 +559,18 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                         <span>{tr('修改交易员昵称', 'Edit Display Name')}</span>
                       </button>
                     )}
+
+                    <button
+                      type="button"
+                      className="swiss-user-dd-item"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        onOpenAnalytics();
+                      }}
+                    >
+                      <BarChart3 size={13} />
+                      <span>{tr('个人交易数据面板', 'Trader Analytics')}</span>
+                    </button>
 
                     <a
                       href="/pricing"
@@ -1076,6 +1100,17 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                     )
                   )}
                   <span className="ruler-current">{savedSessions.length} RECORDS</span>
+                  {savedSessions.length > 0 && (
+                    <button
+                      type="button"
+                      className="arch-analytics-btn"
+                      onClick={onOpenAnalytics}
+                      title={tr('打开个人交易数据与策略归因面板', 'Open Trader Analytics dashboard')}
+                    >
+                      <BarChart3 size={12} />
+                      <span>{tr('数据面板', 'Analytics')}</span>
+                    </button>
+                  )}
                   {settledWithTrades.length > 0 && (
                     <button
                       type="button"
