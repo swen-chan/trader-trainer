@@ -155,8 +155,8 @@ export const OAuthConsentPage: React.FC = () => {
             </h1>
             <p className="oauth-consent-sub">
               {tr(
-                '全程采用 OAuth 2.1 + PKCE 安全协议，无需把任何密钥贴进聊天框。你随时可以在首页「AI / MCP」弹窗中一键撤销授权。',
-                'Secured by OAuth 2.1 + PKCE — zero API keys exposed in chat. You can revoke access anytime from the AI / MCP menu.'
+                '采用标准 OAuth 2.1 安全授权。你随时可以在首页「AI / MCP」弹窗中一键撤销此客户端的访问权限。',
+                'Secured by OAuth 2.1 + PKCE. You can revoke this client’s access anytime from the AI / MCP menu.'
               )}
             </p>
 

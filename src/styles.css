@@ -13582,6 +13582,7 @@ input {
   align-items: center;
   justify-content: center;
   padding: 18px 14px;
+  overscroll-behavior: contain;
 }
 
 .mcp-modal {
@@ -13598,6 +13599,7 @@ input {
 }
 
 .mcp-header {
+  flex-shrink: 0;
   padding: 16px 20px 14px;
   border-bottom: 1px solid var(--border-subtle);
   background: #0e1116;
@@ -13632,11 +13634,19 @@ input {
 }
 
 .mcp-body {
-  padding: 16px 20px 22px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 16px 20px 24px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.mcp-body > * {
+  flex-shrink: 0;
 }
 
 .mcp-endpoint-bar {
@@ -14183,6 +14193,40 @@ input {
   color: var(--text-secondary);
 }
 
+.mcp-app-guides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.mcp-app-guide-item {
+  padding: 11px 12px;
+  background: #090b0f;
+  border: 1px solid var(--border-subtle);
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mcp-app-guide-item strong {
+  font-size: 12px;
+  color: #f2f4f7;
+}
+
+.mcp-app-guide-item p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 720px) {
+  .mcp-app-guides {
+    grid-template-columns: 1fr;
+  }
+}
+
 .mcp-connected-apps {
   display: flex;
   flex-direction: column;
@@ -14202,7 +14246,6 @@ input {
 
 .mcp-advanced-section {
   padding: 0;
-  overflow: hidden;
 }
 
 .mcp-advanced-toggle {

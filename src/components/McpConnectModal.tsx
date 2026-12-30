@@ -30,7 +30,7 @@ interface McpConnectModalProps {
   onClose: () => void;
 }
 
-type OAuthGuideTab = 'AGENT_PROMPT' | 'WEB_CONNECTOR';
+type OAuthGuideTab = 'WEB_CONNECTOR' | 'AGENT_PROMPT';
 type DevFormat = 'GENERIC' | 'CODEX' | 'CLAUDE';
 
 export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => {
@@ -44,7 +44,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
   const [creating, setCreating] = useState<boolean>(false);
   const [freshKey, setFreshKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [oauthGuideTab, setOauthGuideTab] = useState<OAuthGuideTab>('AGENT_PROMPT');
+  const [oauthGuideTab, setOauthGuideTab] = useState<OAuthGuideTab>('WEB_CONNECTOR');
   const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
   const [devFormat, setDevFormat] = useState<DevFormat>('GENERIC');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -52,6 +52,15 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
   const origin =
     typeof window !== 'undefined' ? window.location.origin : 'https://tradertrainer.app';
   const endpoint = `${origin}/api/mcp`;
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -114,8 +123,8 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
   const zeroKeyPrompt = useMemo(
     () =>
       tr(
-        `请帮我连接 Trader Trainer 的云端远程 MCP 服务（Streamable HTTP，支持 OAuth 2.1 网页一键授权）：\n- 服务名称：trader-trainer\n- 服务器地址：${endpoint}\n\n无需任何手动 API Key —— 请直接添加这个远程 MCP 地址并打开浏览器让我点「同意授权」，连接完成后调用 list_scenarios 确认连通。`,
-        `Please connect to the Trader Trainer remote cloud MCP server (Streamable HTTP with OAuth 2.1 browser authorization):\n- Server name: trader-trainer\n- URL: ${endpoint}\n\nNo manual API key is needed — add this remote MCP URL and trigger OAuth sign-in so I can approve in my browser, then call list_scenarios to verify.`
+        `请帮我连接 Trader Trainer 的云端远程 MCP 服务（Streamable HTTP + OAuth）：\n- 服务名称：trader-trainer\n- 服务器地址：${endpoint}\n\n添加后请触发网页授权登录，我会在浏览器里点「同意授权」，连接完成后调用 list_scenarios 确认连通。`,
+        `Please connect to the Trader Trainer remote cloud MCP server (Streamable HTTP + OAuth):\n- Server name: trader-trainer\n- URL: ${endpoint}\n\nAdd this remote MCP URL and trigger browser sign-in so I can approve access, then call list_scenarios to verify.`
       ),
     [endpoint, tr]
   );
@@ -202,9 +211,9 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
           <div className="mcp-title-block">
             <span className="mcp-eyebrow">
               <Bot size={12} />
-              {tr('CLOUD MCP SERVER · OAUTH 2.1 零密钥安全接入', 'CLOUD MCP SERVER · OAUTH 2.1 + STREAMABLE HTTP')}
+              {tr('CLOUD MCP SERVER · OAUTH 2.1 网页授权接入', 'CLOUD MCP SERVER · OAUTH 2.1 + STREAMABLE HTTP')}
             </span>
-            <h2>{tr('一键接入你的 AI Agent（MCP 协议）', 'Connect Your AI Agent via MCP')}</h2>
+            <h2>{tr('一键接入你的 AI（MCP 协议）', 'Connect Your AI via MCP')}</h2>
           </div>
           <button
             type="button"
@@ -248,27 +257,27 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
             </div>
           </div>
 
-          {/* Primary Method: OAuth 2.1 Zero-Key Flow */}
+          {/* Primary Method: OAuth 2.1 Flow */}
           <section className="mcp-section mcp-section-featured">
             <div className="mcp-section-head">
               <h3>
                 <ShieldCheck size={14} />
-                <span>{tr('推荐接入 · OAuth 2.1 网页一键授权（零密钥）', 'Recommended · OAuth 2.1 Browser Sign-In (Zero Keys)')}</span>
+                <span>{tr('推荐接入 · 网页授权登录', 'Recommended · Browser Sign-In (OAuth)')}</span>
               </h3>
               <div className="mcp-tab-group" role="tablist">
-                <button
-                  type="button"
-                  className={oauthGuideTab === 'AGENT_PROMPT' ? 'active' : ''}
-                  onClick={() => setOauthGuideTab('AGENT_PROMPT')}
-                >
-                  {tr('Antigravity / Cursor / Codex', 'Agent Prompt')}
-                </button>
                 <button
                   type="button"
                   className={oauthGuideTab === 'WEB_CONNECTOR' ? 'active' : ''}
                   onClick={() => setOauthGuideTab('WEB_CONNECTOR')}
                 >
-                  {tr('ChatGPT / Claude / 客户端', 'ChatGPT / Claude / Apps')}
+                  ChatGPT / Claude
+                </button>
+                <button
+                  type="button"
+                  className={oauthGuideTab === 'AGENT_PROMPT' ? 'active' : ''}
+                  onClick={() => setOauthGuideTab('AGENT_PROMPT')}
+                >
+                  Antigravity / Cursor / Codex
                 </button>
               </div>
             </div>
@@ -288,12 +297,33 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
               </button>
             </div>
 
-            {oauthGuideTab === 'AGENT_PROMPT' ? (
+            {oauthGuideTab === 'WEB_CONNECTOR' ? (
+              <div className="mcp-app-guides">
+                <div className="mcp-app-guide-item">
+                  <strong>ChatGPT</strong>
+                  <p>
+                    {tr(
+                      '打开 Settings → Integrations → Plugins（或 Apps），点击右上角 + 添加自定义 MCP 服务（Add custom MCP server），填入上方网址，认证保持 OAuth，按提示跳转登录并同意授权即可。',
+                      'Open Settings → Integrations → Plugins (or Apps), click + → Add custom MCP server, paste the URL above with OAuth authentication, and approve in your browser.'
+                    )}
+                  </p>
+                </div>
+                <div className="mcp-app-guide-item">
+                  <strong>Claude</strong>
+                  <p>
+                    {tr(
+                      '打开 Settings / Customize → Connectors，点击 + Add custom connector，粘贴上方网址并点击连接，在弹出的 Trader Trainer 页面点「同意授权并连接」即可。',
+                      'Open Settings / Customize → Connectors, click + Add custom connector, paste the URL above, and click "Approve & Connect" on the Trader Trainer page.'
+                    )}
+                  </p>
+                </div>
+              </div>
+            ) : (
               <>
                 <p className="mcp-setup-guide">
                   {tr(
-                    '全程不需要生成或粘贴任何 API Key —— 复制下面这句话直接发给 Antigravity、Cursor、Codex 或 Claude Code，AI 连接时会自动弹出网页让你点「同意授权」。',
-                    'No API keys in chat — copy and send this single message to Antigravity, Cursor, Codex, or Claude Code. Your browser will open once for 1-click approval.'
+                    '复制下面这段话直接发给 Antigravity、Cursor、Codex 或 Claude Code，AI 会自动添加并打开浏览器让你点「同意授权」。',
+                    'Copy and send this message to Antigravity, Cursor, Codex, or Claude Code — it will add the server and open your browser for 1-click approval.'
                   )}
                 </p>
                 <div className="mcp-auto-prompt-card">
@@ -303,8 +333,8 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
                       <Sparkles size={12} />
                       <span>
                         {tr(
-                          '零密钥进聊天框 · 支持 OAuth 2.1 + PKCE · 随时一键撤销',
-                          'Zero secrets in chat · OAuth 2.1 + PKCE · Revoke anytime'
+                          'OAuth 2.1 网页授权 · 随时可在下方一键撤销',
+                          'OAuth 2.1 browser sign-in · Revoke anytime below'
                         )}
                       </span>
                     </span>
@@ -317,33 +347,12 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
                       <span>
                         {copiedId === 'zeroKeyPrompt'
                           ? tr('已复制，直接发给 AI 即可', 'Copied — Paste to Your AI')
-                          : tr('一键复制发给 AI（不含密钥）', 'Copy Zero-Key Prompt')}
+                          : tr('一键复制发给 AI', 'Copy Prompt for AI')}
                       </span>
                     </button>
                   </div>
                 </div>
               </>
-            ) : (
-              <ol className="mcp-steps-list">
-                <li>
-                  {tr(
-                    '打开 ChatGPT / Claude / Cherry Studio / Cursor 的「设置 → 连接器 / MCP → 添加远程服务 (Remote MCP)」。',
-                    'Open Settings → Connectors / MCP → Add Remote MCP Server in ChatGPT, Claude, Cherry Studio, or Cursor.'
-                  )}
-                </li>
-                <li>
-                  {tr(
-                    `将上方 MCP 网址（${endpoint}）粘贴进去，鉴权方式保持默认「OAuth」（无需填写 Header 或密钥）。`,
-                    `Paste the MCP URL above (${endpoint}) and keep authentication set to OAuth (no manual header or key needed).`
-                  )}
-                </li>
-                <li>
-                  {tr(
-                    '点击连接后浏览器会自动打开 Trader Trainer 授权页，登录并点击「同意授权并连接」即可开始使用！',
-                    'Your browser will open the Trader Trainer consent screen — sign in and click "Approve & Connect".'
-                  )}
-                </li>
-              </ol>
             )}
 
             {/* Authorized OAuth Connections */}
