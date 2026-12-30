@@ -35,6 +35,7 @@ import {
   resetDukascopyCircuitBreaker,
 } from '../../data/binanceService';
 import { PRECOOKED_TRADFI_CAMPAIGN_IDS } from '../../data/precookedCampaigns';
+import { SCENARIO_PRESETS } from '../../data/scenarios';
 import lzma from 'lzma-purejs';
 
 function createMockSession(startTime: number): ReplaySession {
@@ -1402,6 +1403,7 @@ describe('Perpetual futures matching engine', () => {
       expect(calledUrls).toHaveLength(1);
 
       // 4. Static CDN fast-path for precooked featured campaign -> 0 /api/market-data requests even if circuit breaker is open!
+      const hadCovidId = PRECOOKED_TRADFI_CAMPAIGN_IDS.has('xau_2020_covid_flush');
       PRECOOKED_TRADFI_CAMPAIGN_IDS.add('xau_2020_covid_flush');
       const synthMinutes: [number, number, number, number, number, number][] = [];
       const streamStart = covidStart - 48 * 3600;
@@ -1432,10 +1434,53 @@ describe('Perpetual futures matching engine', () => {
       expect(staticDs.source).toBe('DUKASCOPY');
       expect(staticDs.fromStaticCdn).toBe(true);
       expect(cdnUrls).toEqual(['/data/campaigns/xau_2020_covid_flush.json']);
+      if (!hadCovidId) PRECOOKED_TRADFI_CAMPAIGN_IDS.delete('xau_2020_covid_flush');
     } finally {
-      PRECOOKED_TRADFI_CAMPAIGN_IDS.delete('xau_2020_covid_flush');
       globalThis.fetch = origFetch;
       resetDukascopyCircuitBreaker();
+    }
+  });
+
+  it('verifies all 16 precooked TradFi static CDN campaign bundles on disk match scenarios with valid OHLCV', async () => {
+    const expectedIds = SCENARIO_PRESETS.filter(
+      (s) => s.symbol === 'XAUUSD' || s.symbol === 'US100' || s.symbol === 'US500'
+    ).map((s) => s.id);
+    expect(expectedIds).toHaveLength(16);
+    expect(PRECOOKED_TRADFI_CAMPAIGN_IDS.size).toBe(16);
+
+    const fsMod = (await import(/* @vite-ignore */ 'node:' + 'fs')) as {
+      readFileSync: (p: URL, enc: 'utf8') => string;
+    };
+    for (const id of expectedIds) {
+      expect(PRECOOKED_TRADFI_CAMPAIGN_IDS.has(id)).toBe(true);
+      const sc = SCENARIO_PRESETS.find((s) => s.id === id)!;
+      const fileUrl = new URL(`../../../public/data/campaigns/${id}.json`, import.meta.url);
+      const raw = fsMod.readFileSync(fileUrl, 'utf8');
+      const data = JSON.parse(raw) as {
+        v: number;
+        id: string;
+        symbol: string;
+        d: number[][];
+        h: number[][];
+        m: number[][];
+      };
+      expect(data.v).toBe(1);
+      expect(data.id).toBe(id);
+      expect(data.symbol).toBe(sc.symbol);
+      expect(data.d.length).toBeGreaterThanOrEqual(500);
+      expect(data.h.length).toBeGreaterThanOrEqual(2000);
+      expect(data.m.length).toBeGreaterThanOrEqual(15000);
+      // Sample monotonicity & OHLC invariants
+      for (const series of [data.d, data.h, data.m]) {
+        expect(series[0][0]).toBeLessThan(series[series.length - 1][0]);
+        for (const bar of [series[0], series[Math.floor(series.length / 2)], series[series.length - 1]]) {
+          const [, o, h, l, c, v] = bar;
+          expect(l).toBeGreaterThan(0);
+          expect(h).toBeGreaterThanOrEqual(Math.max(o, c));
+          expect(l).toBeLessThanOrEqual(Math.min(o, c));
+          expect(v).toBeGreaterThan(0);
+        }
+      }
     }
   });
 });
