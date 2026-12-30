@@ -134,22 +134,19 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
     const curPath =
       typeof window !== 'undefined' ? window.location.pathname.toLowerCase() : '/';
-    if (curPath === '/terms' || curPath.startsWith('/terms/')) {
-      document.title =
-        lang === 'en'
-          ? 'Terms of Service — Trader Trainer'
-          : '服务条款 — Trader Trainer';
-    } else if (curPath === '/privacy' || curPath.startsWith('/privacy/')) {
-      document.title =
-        lang === 'en'
-          ? 'Privacy Policy — Trader Trainer'
-          : '隐私政策 — Trader Trainer';
-    } else if (curPath === '/pricing' || curPath.startsWith('/pricing/')) {
-      document.title =
-        lang === 'en'
-          ? 'Pricing — Trader Trainer'
-          : '定价方案 — Trader Trainer';
-    } else {
+    // Dedicated pages (LegalLayout, OAuthConsentPage, AdminDashboard) manage their own document.title
+    const isManagedSubpage =
+      curPath === '/terms' ||
+      curPath.startsWith('/terms/') ||
+      curPath === '/privacy' ||
+      curPath.startsWith('/privacy/') ||
+      curPath === '/pricing' ||
+      curPath.startsWith('/pricing/') ||
+      curPath === '/oauth' ||
+      curPath.startsWith('/oauth/') ||
+      curPath === '/admin' ||
+      curPath.startsWith('/admin/');
+    if (!isManagedSubpage) {
       document.title =
         lang === 'en'
           ? 'Trader Trainer — Historical Market Replay & Simulated Paper Trading'

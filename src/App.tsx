@@ -898,7 +898,9 @@ export const App: React.FC = () => {
       mode: cfg.scenarioId ? 'SCENARIO' : 'RANDOM',
       scenarioId: cfg.scenarioId,
       sessionId: newSession.id,
-      metaFlag: newSession.positionMode,
+      metaFlag: newSession.dailyChallengeDate
+        ? `DAILY:${newSession.dailyChallengeDate}`
+        : newSession.positionMode,
     });
 
     setDataset(ds);
@@ -4014,10 +4016,12 @@ export const App: React.FC = () => {
                       disabled={
                         warmupClock !== null ||
                         weekendPause !== null ||
+                        fridayAlarm !== null ||
                         activeSession.status === 'COMPLETED'
                       }
                       volQuote={activeSession.volatilitySlippageEnabled ? liveVolQuote : null}
                       priceScale={displayPriceScale}
+                      maskBlindDates={maskBlindDates}
                       prefillOrder={prefillOrder}
                       onInspectMacro={(viewId) => {
                         setMobileSheet('NONE');
@@ -4061,8 +4065,20 @@ export const App: React.FC = () => {
                           currentBar: currentMinuteBar,
                           macroEvents,
                         });
-                        if (res.error) return res.error;
+                        if (res.error) {
+                          fireSound('ALERT_WARN');
+                          return res.error;
+                        }
                         setActiveSession(res.session);
+                        const lastMobileMkt = res.session.trades[res.session.trades.length - 1];
+                        if (params.reduceOnly && lastMobileMkt && lastMobileMkt.realizedPnl > 0) {
+                          fireSound('PROFIT_CLOSE');
+                          triggerProfitBurst(lastMobileMkt.realizedPnl, activeAssetSpec.quoteUnit);
+                        } else if (params.reduceOnly && lastMobileMkt && lastMobileMkt.realizedPnl < 0) {
+                          fireSound('LOSS_CLOSE');
+                        } else {
+                          fireSound('ORDER_FILLED');
+                        }
                         setMobileSheet('NONE');
                         const fillP = res.fillPrice ?? markPrice;
                         const slipHintZh =
@@ -4103,8 +4119,14 @@ export const App: React.FC = () => {
                           currentBar: currentMinuteBar,
                           macroEvents,
                         });
-                        if (res.error) return res.error;
+                        if (res.error) {
+                          fireSound('ALERT_WARN');
+                          return res.error;
+                        }
                         setActiveSession(res.session);
+                        if (res.filledImmediately) {
+                          fireSound('ORDER_FILLED');
+                        }
                         setMobileSheet('NONE');
                         if (res.filledImmediately) {
                           const fillP = res.fillPrice ?? markPrice;

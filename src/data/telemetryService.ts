@@ -51,6 +51,9 @@ export interface AdminTelemetryResponse {
     firstTradeSessions: number;
     settledSessions: number;
     leaderboardSubmits: number;
+    dailyChallengeStarts?: number;
+    dailyChallengeSettled?: number;
+    dailyChallengeSubmits?: number;
     statementExports: number;
     shareClicks: number;
     affiliateClicks?: number;

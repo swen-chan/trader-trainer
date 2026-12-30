@@ -8,26 +8,26 @@ export const PricingPage: React.FC = () => {
 
   const freeFeatures = [
     tr(
-      '每个品种每日 1 次历史随机盲测回放（BTC / 黄金 / 纳指 / 标普 / A50，免登录即练）',
-      '1 historical blind replay per market per day (BTC / Gold / US100 / US500 / A50, no signup)'
+      '每日挑战全网同题盲测：每人每日免费 3 次机会（统一公平规则 + 今日挑战榜，免登录即练）',
+      'Global Daily Challenge: 3 free blind attempts per day (locked fair rules + Daily Leaderboard, no signup)'
     ),
-    tr('多周期零未来函数图表与专业画线工作室', 'Multi-timeframe zero-lookahead charts & drawing studio'),
-    tr('单局复盘结算战绩卡与一键分享', 'Session settlement battle card & 1-click sharing'),
-    tr('浏览器本地存档保存与继续复盘', 'Local browser archive saving & session resume'),
-    tr('全球排行榜成绩提交与排名', 'Global leaderboard score submission & ranking'),
+    tr('1 分钟级多周期零未来函数图表、专业画线工作室与风险算仓/一键保本', '1m multi-timeframe zero-lookahead charts, drawing studio, risk sizing & breakeven SL'),
+    tr('单局复盘结算战绩卡、X 一键分享与单局 CSV 交割单导出', 'Session battle card, 1-click X sharing & single-session CSV statement export'),
+    tr('免费云端账号（Google / 邮箱验证码）与浏览器本地存档', 'Free cloud account (Google / Email OTP) & local browser archive saving'),
+    tr('全球滚动排行榜（今日 / 近 7 天 / 30 天 / 6 个月，人类与 AI 同台）', 'Rolling Global Leaderboard (Daily / 7D / 30D / 6M, Humans vs. AI)'),
   ];
 
   const proFeatures = [
-    tr('全品种无限次历史回放（BTC / 黄金 / 纳指 / 标普 / A50，不限每日次数）', 'Unlimited historical replays across all markets (no daily cap)'),
+    tr('全量 5 大品种无限局自由回放（BTC / 黄金 / 纳指 / 标普 / A50，不限每日次数）', 'Unlimited free-play replays across all 5 markets (BTC / Gold / US100 / US500 / A50)'),
     tr(
-      '云端托管 MCP / AI 量化接口：直连 AI Agent 自动盲测交易、量化策略回测与 AI 交易教练复盘（下版本上线）',
-      'Cloud-hosted MCP & AI Quant API: connect AI agents for automated blind trading, quant backtesting & AI coach reviews (coming next release)'
+      '云端托管 MCP Server（OAuth 2.1 一键接入）：直连 ChatGPT / Claude 等所有主流 AI 自动盲测、量化回测与复盘教练',
+      'Cloud-hosted MCP Server (1-click OAuth 2.1): connect ChatGPT, Claude & any MCP AI for blind trading, 1m quant backtesting & AI coaching'
     ),
-    tr('无限云端存档与跨设备实时同步', 'Unlimited cloud archives & real-time cross-device sync'),
-    tr('历史战绩深度统计面板与策略/情绪标签归因', 'Deep performance analytics dashboard & strategy tag attribution'),
-    tr('全量历史高波动事件剧本与自由自定义时间区间复盘', 'Full curated historical campaign library & custom date-range replay'),
-    tr('无限次排行榜高手交易录像回放观摩', 'Unlimited leaderboard top-trader cinema replay spectating'),
-    tr('完整交割单批量导出（CSV / HTML）与纯净无推广界面', 'Batch trade statement export (CSV / HTML) & clean ad-free workspace'),
+    tr('跨设备云端存档同步（单账号最高 200 局云端存档，随时续练）', 'Cross-device cloud archive sync (up to 200 synced sessions per account)'),
+    tr('个人历史战绩深度数据面板（累计净值曲线、多空胜率、持仓时长与分品种归因）', 'Personal Performance Analytics Dashboard (cumulative PnL, Long/Short, holding duration & per-market breakdown)'),
+    tr('全量 30 场经典历史高波动战役 + 自由年份（2019–2026）与 3D–30D 跨度盲测', 'All 30 curated historical volatility campaigns + custom year (2019–2026) & 3D–30D span drills'),
+    tr('无限次排行榜高手与 AI 录像回放观摩 + 同场对决', 'Unlimited top-trader & AI Replay Cinema spectating + head-to-head duels'),
+    tr('一键批量导出全历史 CSV 交割单与纯净无推广工作区', 'One-click batch CSV trade statement export & clean ad-free workspace'),
   ];
 
   return (
@@ -197,12 +197,12 @@ export const PricingPage: React.FC = () => {
           </div>
           <div className="pricing-faq-item">
             <h3>{tr('之前在本地保存的复盘存档，升级后能同步吗？', 'Will my existing local archives sync when I upgrade?')}</h3>
-            <p>
-              {tr(
-                '可以。云端账号上线后，您此前保存在当前浏览器的历史训练存档与复盘记录将支持一键同步到云端，多设备无缝延续，不会丢失。',
-                'Yes. Once cloud accounts launch, your existing browser-stored sessions and review logs can be synced to the cloud in one click so nothing is lost across devices.'
-              )}
-            </p>
+              <p>
+                {tr(
+                  '可以。只要使用 Google 或邮箱验证码登录云端账号，您此前保存在当前浏览器的历史训练存档与复盘记录将自动双向同步到云端（单账号最高 200 局），多设备无缝延续，不会丢失。',
+                  'Yes. Sign in with Google or an email verification code and your browser-stored sessions and review notes automatically sync two-way to the cloud (up to 200 archives per account) across all devices.'
+                )}
+              </p>
           </div>
           <div className="pricing-faq-item">
             <h3>{tr('支持退款吗？怎么申请？', 'What is your refund policy?')}</h3>

@@ -324,7 +324,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
           eventType: 'leaderboard_submit',
           symbol: session.symbol,
           sessionId: session.id,
-          metaFlag: 'auto',
+          metaFlag: session.dailyChallengeDate ? `DAILY:${session.dailyChallengeDate}` : 'auto',
         });
       }
     });
@@ -936,9 +936,11 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
         <div className="kpi-grid">
           <div className="kpi-card">
             <small>{tr('最终账户净值', 'Final Equity')}</small>
-            <strong>{formatUSDT(stats.finalEquity)} USDT</strong>
+            <strong>
+              {formatUSDT(stats.finalEquity)} {assetSpec.quoteUnit}
+            </strong>
             <span className={stats.netPnl >= 0 ? 'text-up' : 'text-down'}>
-              {tr('净盈亏', 'Net PnL')} {formatUSDT(stats.netPnl, true)} USDT
+              {tr('净盈亏', 'Net PnL')} {formatUSDT(stats.netPnl, true)} {assetSpec.quoteUnit}
             </span>
           </div>
 
@@ -982,7 +984,9 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
 
           <div className="kpi-card">
             <small>{tr('累计手续费磨损', 'Total Fees')}</small>
-            <strong>{formatUSDT(stats.totalFees)} USDT</strong>
+            <strong>
+              {formatUSDT(stats.totalFees)} {assetSpec.quoteUnit}
+            </strong>
             <span>
               {(() => {
                 const totalSlip = session.trades.reduce(
@@ -1007,10 +1011,15 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
         {/* Equity Curve */}
         <div className="equity-curve-box">
           <div className="curve-header">
-            <span>{tr('资金净值曲线 (Equity Curve)', 'Equity Curve (USDT)')}</span>
+            <span>
+              {tr(
+                `资金净值曲线 (Equity Curve · ${assetSpec.quoteUnit})`,
+                `Equity Curve (${assetSpec.quoteUnit})`
+              )}
+            </span>
             <span>
               {tr('区间极值：', 'Range: ')}
-              {formatUSDT(chartGeom.minEq)} ~ {formatUSDT(chartGeom.maxEq)} USDT
+              {formatUSDT(chartGeom.minEq)} ~ {formatUSDT(chartGeom.maxEq)} {assetSpec.quoteUnit}
             </span>
           </div>
           {chartGeom.path ? (
@@ -1112,7 +1121,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                           t.realizedPnl > 0 ? 'text-up' : t.realizedPnl < 0 ? 'text-down' : ''
                         }
                       >
-                        {formatUSDT(t.realizedPnl, true)} USDT
+                        {formatUSDT(t.realizedPnl, true)} {assetSpec.quoteUnit}
                       </td>
                       <td>
                         <button

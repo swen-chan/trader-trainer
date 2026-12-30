@@ -12,8 +12,8 @@ export const PrivacyPage: React.FC = () => {
       titleEn="Privacy Policy"
       subtitleZh="我们尊重并保护您的个人隐私。本政策说明 Trader Trainer 如何收集、使用、存储与保护您的数据。"
       subtitleEn="We respect your privacy. This policy explains what data Trader Trainer collects, how we use and store it, and your rights."
-      updatedAtZh="最后更新日期：2026 年 12 月 30 日 · 官方联系邮箱：hi@tradertrainer.app"
-      updatedAtEn="Last updated: December 30, 2026 · Contact: hi@tradertrainer.app"
+      updatedAtZh="最后更新日期：2026 年 12 月 31 日 · 官方联系邮箱：hi@tradertrainer.app"
+      updatedAtEn="Last updated: December 31, 2026 · Contact: hi@tradertrainer.app"
     >
       <section className="legal-section">
         <h2>{tr('1. 我们收集的数据范围', '1. Information We Collect')}</h2>
@@ -40,10 +40,17 @@ export const PrivacyPage: React.FC = () => {
             )}
           </li>
           <li>
-            <strong>{tr('匿名无 PII 站点使用遥测：', 'Anonymous PII-Free Telemetry: ')}</strong>
+            <strong>{tr('云端 MCP 授权与第三方 AI 客户端：', 'Cloud MCP Authorization & Third-Party AI Clients: ')}</strong>
             {tr(
-              '为优化加载速度与产品稳定性，我们记录经过哈希脱敏的匿名访问计数、页面停留时长、品种加载耗时与数据源命中率，不包含姓名、精确地理位置或可追踪跨站身份的广告 Cookie。',
-              'To monitor reliability and loading speed, we record anonymized, PII-free product metrics (page views, session counts, market-feed latency, and feature usage) without third-party advertising trackers.'
+              '当您主动通过 OAuth 2.1 授权第三方 AI 客户端（如 ChatGPT、Claude 等）或生成个人 API Key（仅以单向哈希形式存储）接入本服务时，该受授权 AI 客户端可按您的指令读取您的云端模拟存档、发起 AI 盲测/量化回测并将结果提交至公开 AI 排行榜。您可随时在应用内「MCP 接入」窗口一键撤销任何已授权客户端或吊销密钥。',
+              'When you authorize a third-party AI client (such as ChatGPT or Claude) via OAuth 2.1 or create a personal API key (stored strictly as a one-way cryptographic hash), that authorized client can read your cloud archives, run simulated AI drills/backtests, and publish AI runs to the public AI Leaderboard on your behalf. You can revoke any OAuth client or API key anytime inside the MCP settings modal.'
+            )}
+          </li>
+          <li>
+            <strong>{tr('匿名无 PII 站点遥测与接口反滥用限流：', 'Anonymous PII-Free Telemetry & Anti-Abuse Rate Limiting: ')}</strong>
+            {tr(
+              '为优化加载速度与产品稳定性，站点分析遥测仅记录经过脱敏的匿名访问与事件聚合数据（不存储 IP 地址或跨站广告追踪 Cookie）。此外，为防止接口刷榜与恶意攻击，排行榜提交与 OAuth 动态注册接口会短暂记录请求来源 IP 的窗口频次用于限流保护。',
+              'To monitor reliability and loading speed, product analytics record anonymized, PII-free aggregates (storing zero IP addresses or third-party ad trackers). Separately, anti-abuse rate limiters on leaderboard submissions and OAuth client registration briefly track request IP window counters strictly for abuse prevention.'
             )}
           </li>
         </ul>
@@ -107,8 +114,8 @@ export const PrivacyPage: React.FC = () => {
         <h2>{tr('5. 您的权利与联系方式', '5. Your Rights & Contact')}</h2>
         <p>
           {tr(
-            '您随时拥有以下数据权利：访问并导出您的模拟交易交割单（应用内已支持导出 CSV / HTML 报表）、要求更正不准确的账号信息、申请删除排行榜中的特定记录或彻底注销云端账号与全部数据。',
-            'You have the right at any time to access and export your simulated trade statements (CSV/HTML export is built directly into the app), correct inaccurate account information, request removal of specific leaderboard entries, or delete your account and associated cloud data.'
+            '您随时拥有以下数据权利：访问并导出您的模拟交易交割单（应用内已支持单局及批量导出 CSV 报表）、撤销已授权的 AI MCP 客户端、要求更正不准确的账号信息、申请删除排行榜中的特定记录或彻底注销云端账号与全部数据。',
+            'You have the right at any time to access and export your simulated trade statements (single-session and batch CSV export are built directly into the app), revoke authorized AI MCP clients, correct inaccurate account information, request removal of specific leaderboard entries, or delete your account and associated cloud data.'
           )}
         </p>
         <p>

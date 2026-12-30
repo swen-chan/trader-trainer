@@ -584,7 +584,8 @@ export const AdminDashboard: React.FC = () => {
             </strong>
             <small>
               {tr('完局率', 'Completion')}: {pctRatio(s.settledSessions, s.newSessions)} ·{' '}
-              {tr('另含 AI 盲测', '+AI')}: {mcp.aiNewSessions}
+              {tr('每日挑战', 'Daily')}: {s.dailyChallengeStarts ?? 0}/{s.dailyChallengeSettled ?? 0} ·{' '}
+              {tr('AI 盲测', '+AI')}: {mcp.aiNewSessions}
             </small>
           </div>
 

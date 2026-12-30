@@ -575,6 +575,10 @@ function aggregateDashboard(
   const firstTradeSessionIds = new Set<string>();
   const settledSessionIds = new Set<string>();
   const leaderboardSessionIds = new Set<string>();
+  const todaySessionIds = new Set<string>();
+  const dailyChallengeStartIds = new Set<string>();
+  const dailyChallengeSettledIds = new Set<string>();
+  const dailyChallengeSubmitIds = new Set<string>();
 
   // Funnel & usage trackers inside window — AI (MCP)
   const aiActiveUsers = new Set<string>();
@@ -721,7 +725,9 @@ function aggregateDashboard(
     if (ev.dayUtc === todayUtc) {
       dauVisitors.add(ev.visitorId);
       if (ev.eventType === 'page_view') todayPv++;
-      if (ev.eventType === 'session_start') todaySessions++;
+      if (ev.eventType === 'session_start') {
+        todaySessionIds.add(ev.sessionId || `${ev.visitId}:${ev.createdAt}`);
+      }
     }
     if (ev.dayUtc >= wauStartDay && ev.dayUtc <= todayUtc) {
       wauVisitors.add(ev.visitorId);
@@ -775,6 +781,9 @@ function aggregateDashboard(
       if (!newSessionIds.has(sKey)) {
         newSessionIds.add(sKey);
         if (dayBucket) dayBucket.sessions++;
+        if (ev.metaFlag && ev.metaFlag.startsWith('DAILY')) {
+          dailyChallengeStartIds.add(sKey);
+        }
         if (ev.mode === 'SCENARIO') {
           modeCounts.scenario++;
           if (ev.scenarioId) {
@@ -816,13 +825,20 @@ function aggregateDashboard(
       const sKey = ev.sessionId || `${ev.visitId}:${ev.createdAt}`;
       if (!settledSessionIds.has(sKey)) {
         settledSessionIds.add(sKey);
+        if (ev.metaFlag && ev.metaFlag.startsWith('DAILY')) {
+          dailyChallengeSettledIds.add(sKey);
+        }
         if (dayBucket) dayBucket.settled++;
         if (ev.symbol && symbolStats.has(ev.symbol)) {
           symbolStats.get(ev.symbol)!.settledIds.add(sKey);
         }
       }
     } else if (ev.eventType === 'leaderboard_submit') {
-      leaderboardSessionIds.add(ev.sessionId || `${ev.visitId}:${ev.createdAt}`);
+      const lbKey = ev.sessionId || `${ev.visitId}:${ev.createdAt}`;
+      leaderboardSessionIds.add(lbKey);
+      if (ev.metaFlag && ev.metaFlag.startsWith('DAILY')) {
+        dailyChallengeSubmitIds.add(lbKey);
+      }
     } else if (ev.eventType === 'statement_export') {
       statementExports++;
     } else if (ev.eventType === 'share_click') {
@@ -974,7 +990,7 @@ function aggregateDashboard(
     summary: {
       todayUv: dauVisitors.size,
       todayPv,
-      todaySessions,
+      todaySessions: todaySessionIds.size || todaySessions,
       todayAvgDwellSec,
       dau: dauVisitors.size,
       wau: wauVisitors.size,
@@ -989,6 +1005,9 @@ function aggregateDashboard(
       firstTradeSessions: firstTradeSessionIds.size,
       settledSessions: settledSessionIds.size,
       leaderboardSubmits: leaderboardSessionIds.size,
+      dailyChallengeStarts: dailyChallengeStartIds.size,
+      dailyChallengeSettled: dailyChallengeSettledIds.size,
+      dailyChallengeSubmits: dailyChallengeSubmitIds.size,
       statementExports,
       shareClicks,
       affiliateClicks,

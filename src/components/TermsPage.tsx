@@ -12,8 +12,8 @@ export const TermsPage: React.FC = () => {
       titleEn="Terms of Service & Refund Policy"
       subtitleZh="使用 Trader Trainer（tradertrainer.app）历史行情回放与模拟复盘训练软件前，请仔细阅读本条款。"
       subtitleEn="Please read these terms carefully before using Trader Trainer (tradertrainer.app), our historical market replay and simulated paper-trading software."
-      updatedAtZh="最后更新日期：2026 年 12 月 30 日 · 官方联系邮箱：hi@tradertrainer.app"
-      updatedAtEn="Last updated: December 30, 2026 · Contact: hi@tradertrainer.app"
+      updatedAtZh="最后更新日期：2026 年 12 月 31 日 · 官方联系邮箱：hi@tradertrainer.app"
+      updatedAtEn="Last updated: December 31, 2026 · Contact: hi@tradertrainer.app"
     >
       <div className="legal-notice-banner">
         <strong>{tr('核心定位声明：', 'Educational & Simulation Notice: ')}</strong>
@@ -56,8 +56,8 @@ export const TermsPage: React.FC = () => {
           </li>
           <li>
             {tr(
-              '注册账号（云端同步与 Pro 订阅）：当云端账户上线后，您可通过 Google 登录或邮箱验证码创建账号，用于跨设备同步存档、历史数据统计与会员权益绑定。您须妥善保管账号凭据，不得共享、转售账号或进行自动化滥用。',
-              'Registered Accounts (Cloud Sync & Pro): When cloud accounts are active, you may sign in via Google or email verification code to sync archives across devices and manage Pro access. You are responsible for safeguarding your account and must not share, resell, or abuse access.'
+              '注册账号（云端同步、MCP 与 Pro 订阅）：您可通过 Google 登录或邮箱 6 位验证码创建云端账号，用于跨设备同步存档、连接云端 MCP AI 工具及绑定 Pro 会员权益。您须妥善保管账号凭据与个人 API Key，不得共享、转售账号或进行自动化刷榜滥用。',
+              'Registered Accounts (Cloud Sync, MCP & Pro): You may sign in via Google or a 6-digit email verification code to sync archives across devices, connect cloud MCP AI tools, and manage Pro access. You are responsible for safeguarding your account credentials and API keys and must not share, resell, or abuse access.'
             )}
           </li>
         </ul>
@@ -79,15 +79,15 @@ export const TermsPage: React.FC = () => {
           <li>
             <strong>{tr('Free 免费版（$0 / 永久免费）', 'Free ($0 / Forever)')}</strong>
             {tr(
-              '：包含每个品种每日 1 次历史随机盲测回放、多周期图表与专业画线工具、单局结算与战绩卡分享、本地存档与全球排行榜提交。',
-              ': Includes 1 historical blind replay per market per day, multi-timeframe charting & drawing studio, session settlement cards, local storage archives, and leaderboard submissions.'
+              '：包含每日挑战（每人每日 3 次全网同题盲测机会与今日挑战榜）、多周期图表与专业画线工具、单局战绩卡与 CSV 导出、云端/本地存档以及滚动排行榜提交。',
+              ': Includes the Daily Challenge (3 global blind attempts per day + Daily Leaderboard), multi-timeframe charting & drawing studio, battle cards & single-session CSV export, cloud/local archives, and rolling leaderboard submissions.'
             )}
           </li>
           <li>
             <strong>{tr('Pro 创始早鸟月付（$14.9 / 月，享 6 个月；标准价 $29.9 / 月）', 'Pro Founding Early Bird Monthly ($14.9/mo for 6 months; standard $29.9/mo)')}</strong>
             {tr(
-              '：包含全品种无限次回放、云端存档与数据统计、云端托管 MCP 量化测试接口（随下版本上线）及全量 Pro 权益；按月度周期自动续费，早鸟期满 6 个月后将提前邮件通知并按届时标准月费续订，您可随时在下一个计费周期开始前取消。',
-              ': Includes unlimited multi-asset replays, cloud sync & analytics, cloud-hosted MCP quant testing API (launching next release), and all Pro features. Billed monthly on a recurring cycle; after the 6-month founding early-bird period, billing transitions to the standard $29.9/mo rate with advance notice. Cancel anytime before renewal.'
+              '：包含 5 大品种无限局自由回放与全量 30 场历史战役、云端存档与个人深度数据面板、云端托管 MCP Server（AI 复盘教练、AI 盲测与 1m 量化策略回测）及全量 Pro 权益；按月度周期自动续费，早鸟期满 6 个月后将提前邮件通知并按届时标准月费续订，您可随时在下一个计费周期开始前取消。',
+              ': Includes unlimited 5-market replays and all 30 historical campaigns, cloud sync & deep personal analytics, cloud-hosted MCP Server (AI coach, blind trading & 1m quant backtester), and all Pro features. Billed monthly on a recurring cycle; after the 6-month founding early-bird period, billing transitions to the standard $29.9/mo rate with advance notice. Cancel anytime before renewal.'
             )}
           </li>
           <li>
