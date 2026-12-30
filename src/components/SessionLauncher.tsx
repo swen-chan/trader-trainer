@@ -838,97 +838,97 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
           </p>
         </section>
 
-        {/* Precision Instrument Deck (Hairline Border, Zero Nested Card Clutter) */}
-        <section className="swiss-deck">
-          {/* Scheme A: Integrated Daily Challenge Slim Hairline Strip */}
-          <div className="swiss-daily-strip" data-snow-ledge="deck">
-            <div className="daily-strip-main">
-              <div className="daily-strip-headline">
-                <span className="daily-strip-badge">
-                  <Zap size={11} />
-                  {tr(`每日挑战 #${dailyInfo.issueNumber}`, `DAILY #${dailyInfo.issueNumber}`)}
-                </span>
-                <span className="daily-strip-date">{dailyInfo.dateKey}</span>
-                <span className="daily-strip-asset-chip">
-                  {dailyInfo.symbol} · {tr(`${dailyInfo.durationDays}D 盲测`, `${dailyInfo.durationDays}D BLIND`)}
-                </span>
-                <span className="daily-strip-free-tag">{tr('免费开放', 'FREE')}</span>
-              </div>
-              <div className="daily-strip-meta">
-                {dailyGlobalStats && dailyGlobalStats.attemptsCount > 0 && (
-                  <>
-                    <span className="daily-strip-stat">
-                      {tr(
-                        `今日已完赛 ${dailyGlobalStats.attemptsCount} 场`,
-                        `${dailyGlobalStats.attemptsCount} runs completed today`
-                      )}
-                    </span>
-                    <span className="meta-dot" />
-                  </>
-                )}
-                <span className="daily-strip-countdown">
-                  {tr(`距刷新 ${dailyCountdown}`, `Resets in ${dailyCountdown}`)}
-                </span>
-                <span className="meta-dot" />
-                {dailySnapshot.activeSession ? (
-                  <span className="daily-strip-status is-active">
-                    {tr(
-                      `进行中 · 第 ${dailySnapshot.activeSession.dailyAttemptNumber ?? dailySnapshot.attemptsUsed}/${DAILY_MAX_ATTEMPTS} 次`,
-                      `In progress · Attempt ${dailySnapshot.activeSession.dailyAttemptNumber ?? dailySnapshot.attemptsUsed}/${DAILY_MAX_ATTEMPTS}`
-                    )}
-                  </span>
-                ) : dailySnapshot.hasCompletedToday && dailySnapshot.bestReturnPct !== null ? (
-                  <span
-                    className={`daily-strip-status ${dailySnapshot.bestReturnPct >= 0 ? 'is-pos' : 'is-neg'}`}
-                  >
-                    {tr(
-                      `今日最佳 ${formatPct(dailySnapshot.bestReturnPct)} · 剩 ${dailySnapshot.attemptsRemaining}/${DAILY_MAX_ATTEMPTS} 次`,
-                      `Best ${formatPct(dailySnapshot.bestReturnPct)} · ${dailySnapshot.attemptsRemaining}/${DAILY_MAX_ATTEMPTS} left`
-                    )}
-                  </span>
-                ) : (
-                  <span className="daily-strip-status">
-                    {tr(
-                      `每人每日限 ${DAILY_MAX_ATTEMPTS} 次 · 滑点 + 等比统一规则`,
-                      `${DAILY_MAX_ATTEMPTS} attempts/day · Slippage + Base 100 fair rules`
-                    )}
-                  </span>
-                )}
-              </div>
+        {/* Standalone Daily Challenge Strip (Independent Hairline Frame Above Instrument Deck) */}
+        <section className="swiss-daily-strip" data-snow-ledge="deck">
+          <div className="daily-strip-main">
+            <div className="daily-strip-headline">
+              <span className="daily-strip-badge">
+                <Zap size={11} />
+                {tr(`每日挑战 #${dailyInfo.issueNumber}`, `DAILY #${dailyInfo.issueNumber}`)}
+              </span>
+              <span className="daily-strip-date">{dailyInfo.dateKey}</span>
+              <span className="daily-strip-asset-chip">
+                {dailyInfo.symbol} · {tr(`${dailyInfo.durationDays}D 盲测`, `${dailyInfo.durationDays}D BLIND`)}
+              </span>
+              <span className="daily-strip-free-tag">{tr('免费开放', 'FREE')}</span>
             </div>
-
-            <div className="daily-strip-actions">
-              <button
-                type="button"
-                className="daily-strip-board-btn"
-                onClick={() => onOpenLeaderboard('DAILY')}
-              >
-                <span>{tr('今日榜', 'Daily Board')}</span>
-                <ArrowUpRight size={12} />
-              </button>
-              <button
-                type="button"
-                className={`daily-strip-cta ${dailySnapshot.attemptsRemaining <= 0 && !dailySnapshot.activeSession ? 'is-done' : ''}`}
-                onClick={handleStartDailyChallenge}
-                disabled={isLoading}
-              >
-                <span>
-                  {dailySnapshot.activeSession
-                    ? tr('继续今日挑战', 'Resume Daily')
-                    : dailySnapshot.attemptsRemaining <= 0
-                      ? tr('今日 3/3 已完赛', '3/3 Completed')
-                      : dailySnapshot.attemptsUsed > 0
-                        ? tr(
-                            `再战第 ${dailySnapshot.attemptsUsed + 1}/${DAILY_MAX_ATTEMPTS} 次`,
-                            `Retry ${dailySnapshot.attemptsUsed + 1}/${DAILY_MAX_ATTEMPTS}`
-                          )
-                        : tr('开始今日挑战', 'Play Daily')}
+            <div className="daily-strip-meta">
+              {dailyGlobalStats && dailyGlobalStats.attemptsCount > 0 && (
+                <>
+                  <span className="daily-strip-stat">
+                    {tr(
+                      `今日已完赛 ${dailyGlobalStats.attemptsCount} 场`,
+                      `${dailyGlobalStats.attemptsCount} runs completed today`
+                    )}
+                  </span>
+                  <span className="meta-dot" />
+                </>
+              )}
+              <span className="daily-strip-countdown">
+                {tr(`距刷新 ${dailyCountdown}`, `Resets in ${dailyCountdown}`)}
+              </span>
+              <span className="meta-dot" />
+              {dailySnapshot.activeSession ? (
+                <span className="daily-strip-status is-active">
+                  {tr(
+                    `进行中 · 第 ${dailySnapshot.activeSession.dailyAttemptNumber ?? dailySnapshot.attemptsUsed}/${DAILY_MAX_ATTEMPTS} 次`,
+                    `In progress · Attempt ${dailySnapshot.activeSession.dailyAttemptNumber ?? dailySnapshot.attemptsUsed}/${DAILY_MAX_ATTEMPTS}`
+                  )}
                 </span>
-                <ArrowRight size={13} />
-              </button>
+              ) : dailySnapshot.hasCompletedToday && dailySnapshot.bestReturnPct !== null ? (
+                <span
+                  className={`daily-strip-status ${dailySnapshot.bestReturnPct >= 0 ? 'is-pos' : 'is-neg'}`}
+                >
+                  {tr(
+                    `今日最佳 ${formatPct(dailySnapshot.bestReturnPct)} · 剩 ${dailySnapshot.attemptsRemaining}/${DAILY_MAX_ATTEMPTS} 次`,
+                    `Best ${formatPct(dailySnapshot.bestReturnPct)} · ${dailySnapshot.attemptsRemaining}/${DAILY_MAX_ATTEMPTS} left`
+                  )}
+                </span>
+              ) : (
+                <span className="daily-strip-status">
+                  {tr(
+                    `每人每日限 ${DAILY_MAX_ATTEMPTS} 次 · 滑点 + 等比统一规则`,
+                    `${DAILY_MAX_ATTEMPTS} attempts/day · Slippage + Base 100 fair rules`
+                  )}
+                </span>
+              )}
             </div>
           </div>
 
+          <div className="daily-strip-actions">
+            <button
+              type="button"
+              className="daily-strip-board-btn"
+              onClick={() => onOpenLeaderboard('DAILY')}
+            >
+              <span>{tr('今日榜', 'Daily Board')}</span>
+              <ArrowUpRight size={12} />
+            </button>
+            <button
+              type="button"
+              className={`daily-strip-cta ${dailySnapshot.attemptsRemaining <= 0 && !dailySnapshot.activeSession ? 'is-done' : ''}`}
+              onClick={handleStartDailyChallenge}
+              disabled={isLoading}
+            >
+              <span>
+                {dailySnapshot.activeSession
+                  ? tr('继续今日挑战', 'Resume Daily')
+                  : dailySnapshot.attemptsRemaining <= 0
+                    ? tr('今日 3/3 已完赛', '3/3 Completed')
+                    : dailySnapshot.attemptsUsed > 0
+                      ? tr(
+                          `再战第 ${dailySnapshot.attemptsUsed + 1}/${DAILY_MAX_ATTEMPTS} 次`,
+                          `Retry ${dailySnapshot.attemptsUsed + 1}/${DAILY_MAX_ATTEMPTS}`
+                        )
+                      : tr('开始今日挑战', 'Play Daily')}
+              </span>
+              <ArrowRight size={13} />
+            </button>
+          </div>
+        </section>
+
+        {/* Precision Instrument Deck (Hairline Border, Zero Nested Card Clutter) */}
+        <section className="swiss-deck">
           {/* Multi-Asset Selector Bar */}
           <div
             className="swiss-asset-bar"
