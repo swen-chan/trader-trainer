@@ -256,6 +256,47 @@ if (JSON.stringify(feScenarioIds) !== JSON.stringify(beScenarioIds)) {
   drifted = true;
 }
 
+// === 7. Vercel config & seasonal theme parity guard ===
+try {
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(rootDir, 'vercel.json'), 'utf8'));
+  const globalHeaders =
+    vercelCfg.headers?.find((h) => h.source === '/(.*)')?.headers?.map((x) => x.key) ?? [];
+  for (const requiredHeader of [
+    'X-Content-Type-Options',
+    'X-Frame-Options',
+    'Strict-Transport-Security',
+  ]) {
+    if (!globalHeaders.includes(requiredHeader)) {
+      console.error(`VERCEL SECURITY HEADER MISSING in vercel.json: ${requiredHeader}`);
+      drifted = true;
+    }
+  }
+  const rewriteSources = new Set((vercelCfg.rewrites ?? []).map((r) => r.source));
+  for (const requiredRewrite of [
+    '/.well-known/oauth-protected-resource',
+    '/.well-known/oauth-authorization-server',
+  ]) {
+    if (!rewriteSources.has(requiredRewrite)) {
+      console.error(`VERCEL OAUTH REWRITE MISSING in vercel.json: ${requiredRewrite}`);
+      drifted = true;
+    }
+  }
+} catch (err) {
+  console.error(`INVALID vercel.json: ${err instanceof Error ? err.message : String(err)}`);
+  drifted = true;
+}
+
+const seasonalSrc = fs.readFileSync(path.join(rootDir, 'src/config/seasonalTheme.ts'), 'utf8');
+const ogCardSrc = fs.readFileSync(path.join(rootDir, 'api/og-card.ts'), 'utf8');
+const feXmas = seasonalSrc.match(/CHRISTMAS_EDITION\s*=\s*(true|false)/)?.[1];
+const beXmas = ogCardSrc.match(/CHRISTMAS_EDITION\s*=\s*(true|false)/)?.[1];
+if (feXmas && beXmas && feXmas !== beXmas) {
+  console.error(
+    `SEASONAL THEME DRIFT: src/config/seasonalTheme.ts (${feXmas}) != api/og-card.ts (${beXmas})`
+  );
+  drifted = true;
+}
+
 if (drifted) {
   process.exit(1);
 }

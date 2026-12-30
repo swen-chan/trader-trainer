@@ -1,0 +1,48 @@
+name: Daily Live Health Check
+
+on:
+  schedule:
+    # Runs every day at 00:15 UTC (08:15 Asia/Shanghai), 15m after Daily Challenge rollover
+    - cron: '15 0 * * *'
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Target site origin to inspect'
+        required: false
+        default: 'https://tradertrainer.app'
+
+concurrency:
+  group: daily-health-check
+  cancel-in-progress: false
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright Chromium (transient, keeps repo lean)
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run full production HTTP, API, CDN & Playwright smoke checks
+        env:
+          HEALTH_BASE_URL: ${{ inputs.base_url || 'https://tradertrainer.app' }}
+        run: node scripts/site-health-check.mjs --browser
+
+      - name: Upload failure screenshot on error
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: health-failure-screenshot
+          path: health-failure.png
+          if-no-files-found: ignore
+          retention-days: 7

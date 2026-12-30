@@ -9,7 +9,8 @@
     "test": "vitest run",
     "preview": "vite preview",
     "sync:docs": "node scripts/sync-readme.mjs",
-    "check:docs": "node scripts/sync-readme.mjs --check"
+    "check:docs": "node scripts/sync-readme.mjs --check",
+    "check:health": "node scripts/site-health-check.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
