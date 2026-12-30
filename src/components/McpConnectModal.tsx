@@ -308,20 +308,20 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
               <ol className="mcp-steps-list">
                 <li>
                   {tr(
-                    '打开 ChatGPT，点击头像进入「设置 → 集成 → 插件」（部分版本显示为「应用与连接器」）。',
-                    'Open ChatGPT and go to Settings → Integrations → Plugins (or Apps & Connectors).'
+                    '打开 ChatGPT，在左侧边栏直接点击「插件」，再点右上角「添加 ▾ → 添加自定义 MCP 服务器」。',
+                    'Open ChatGPT, click "Plugins" in the left sidebar, then click "Add ▾ → Add custom MCP server" in the top right.'
                   )}
                 </li>
                 <li>
                   {tr(
-                    '点击右上角「+」选择「添加自定义 MCP 服务器」，填入上方网址，认证方式保持 OAuth。',
-                    'Click "+" → "Add custom MCP server", paste the URL above, and keep authentication set to OAuth.'
+                    '按表单填写：名称填 Trader Trainer（图标和说明可留空），连接选择「服务器网址」并粘贴上方网址，认证方式保持默认的 OAuth（高级 OAuth 设置无需修改）。',
+                    'Fill out the form: enter "Trader Trainer" as Name (Icon & Description are optional), keep Connection on "Server URL" and paste the URL above, and keep Authentication on OAuth (no need to touch Advanced OAuth settings).'
                   )}
                 </li>
                 <li>
                   {tr(
-                    '确认后会自动跳转至 Trader Trainer 网页，登录并点击「同意授权并连接」即可开始使用。',
-                    'Confirm the prompt to open the Trader Trainer authorization page, sign in, and click "Approve & Connect".'
+                    '勾选「我已了解并希望继续」，点击「创建为插件」后会弹出 Trader Trainer 授权页，登录并点「同意授权并连接」即可。',
+                    'Check "I understand and want to continue", click "Create as a plugin", then sign in and click "Approve & Connect" on the Trader Trainer page.'
                   )}
                 </li>
               </ol>
