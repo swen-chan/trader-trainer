@@ -27,6 +27,7 @@ export interface LeaderboardEntry {
   totalExecutions: number;
   calmarScore: number; // returnPct / max(1, maxDrawdownPct)
   submittedAt: number;
+  dailyDate?: string;
   hasReplay?: boolean;
 }
 
@@ -136,6 +137,9 @@ async function ensurePgTable(sql: NeonQueryFunction<false, false>): Promise<void
     ALTER TABLE leaderboard_entries ADD COLUMN IF NOT EXISTS ai_model TEXT
   `;
   await sql`
+    ALTER TABLE leaderboard_entries ADD COLUMN IF NOT EXISTS daily_date TEXT
+  `;
+  await sql`
     CREATE INDEX IF NOT EXISTS idx_lb_symbol ON leaderboard_entries (symbol)
   `;
   await sql`
@@ -149,6 +153,9 @@ async function ensurePgTable(sql: NeonQueryFunction<false, false>): Promise<void
   `;
   await sql`
     CREATE INDEX IF NOT EXISTS idx_lb_submitted_at ON leaderboard_entries (submitted_at DESC)
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_lb_daily_date ON leaderboard_entries (daily_date)
   `;
   await sql`
     CREATE TABLE IF NOT EXISTS leaderboard_rate_limits (
@@ -196,6 +203,7 @@ function mapPgRow(r: Record<string, unknown>): LeaderboardEntry {
     totalExecutions: Number(r.total_executions),
     calmarScore: Number(r.calmar_score),
     submittedAt: Number(r.submitted_at),
+    dailyDate: r.daily_date ? String(r.daily_date) : undefined,
     hasReplay: Boolean(r.has_replay),
   };
 }
@@ -242,16 +250,49 @@ function resolveMinSubmittedAt(rawWindow: string): number | null {
   return null;
 }
 
+function normalizeDailyDate(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+  return trimmed;
+}
+
+function isRecentDailyDate(dateKey: string): boolean {
+  const ts = Date.parse(`${dateKey}T00:00:00Z`);
+  if (!Number.isFinite(ts)) return false;
+  const diffDays = (Date.now() - ts) / 86400000;
+  // Allow yesterday through tomorrow UTC to accommodate sessions straddling UTC midnight
+  return diffDays >= -1.1 && diffDays <= 2.5;
+}
+
+function deduplicateBestDaily(entries: LeaderboardEntry[], sortBy: string): LeaderboardEntry[] {
+  const bestByTrader = new Map<string, LeaderboardEntry>();
+  const sorted = sortEntries(entries, sortBy);
+  for (const e of sorted) {
+    const key = `${e.username.toLowerCase()}::${normalizeTraderType(e.traderType)}`;
+    if (!bestByTrader.has(key)) {
+      bestByTrader.set(key, e);
+    }
+  }
+  return Array.from(bestByTrader.values());
+}
+
 async function queryEntries(params: {
   symbol: string;
   mode: string;
   scenarioId: string;
   traderType: string;
   window: string;
+  dailyDate: string;
   sortBy: string;
   limit: number;
   offset: number;
-}): Promise<{ entries: LeaderboardEntry[]; totalCount: number; storage: BackendStorageKind }> {
+}): Promise<{
+  entries: LeaderboardEntry[];
+  totalCount: number;
+  dailyAttemptsCount?: number;
+  storage: BackendStorageKind;
+}> {
   const symFilter =
     params.symbol === 'BTCUSDT' ||
     params.symbol === 'XAUUSD' ||
@@ -262,12 +303,77 @@ async function queryEntries(params: {
       : null;
   const traderTypeFilter =
     params.traderType === 'HUMAN' || params.traderType === 'AI' ? params.traderType : null;
-  const minSubmittedAt = resolveMinSubmittedAt(params.window);
+  const dailyDateFilter = normalizeDailyDate(params.dailyDate);
+  const minSubmittedAt = dailyDateFilter ? null : resolveMinSubmittedAt(params.window);
 
   const pgUrl = getPostgresUrl();
   if (pgUrl) {
     const sql = neon(pgUrl);
     await ensurePgTable(sql);
+
+    if (dailyDateFilter) {
+      const attemptRows = (await sql`
+        SELECT COUNT(*)::int AS attempts
+        FROM leaderboard_entries
+        WHERE daily_date = ${dailyDateFilter}
+      `) as Record<string, unknown>[];
+      const dailyAttemptsCount = Number(attemptRows[0]?.attempts ?? 0);
+
+      const uniqueRows = (await sql`
+        SELECT COUNT(*)::int AS cnt
+        FROM (
+          SELECT DISTINCT LOWER(username) AS u, trader_type
+          FROM leaderboard_entries
+          WHERE daily_date = ${dailyDateFilter}
+            AND (${traderTypeFilter}::text IS NULL OR trader_type = ${traderTypeFilter})
+        ) sub
+      `) as Record<string, unknown>[];
+
+      const rows = (
+        params.sortBy === 'calmar'
+          ? await sql`
+              WITH best_daily AS (
+                SELECT DISTINCT ON (LOWER(username), trader_type)
+                  id, username, trader_type, ai_model, symbol, mode, scenario_id, session_label, duration_days,
+                  return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
+                  closed_trade_count, total_executions, calmar_score, submitted_at, daily_date,
+                  (replay_tape IS NOT NULL) AS has_replay
+                FROM leaderboard_entries
+                WHERE daily_date = ${dailyDateFilter}
+                  AND (${traderTypeFilter}::text IS NULL OR trader_type = ${traderTypeFilter})
+                ORDER BY LOWER(username), trader_type, calmar_score DESC, return_pct DESC
+              )
+              SELECT * FROM best_daily
+              ORDER BY calmar_score DESC, return_pct DESC
+              LIMIT ${params.limit}
+              OFFSET ${params.offset}
+            `
+          : await sql`
+              WITH best_daily AS (
+                SELECT DISTINCT ON (LOWER(username), trader_type)
+                  id, username, trader_type, ai_model, symbol, mode, scenario_id, session_label, duration_days,
+                  return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
+                  closed_trade_count, total_executions, calmar_score, submitted_at, daily_date,
+                  (replay_tape IS NOT NULL) AS has_replay
+                FROM leaderboard_entries
+                WHERE daily_date = ${dailyDateFilter}
+                  AND (${traderTypeFilter}::text IS NULL OR trader_type = ${traderTypeFilter})
+                ORDER BY LOWER(username), trader_type, return_pct DESC, max_drawdown_pct ASC
+              )
+              SELECT * FROM best_daily
+              ORDER BY return_pct DESC, max_drawdown_pct ASC
+              LIMIT ${params.limit}
+              OFFSET ${params.offset}
+            `
+      ) as Record<string, unknown>[];
+
+      return {
+        entries: rows.map(mapPgRow),
+        totalCount: Number(uniqueRows[0]?.cnt ?? rows.length),
+        dailyAttemptsCount,
+        storage: 'postgres',
+      };
+    }
 
     const modeFilter =
       params.mode === 'RANDOM' || params.mode === 'SCENARIO' ? params.mode : null;
@@ -289,7 +395,7 @@ async function queryEntries(params: {
             SELECT
               id, username, trader_type, ai_model, symbol, mode, scenario_id, session_label, duration_days,
               return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
-              closed_trade_count, total_executions, calmar_score, submitted_at,
+              closed_trade_count, total_executions, calmar_score, submitted_at, daily_date,
               (replay_tape IS NOT NULL) AS has_replay
             FROM leaderboard_entries
             WHERE (${symFilter}::text IS NULL OR symbol = ${symFilter})
@@ -305,7 +411,7 @@ async function queryEntries(params: {
             SELECT
               id, username, trader_type, ai_model, symbol, mode, scenario_id, session_label, duration_days,
               return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
-              closed_trade_count, total_executions, calmar_score, submitted_at,
+              closed_trade_count, total_executions, calmar_score, submitted_at, daily_date,
               (replay_tape IS NOT NULL) AS has_replay
             FROM leaderboard_entries
             WHERE (${symFilter}::text IS NULL OR symbol = ${symFilter})
@@ -349,6 +455,21 @@ async function queryEntries(params: {
     }
   } else {
     all = Array.from(memoryStore.values());
+  }
+
+  if (dailyDateFilter) {
+    const dailyAll = all.filter((e) => e.dailyDate === dailyDateFilter);
+    const dailyAttemptsCount = dailyAll.length;
+    const byTraderType = traderTypeFilter
+      ? dailyAll.filter((e) => normalizeTraderType(e.traderType) === traderTypeFilter)
+      : dailyAll;
+    const best = deduplicateBestDaily(byTraderType, params.sortBy);
+    return {
+      entries: best.slice(params.offset, params.offset + params.limit),
+      totalCount: best.length,
+      dailyAttemptsCount,
+      storage,
+    };
   }
 
   let filtered = all;
@@ -415,23 +536,37 @@ async function queryReplayTape(
 export async function upsertLeaderboardEntryFromServer(
   entry: LeaderboardEntry,
   replayTape?: StoredReplayTape | null
-): Promise<{ rank: number; totalCount: number; storage: BackendStorageKind }> {
+): Promise<{
+  rank: number;
+  totalCount: number;
+  dailyRank?: number;
+  dailyTotalCount?: number;
+  storage: BackendStorageKind;
+}> {
   return upsertEntry(entry, replayTape);
 }
 
 async function upsertEntry(
   entry: LeaderboardEntry,
   replayTape?: StoredReplayTape | null
-): Promise<{ rank: number; totalCount: number; storage: BackendStorageKind }> {
+): Promise<{
+  rank: number;
+  totalCount: number;
+  dailyRank?: number;
+  dailyTotalCount?: number;
+  storage: BackendStorageKind;
+}> {
   const normalizedTraderType = normalizeTraderType(entry.traderType);
   const cleanAiModel =
     normalizedTraderType === 'AI' && entry.aiModel
       ? entry.aiModel.replace(/[<>&"'`]/g, '').trim().slice(0, 32)
       : null;
+  const cleanDailyDate = normalizeDailyDate(entry.dailyDate);
   const fullEntry: LeaderboardEntry = {
     ...entry,
     traderType: normalizedTraderType,
     aiModel: cleanAiModel ?? undefined,
+    dailyDate: cleanDailyDate ?? undefined,
   };
 
   const pgUrl = getPostgresUrl();
@@ -444,13 +579,13 @@ async function upsertEntry(
       INSERT INTO leaderboard_entries (
         id, username, trader_type, ai_model, symbol, mode, scenario_id, session_label, duration_days,
         return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
-        closed_trade_count, total_executions, calmar_score, submitted_at, replay_tape
+        closed_trade_count, total_executions, calmar_score, submitted_at, daily_date, replay_tape
       ) VALUES (
         ${fullEntry.id}, ${fullEntry.username}, ${normalizedTraderType}, ${cleanAiModel}, ${fullEntry.symbol}, ${fullEntry.mode}, ${fullEntry.scenarioId ?? null},
         ${fullEntry.sessionLabel}, ${fullEntry.durationDays}, ${fullEntry.returnPct}, ${fullEntry.netPnl},
         ${fullEntry.maxDrawdownPct}, ${fullEntry.winRatePct}, ${fullEntry.payoffRatio},
         ${fullEntry.closedTradeCount}, ${fullEntry.totalExecutions}, ${fullEntry.calmarScore},
-        ${fullEntry.submittedAt}, ${tapeJson}::jsonb
+        ${fullEntry.submittedAt}, ${cleanDailyDate}, ${tapeJson}::jsonb
       )
       ON CONFLICT (id) DO UPDATE SET
         username = EXCLUDED.username,
@@ -467,6 +602,7 @@ async function upsertEntry(
         total_executions = EXCLUDED.total_executions,
         calmar_score = EXCLUDED.calmar_score,
         submitted_at = EXCLUDED.submitted_at,
+        daily_date = COALESCE(EXCLUDED.daily_date, leaderboard_entries.daily_date),
         replay_tape = COALESCE(EXCLUDED.replay_tape, leaderboard_entries.replay_tape)
     `;
 
@@ -475,6 +611,30 @@ async function upsertEntry(
         (SELECT COUNT(*)::int FROM leaderboard_entries WHERE trader_type = ${normalizedTraderType} AND return_pct > ${fullEntry.returnPct}) + 1 AS rank,
         (SELECT COUNT(*)::int FROM leaderboard_entries WHERE trader_type = ${normalizedTraderType}) AS total
     `) as Record<string, unknown>[];
+
+    let dailyRank: number | undefined;
+    let dailyTotalCount: number | undefined;
+    if (cleanDailyDate) {
+      const dailyRankRows = (await sql`
+        WITH best_daily AS (
+          SELECT DISTINCT ON (LOWER(username), trader_type)
+            LOWER(username) AS uname, trader_type, return_pct
+          FROM leaderboard_entries
+          WHERE daily_date = ${cleanDailyDate}
+          ORDER BY LOWER(username), trader_type, return_pct DESC, max_drawdown_pct ASC
+        ),
+        me AS (
+          SELECT return_pct FROM best_daily
+          WHERE uname = LOWER(${fullEntry.username}) AND trader_type = ${normalizedTraderType}
+          LIMIT 1
+        )
+        SELECT
+          (SELECT COUNT(*)::int FROM best_daily WHERE return_pct > COALESCE((SELECT return_pct FROM me), ${fullEntry.returnPct})) + 1 AS d_rank,
+          (SELECT COUNT(*)::int FROM best_daily) AS d_total
+      `) as Record<string, unknown>[];
+      dailyRank = Number(dailyRankRows[0]?.d_rank ?? 1);
+      dailyTotalCount = Number(dailyRankRows[0]?.d_total ?? 1);
+    }
 
     // Prevent unbounded free-tier table growth if spammed: prune lowest-return tail above cap
     const totalCount = Number(rankRows[0]?.total ?? 1);
@@ -492,6 +652,8 @@ async function upsertEntry(
     return {
       rank: Number(rankRows[0]?.rank ?? 1),
       totalCount: Math.min(totalCount, MAX_STORED_ENTRIES),
+      dailyRank,
+      dailyTotalCount,
       storage: 'postgres',
     };
   }
@@ -519,7 +681,27 @@ async function upsertEntry(
       }
     }
     const rank = sorted.findIndex((e) => e.id === fullEntry.id) + 1;
-    return { rank: rank > 0 ? rank : sorted.length, totalCount: sorted.length, storage: 'redis' };
+    let dailyRank: number | undefined;
+    let dailyTotalCount: number | undefined;
+    if (cleanDailyDate) {
+      const best = deduplicateBestDaily(
+        all.filter((e) => e.dailyDate === cleanDailyDate),
+        'return'
+      );
+      const myKey = `${fullEntry.username.toLowerCase()}::${normalizedTraderType}`;
+      const idx = best.findIndex(
+        (e) => `${e.username.toLowerCase()}::${normalizeTraderType(e.traderType)}` === myKey
+      );
+      dailyRank = idx >= 0 ? idx + 1 : best.length;
+      dailyTotalCount = best.length;
+    }
+    return {
+      rank: rank > 0 ? rank : sorted.length,
+      totalCount: sorted.length,
+      dailyRank,
+      dailyTotalCount,
+      storage: 'redis',
+    };
   }
 
   memoryStore.set(fullEntry.id, {
@@ -529,12 +711,33 @@ async function upsertEntry(
   if (replayTape) {
     memoryReplayStore.set(fullEntry.id, replayTape);
   }
-  const sameBucket = Array.from(memoryStore.values()).filter(
+  const allMem = Array.from(memoryStore.values());
+  const sameBucket = allMem.filter(
     (e) => normalizeTraderType(e.traderType) === normalizedTraderType
   );
   const sorted = sortEntries(sameBucket, 'return');
   const rank = sorted.findIndex((e) => e.id === fullEntry.id) + 1;
-  return { rank: rank > 0 ? rank : sorted.length, totalCount: sorted.length, storage: 'memory' };
+  let dailyRank: number | undefined;
+  let dailyTotalCount: number | undefined;
+  if (cleanDailyDate) {
+    const best = deduplicateBestDaily(
+      allMem.filter((e) => e.dailyDate === cleanDailyDate),
+      'return'
+    );
+    const myKey = `${fullEntry.username.toLowerCase()}::${normalizedTraderType}`;
+    const idx = best.findIndex(
+      (e) => `${e.username.toLowerCase()}::${normalizeTraderType(e.traderType)}` === myKey
+    );
+    dailyRank = idx >= 0 ? idx + 1 : best.length;
+    dailyTotalCount = best.length;
+  }
+  return {
+    rank: rank > 0 ? rank : sorted.length,
+    totalCount: sorted.length,
+    dailyRank,
+    dailyTotalCount,
+    storage: 'memory',
+  };
 }
 
 async function checkRateLimit(ip: string): Promise<boolean> {
@@ -827,6 +1030,7 @@ export async function GET(request: Request): Promise<Response> {
     const scenarioId = url.searchParams.get('scenarioId') || '';
     const traderType = (url.searchParams.get('traderType') || 'ALL').toUpperCase();
     const timeWindow = (url.searchParams.get('window') || 'ALL').toUpperCase();
+    const dailyDate = (url.searchParams.get('dailyDate') || '').trim();
     const sortBy = url.searchParams.get('sort') || 'return';
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 50));
     const page = Math.max(1, Math.floor(Number(url.searchParams.get('page')) || 1));
@@ -838,6 +1042,7 @@ export async function GET(request: Request): Promise<Response> {
       scenarioId,
       traderType,
       window: timeWindow,
+      dailyDate,
       sortBy,
       limit,
       offset,
@@ -846,6 +1051,9 @@ export async function GET(request: Request): Promise<Response> {
       ok: true,
       storage: result.storage,
       totalCount: result.totalCount,
+      ...(result.dailyAttemptsCount !== undefined
+        ? { dailyAttemptsCount: result.dailyAttemptsCount }
+        : {}),
       page,
       limit,
       entries: result.entries,
@@ -921,6 +1129,8 @@ export async function POST(request: Request): Promise<Response> {
       mode === 'SCENARIO' && typeof body.scenarioId === 'string'
         ? body.scenarioId.slice(0, 40)
         : undefined;
+    const rawDailyDate = normalizeDailyDate(body.dailyDate);
+    const dailyDate = rawDailyDate && isRecentDailyDate(rawDailyDate) ? rawDailyDate : undefined;
 
     const calmarScore = Number((returnPct / Math.max(1, maxDrawdownPct)).toFixed(2));
 
@@ -947,6 +1157,7 @@ export async function POST(request: Request): Promise<Response> {
       totalExecutions: Math.max(1, Math.round(totalExecutions)),
       calmarScore,
       submittedAt: Date.now(),
+      dailyDate,
     };
 
     const hasRawTape = body.replayTape !== undefined && body.replayTape !== null;
@@ -968,6 +1179,8 @@ export async function POST(request: Request): Promise<Response> {
       entry,
       rank: saved.rank,
       totalCount: saved.totalCount,
+      ...(saved.dailyRank !== undefined ? { dailyRank: saved.dailyRank } : {}),
+      ...(saved.dailyTotalCount !== undefined ? { dailyTotalCount: saved.dailyTotalCount } : {}),
     });
   } catch (err) {
     console.error('POST /api/leaderboard failed:', err);

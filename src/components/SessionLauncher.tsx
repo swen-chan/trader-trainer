@@ -17,12 +17,22 @@ import {
   Sparkles,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { CHRISTMAS_EDITION } from '../config/seasonalTheme';
 import { ALL_SYMBOLS, ASSET_SPECS, getAssetSpec } from '../data/assets';
 import { loadMarketDataset } from '../data/binanceService';
-import { loadSavedUsername } from '../data/leaderboardService';
+import { fetchLeaderboard, loadSavedUsername } from '../data/leaderboardService';
+import {
+  DAILY_CHALLENGE_RULES,
+  DAILY_MAX_ATTEMPTS,
+  formatDailyCountdown,
+  getDailyAttemptSnapshot,
+  getDailyChallengeForDate,
+  getMsUntilNextDailyReset,
+  getTodayDailyKey,
+} from '../data/dailyChallenge';
 import { trackEvent } from '../data/telemetryService';
 import {
   formatRelativeDayClock,
@@ -64,6 +74,8 @@ interface SessionLauncherProps {
     name: string;
     scenarioId?: string;
     isBlindReveal?: boolean;
+    dailyChallengeDate?: string;
+    dailyAttemptNumber?: number;
     skipCalendarPrompt?: boolean;
     startDate: string;
     endDate: string;
@@ -77,7 +89,7 @@ interface SessionLauncherProps {
   onResumeSession: (session: ReplaySession) => void;
   onWatchArchiveReplay?: (session: ReplaySession) => void;
   onDeleteSession: (id: string) => void;
-  onOpenLeaderboard: () => void;
+  onOpenLeaderboard: (initialTab?: 'GLOBAL' | 'DAILY') => void;
   onOpenAnalytics: () => void;
   onOpenMcp: () => void;
 }
@@ -202,6 +214,111 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   );
   const prefetchedKeyRef = useRef<Set<string>>(new Set());
   const [savedUsername, setSavedUsername] = useState<string>(() => loadSavedUsername());
+
+  // Daily Challenge live UTC clock, rotation info, attempt state & global completion count
+  const [todayKey, setTodayKey] = useState<string>(() => getTodayDailyKey());
+  const [dailyCountdown, setDailyCountdown] = useState<string>(() =>
+    formatDailyCountdown(getMsUntilNextDailyReset())
+  );
+  const [dailyGlobalStats, setDailyGlobalStats] = useState<{
+    attemptsCount: number;
+    tradersCount: number;
+  } | null>(null);
+
+  const dailyInfo = useMemo(() => getDailyChallengeForDate(todayKey), [todayKey]);
+  const dailySnapshot = useMemo(
+    () => getDailyAttemptSnapshot(dailyInfo.dateKey, savedSessions),
+    [dailyInfo.dateKey, savedSessions]
+  );
+
+  useEffect(() => {
+    const tick = () => {
+      const now = Date.now();
+      const nextKey = getTodayDailyKey(now);
+      setTodayKey((prev) => (prev === nextKey ? prev : nextKey));
+      setDailyCountdown(formatDailyCountdown(getMsUntilNextDailyReset(now)));
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchLeaderboard({
+      mode: 'ALL',
+      sort: 'return',
+      dailyDate: dailyInfo.dateKey,
+      limit: 1,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setDailyGlobalStats({
+          attemptsCount: res.dailyAttemptsCount ?? res.totalCount,
+          tradersCount: res.totalCount,
+        });
+      })
+      .catch(() => {
+        // ignore offline fallback
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dailyInfo.dateKey, savedSessions.length]);
+
+  // Gently pre-warm today's Daily Challenge dataset in background idle time
+  useEffect(() => {
+    if (isLoading) return;
+    const key = `daily_${dailyInfo.dateKey}_${dailyInfo.preset.id}`;
+    if (prefetchedKeyRef.current.has(key)) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      prefetchedKeyRef.current.add(key);
+      const startSec = Math.floor(Date.parse(`${dailyInfo.preset.startDate}T00:00:00Z`) / 1000);
+      const endSec = Math.floor(Date.parse(`${dailyInfo.preset.endDate}T23:59:00Z`) / 1000) + 60;
+      void loadMarketDataset(startSec, endSec, undefined, dailyInfo.symbol).catch(() => {
+        prefetchedKeyRef.current.delete(key);
+      });
+    }, 2400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [dailyInfo, isLoading]);
+
+  const handleStartDailyChallenge = () => {
+    if (isLoading) return;
+    if (dailySnapshot.activeSession) {
+      onResumeSession(dailySnapshot.activeSession);
+      return;
+    }
+    if (dailySnapshot.attemptsRemaining <= 0) {
+      onOpenLeaderboard('DAILY');
+      return;
+    }
+    const attemptNo = dailySnapshot.attemptsUsed + 1;
+    onStartNewSession({
+      symbol: dailyInfo.symbol,
+      name:
+        lang === 'en'
+          ? dailyInfo.preset.titleEn ?? dailyInfo.preset.title
+          : dailyInfo.preset.title,
+      scenarioId: dailyInfo.preset.id,
+      isBlindReveal: DAILY_CHALLENGE_RULES.isBlindReveal,
+      dailyChallengeDate: dailyInfo.dateKey,
+      dailyAttemptNumber: attemptNo,
+      skipCalendarPrompt: true,
+      startDate: dailyInfo.preset.startDate,
+      endDate: dailyInfo.preset.endDate,
+      initialCapital: DAILY_CHALLENGE_RULES.initialCapital,
+      pinnedTimeframes: DEFAULT_PINNED_TIMEFRAMES,
+      calendarEnabled: DAILY_CHALLENGE_RULES.calendarEnabled,
+      positionMode: DAILY_CHALLENGE_RULES.positionMode,
+      volatilitySlippageEnabled: DAILY_CHALLENGE_RULES.volatilitySlippageEnabled,
+      indexedPriceEnabled: DAILY_CHALLENGE_RULES.indexedPriceEnabled,
+    });
+  };
 
   useEffect(() => {
     if (user?.displayName) {
@@ -422,7 +539,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
             <button
               type="button"
               className="swiss-nav-btn swiss-desktop-only"
-              onClick={onOpenLeaderboard}
+              onClick={() => onOpenLeaderboard('GLOBAL')}
             >
               <span>{tr('全网排行榜', 'Leaderboard')}</span>
               <ArrowUpRight size={14} />
@@ -723,10 +840,98 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
 
         {/* Precision Instrument Deck (Hairline Border, Zero Nested Card Clutter) */}
         <section className="swiss-deck">
+          {/* Scheme A: Integrated Daily Challenge Slim Hairline Strip */}
+          <div className="swiss-daily-strip" data-snow-ledge="deck">
+            <div className="daily-strip-main">
+              <div className="daily-strip-headline">
+                <span className="daily-strip-badge">
+                  <Zap size={11} />
+                  {tr(`每日挑战 #${dailyInfo.issueNumber}`, `DAILY #${dailyInfo.issueNumber}`)}
+                </span>
+                <span className="daily-strip-date">{dailyInfo.dateKey}</span>
+                <span className="daily-strip-asset-chip">
+                  {dailyInfo.symbol} · {tr(`${dailyInfo.durationDays}D 盲测`, `${dailyInfo.durationDays}D BLIND`)}
+                </span>
+                <span className="daily-strip-free-tag">{tr('免费开放', 'FREE')}</span>
+              </div>
+              <div className="daily-strip-meta">
+                {dailyGlobalStats && dailyGlobalStats.attemptsCount > 0 && (
+                  <>
+                    <span className="daily-strip-stat">
+                      {tr(
+                        `今日已完赛 ${dailyGlobalStats.attemptsCount} 场`,
+                        `${dailyGlobalStats.attemptsCount} runs completed today`
+                      )}
+                    </span>
+                    <span className="meta-dot" />
+                  </>
+                )}
+                <span className="daily-strip-countdown">
+                  {tr(`距刷新 ${dailyCountdown}`, `Resets in ${dailyCountdown}`)}
+                </span>
+                <span className="meta-dot" />
+                {dailySnapshot.activeSession ? (
+                  <span className="daily-strip-status is-active">
+                    {tr(
+                      `进行中 · 第 ${dailySnapshot.activeSession.dailyAttemptNumber ?? dailySnapshot.attemptsUsed}/${DAILY_MAX_ATTEMPTS} 次`,
+                      `In progress · Attempt ${dailySnapshot.activeSession.dailyAttemptNumber ?? dailySnapshot.attemptsUsed}/${DAILY_MAX_ATTEMPTS}`
+                    )}
+                  </span>
+                ) : dailySnapshot.hasCompletedToday && dailySnapshot.bestReturnPct !== null ? (
+                  <span
+                    className={`daily-strip-status ${dailySnapshot.bestReturnPct >= 0 ? 'is-pos' : 'is-neg'}`}
+                  >
+                    {tr(
+                      `今日最佳 ${formatPct(dailySnapshot.bestReturnPct)} · 剩 ${dailySnapshot.attemptsRemaining}/${DAILY_MAX_ATTEMPTS} 次`,
+                      `Best ${formatPct(dailySnapshot.bestReturnPct)} · ${dailySnapshot.attemptsRemaining}/${DAILY_MAX_ATTEMPTS} left`
+                    )}
+                  </span>
+                ) : (
+                  <span className="daily-strip-status">
+                    {tr(
+                      `每人每日限 ${DAILY_MAX_ATTEMPTS} 次 · 滑点 + 等比统一规则`,
+                      `${DAILY_MAX_ATTEMPTS} attempts/day · Slippage + Base 100 fair rules`
+                    )}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="daily-strip-actions">
+              <button
+                type="button"
+                className="daily-strip-board-btn"
+                onClick={() => onOpenLeaderboard('DAILY')}
+              >
+                <span>{tr('今日榜', 'Daily Board')}</span>
+                <ArrowUpRight size={12} />
+              </button>
+              <button
+                type="button"
+                className={`daily-strip-cta ${dailySnapshot.attemptsRemaining <= 0 && !dailySnapshot.activeSession ? 'is-done' : ''}`}
+                onClick={handleStartDailyChallenge}
+                disabled={isLoading}
+              >
+                <span>
+                  {dailySnapshot.activeSession
+                    ? tr('继续今日挑战', 'Resume Daily')
+                    : dailySnapshot.attemptsRemaining <= 0
+                      ? tr('今日 3/3 已完赛', '3/3 Completed')
+                      : dailySnapshot.attemptsUsed > 0
+                        ? tr(
+                            `再战第 ${dailySnapshot.attemptsUsed + 1}/${DAILY_MAX_ATTEMPTS} 次`,
+                            `Retry ${dailySnapshot.attemptsUsed + 1}/${DAILY_MAX_ATTEMPTS}`
+                          )
+                        : tr('开始今日挑战', 'Play Daily')}
+                </span>
+                <ArrowRight size={13} />
+              </button>
+            </div>
+          </div>
+
           {/* Multi-Asset Selector Bar */}
           <div
             className="swiss-asset-bar"
-            data-snow-ledge="deck"
             role="radiogroup"
             aria-label={tr('选择训练标的', 'Select trading instrument')}
           >

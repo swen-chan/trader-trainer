@@ -17,12 +17,18 @@ import {
   Swords,
   Trophy,
   X,
+  Zap,
 } from 'lucide-react';
 import { computeSessionAnalytics } from '../engine/analytics';
 import {
   getOrCreateDefaultUsername,
   submitLeaderboardScore,
 } from '../data/leaderboardService';
+import {
+  DAILY_MAX_ATTEMPTS,
+  getDailyAttemptSnapshot,
+  getTodayDailyKey,
+} from '../data/dailyChallenge';
 import { TraderHandlePill } from './TraderHandlePill';
 import { formatAssetPrice, getAssetSpec } from '../data/assets';
 import { AFFILIATE_PARTNERS, getAffiliateUrl } from '../data/affiliates';
@@ -53,6 +59,7 @@ import { useI18n } from '../i18n/I18nContext';
 
 interface SettlementModalProps {
   session: ReplaySession;
+  savedSessions?: ReplaySession[];
   markPrice: number;
   onCloseModal: () => void;
   onBackToLauncher: () => void;
@@ -61,7 +68,7 @@ interface SettlementModalProps {
   onNextQuickPlay?: () => void;
   onRenameSession: (newName: string) => void;
   onSaveReviewNote?: (note: string) => void;
-  onOpenLeaderboard: () => void;
+  onOpenLeaderboard: (tab?: 'GLOBAL' | 'DAILY') => void;
   onJumpToTrade: (time: number) => void;
 }
 
@@ -69,6 +76,7 @@ type SettlementViewMode = 'CARD' | 'REVIEW';
 
 export const SettlementModal: React.FC<SettlementModalProps> = ({
   session,
+  savedSessions = [],
   markPrice,
   onCloseModal,
   onBackToLauncher,
@@ -97,7 +105,19 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   // Unified trader identity: cloud account displayName takes priority over guest handle
   const [guestUsername] = useState<string>(() => getOrCreateDefaultUsername());
   const username = user?.displayName || guestUsername;
-  const [lbResult, setLbResult] = useState<{ rank: number; totalCount: number } | null>(null);
+  const [lbResult, setLbResult] = useState<{
+    rank: number;
+    totalCount: number;
+    dailyRank?: number;
+    dailyTotalCount?: number;
+  } | null>(null);
+  const dailySnapshot = useMemo(
+    () =>
+      session.dailyChallengeDate
+        ? getDailyAttemptSnapshot(getTodayDailyKey(), savedSessions)
+        : null,
+    [session.dailyChallengeDate, savedSessions]
+  );
   const lastSubmittedKeyRef = useRef<string | null>(null);
 
   // Auto-generated Battle Card state
@@ -263,6 +283,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
       symbol: getAssetSpec(session.symbol).symbol,
       mode: session.scenarioId ? 'SCENARIO' : 'RANDOM',
       scenarioId: session.scenarioId,
+      dailyDate: session.dailyChallengeDate,
       sessionLabel: localizedDefaultName,
       durationDays,
       returnPct: stats.returnPct,
@@ -275,7 +296,12 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
       replayTape: isInitialSubmit ? buildReplayTape(session) : undefined,
     }).then((res) => {
       if (cancelled || !res.ok) return;
-      setLbResult({ rank: res.rank ?? 1, totalCount: res.totalCount ?? 1 });
+      setLbResult({
+        rank: res.rank ?? 1,
+        totalCount: res.totalCount ?? 1,
+        dailyRank: res.dailyRank,
+        dailyTotalCount: res.dailyTotalCount,
+      });
       if (isInitialSubmit) {
         trackEvent({
           eventType: 'leaderboard_submit',
@@ -316,6 +342,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
         symbol: getAssetSpec(session.symbol).symbol,
         mode: session.scenarioId ? 'SCENARIO' : 'RANDOM',
         scenarioId: session.scenarioId,
+        dailyDate: session.dailyChallengeDate,
         sessionLabel: trimmed,
         durationDays,
         returnPct: stats.returnPct,
@@ -327,7 +354,12 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
         totalExecutions: stats.totalExecutions,
       }).then((res) => {
         if (res.ok) {
-          setLbResult({ rank: res.rank ?? 1, totalCount: res.totalCount ?? 1 });
+          setLbResult({
+            rank: res.rank ?? 1,
+            totalCount: res.totalCount ?? 1,
+            dailyRank: res.dailyRank,
+            dailyTotalCount: res.dailyTotalCount,
+          });
         }
       });
     }
@@ -407,21 +439,41 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             <div className="settlement-card-eyebrow">
               <span className={`card-status-dot ${isPositive ? 'up' : 'down'}`} />
               <span>
-                {session.isBlindReveal
-                  ? tr('实战已结算 · 历史剧本揭晓', 'SETTLED · HISTORICAL SCENARIO REVEALED')
-                  : tr('本局训练已结算 · 战绩卡', 'SESSION SETTLED · BATTLE CARD')}
+                {session.dailyChallengeDate
+                  ? tr(
+                      `每日挑战 ${session.dailyChallengeDate} · 第 ${session.dailyAttemptNumber ?? 1}/${DAILY_MAX_ATTEMPTS} 次`,
+                      `DAILY CHALLENGE ${session.dailyChallengeDate} · ATTEMPT ${session.dailyAttemptNumber ?? 1}/${DAILY_MAX_ATTEMPTS}`
+                    )
+                  : session.isBlindReveal
+                    ? tr('实战已结算 · 历史剧本揭晓', 'SETTLED · HISTORICAL SCENARIO REVEALED')
+                    : tr('本局训练已结算 · 战绩卡', 'SESSION SETTLED · BATTLE CARD')}
               </span>
               {lbResult && (
                 <button
                   type="button"
                   className="card-rank-chip"
-                  onClick={onOpenLeaderboard}
-                  title={tr('已自动上榜 · 点击查看全网排行榜', 'Auto-ranked · Click to view leaderboard')}
+                  onClick={() => onOpenLeaderboard(session.dailyChallengeDate ? 'DAILY' : 'GLOBAL')}
+                  title={
+                    session.dailyChallengeDate
+                      ? tr('已自动上榜 · 点击查看今日挑战榜', 'Auto-ranked · Click to view Daily Board')
+                      : tr('已自动上榜 · 点击查看全网排行榜', 'Auto-ranked · Click to view leaderboard')
+                  }
                 >
-                  <Trophy size={10} />
-                  <span>
-                    RANK #{lbResult.rank} / {lbResult.totalCount}
-                  </span>
+                  {session.dailyChallengeDate && lbResult.dailyRank && lbResult.dailyTotalCount ? (
+                    <>
+                      <Zap size={10} />
+                      <span>
+                        {tr('今日榜', 'DAILY')} #{lbResult.dailyRank} / {lbResult.dailyTotalCount}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Trophy size={10} />
+                      <span>
+                        RANK #{lbResult.rank} / {lbResult.totalCount}
+                      </span>
+                    </>
+                  )}
                 </button>
               )}
             </div>
@@ -597,18 +649,47 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              className="settlement-cta-again"
-              onClick={onNextQuickPlay ?? onBackToLauncher}
-            >
-              <RotateCcw size={15} />
-              <span>
-                {onNextQuickPlay
-                  ? tr('再来一局', 'Next Round')
-                  : tr('开启新一局', 'New Session')}
-              </span>
-            </button>
+            {session.dailyChallengeDate ? (
+              dailySnapshot && dailySnapshot.attemptsRemaining > 0 && onReplaySame ? (
+                <button
+                  type="button"
+                  className="settlement-cta-again"
+                  onClick={onReplaySame}
+                >
+                  <Zap size={15} />
+                  <span>
+                    {tr(
+                      `再战今日挑战（剩 ${dailySnapshot.attemptsRemaining}/${DAILY_MAX_ATTEMPTS} 次）`,
+                      `Retry Daily (${dailySnapshot.attemptsRemaining}/${DAILY_MAX_ATTEMPTS} left)`
+                    )}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="settlement-cta-again"
+                  onClick={() => onOpenLeaderboard('DAILY')}
+                >
+                  <Trophy size={15} />
+                  <span>
+                    {tr('查看今日挑战榜', 'View Daily Board')}
+                  </span>
+                </button>
+              )
+            ) : (
+              <button
+                type="button"
+                className="settlement-cta-again"
+                onClick={onNextQuickPlay ?? onBackToLauncher}
+              >
+                <RotateCcw size={15} />
+                <span>
+                  {onNextQuickPlay
+                    ? tr('再来一局', 'Next Round')
+                    : tr('开启新一局', 'New Session')}
+                </span>
+              </button>
+            )}
           </div>
 
           {/* Secondary Actions: De-emphasized deep review / replay same / notes / CSV / chart */}
@@ -637,7 +718,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                   <span>{tr('录像回放', 'Watch Replay')}</span>
                 </button>
               )}
-              {onReplaySame && (
+              {onReplaySame && !session.dailyChallengeDate && (
                 <button
                   type="button"
                   className="settlement-subtle-btn"
@@ -824,10 +905,12 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             <button
               type="button"
               className="lb-view-btn"
-              onClick={onOpenLeaderboard}
+              onClick={() => onOpenLeaderboard(session.dailyChallengeDate ? 'DAILY' : 'GLOBAL')}
             >
               <Trophy size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
-              {tr(`榜单 #${lbResult.rank}`, `Rank #${lbResult.rank}`)}
+              {session.dailyChallengeDate && lbResult.dailyRank
+                ? tr(`今日榜 #${lbResult.dailyRank}`, `Daily #${lbResult.dailyRank}`)
+                : tr(`榜单 #${lbResult.rank}`, `Rank #${lbResult.rank}`)}
             </button>
           )}
         </form>

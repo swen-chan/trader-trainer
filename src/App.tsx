@@ -36,6 +36,7 @@ import {
   TradeTrajectoryMode,
 } from './components/ChartPane';
 import { DrawingToolbar } from './components/DrawingToolbar';
+import { DailyChallengeBriefingModal } from './components/DailyChallengeBriefingModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { McpConnectModal } from './components/McpConnectModal';
 import { MacroInspectorModal } from './components/MacroInspectorModal';
@@ -88,6 +89,15 @@ import {
   pickQuickPlayScenario,
   recordQuickPlayHistory,
 } from './data/scenarios';
+import {
+  DAILY_CHALLENGE_RULES,
+  DAILY_MAX_ATTEMPTS,
+  getDailyAttemptSnapshot,
+  getDailyChallengeForDate,
+  getTodayDailyKey,
+  recordDailyAttemptCompletion,
+  recordDailyAttemptStart,
+} from './data/dailyChallenge';
 import {
   buildSpectatorSession,
   computeSpectatorLeadInClock,
@@ -326,10 +336,16 @@ export const App: React.FC = () => {
   } | null>(null);
   const warnedWeekendClosesRef = useRef<Set<number>>(new Set());
   const [showSettlement, setShowSettlement] = useState<boolean>(false);
+  const [showDailyBriefing, setShowDailyBriefing] = useState<boolean>(false);
   const [showCalendarPrompt, setShowCalendarPrompt] = useState<boolean>(false);
   const [showStartGuide, setShowStartGuide] = useState<boolean>(false);
   const [dontShowGuideAgain, setDontShowGuideAgain] = useState<boolean>(false);
   const [showLeaderboard, setShowLeaderboard] = useState<boolean>(false);
+  const [leaderboardInitialTab, setLeaderboardInitialTab] = useState<'GLOBAL' | 'DAILY'>('GLOBAL');
+  const openLeaderboardModal = useCallback((tab: 'GLOBAL' | 'DAILY' = 'GLOBAL') => {
+    setLeaderboardInitialTab(tab);
+    setShowLeaderboard(true);
+  }, []);
   const [showAnalytics, setShowAnalytics] = useState<boolean>(false);
   const [showMcpModal, setShowMcpModal] = useState<boolean>(false);
   const [inspectedMacroAsset, setInspectedMacroAsset] = useState<MacroModalViewId | null>(null);
@@ -740,6 +756,8 @@ export const App: React.FC = () => {
     name: string;
     scenarioId?: string;
     isBlindReveal?: boolean;
+    dailyChallengeDate?: string;
+    dailyAttemptNumber?: number;
     skipCalendarPrompt?: boolean;
     challengeTarget?: ReplaySession['challengeTarget'];
     startDate: string;
@@ -752,6 +770,21 @@ export const App: React.FC = () => {
     indexedPriceEnabled?: boolean;
   }) => {
     setSpectatorState(null);
+    const isDaily = Boolean(cfg.dailyChallengeDate);
+    if (isDaily && cfg.dailyChallengeDate) {
+      const snap = getDailyAttemptSnapshot(cfg.dailyChallengeDate, savedSessions);
+      if (snap.attemptsRemaining <= 0) {
+        pushToast(
+          tr(
+            `今日挑战已达上限（${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次），明日 00:00 UTC 刷新`,
+            `Daily Challenge limit reached (${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS}). Resets at 00:00 UTC.`
+          ),
+          'warn'
+        );
+        openLeaderboardModal('DAILY');
+        return;
+      }
+    }
     const startSec = Math.floor(Date.parse(`${cfg.startDate}T00:00:00Z`) / 1000);
     const endSec = Math.floor(Date.parse(`${cfg.endDate}T23:59:00Z`) / 1000) + 60;
     const sym = normalizeSymbol(cfg.symbol);
@@ -796,25 +829,32 @@ export const App: React.FC = () => {
       id: `ses_${Date.now().toString(36)}`,
       name: cfg.name,
       scenarioId: cfg.scenarioId,
-      isBlindReveal: cfg.isBlindReveal,
+      isBlindReveal: isDaily ? DAILY_CHALLENGE_RULES.isBlindReveal : cfg.isBlindReveal,
+      dailyChallengeDate: cfg.dailyChallengeDate,
+      dailyAttemptNumber: isDaily ? cfg.dailyAttemptNumber ?? 1 : undefined,
       symbol: sym,
       dataSource: ds.source,
       startTime: effectiveStartSec,
       endTime: endSec,
       currentClock: effectiveStartSec,
       status: 'ACTIVE',
-      initialCapital: cfg.initialCapital,
-      walletBalance: cfg.initialCapital,
+      initialCapital: isDaily ? DAILY_CHALLENGE_RULES.initialCapital : cfg.initialCapital,
+      walletBalance: isDaily ? DAILY_CHALLENGE_RULES.initialCapital : cfg.initialCapital,
       marginMode: 'ISOLATED',
-      positionMode: cfg.positionMode ?? 'HEDGE',
+      positionMode: isDaily ? DAILY_CHALLENGE_RULES.positionMode : cfg.positionMode ?? 'HEDGE',
       position: null,
       positions: { LONG: null, SHORT: null },
       openOrders: [],
       trades: [],
       equityHistory: [
-        { time: startSec, equity: cfg.initialCapital, balance: cfg.initialCapital, drawdownPct: 0 },
+        {
+          time: startSec,
+          equity: isDaily ? DAILY_CHALLENGE_RULES.initialCapital : cfg.initialCapital,
+          balance: isDaily ? DAILY_CHALLENGE_RULES.initialCapital : cfg.initialCapital,
+          drawdownPct: 0,
+        },
       ],
-      peakEquity: cfg.initialCapital,
+      peakEquity: isDaily ? DAILY_CHALLENGE_RULES.initialCapital : cfg.initialCapital,
       maxDrawdownPct: 0,
       drawings: [],
       pinnedTimeframes: cfg.pinnedTimeframes,
@@ -828,15 +868,23 @@ export const App: React.FC = () => {
         onPriceAlert: true,
         onMacroEvent: true,
       },
-      volatilitySlippageEnabled: Boolean(cfg.volatilitySlippageEnabled),
-      indexedPriceEnabled: Boolean(cfg.indexedPriceEnabled),
+      volatilitySlippageEnabled: isDaily
+        ? DAILY_CHALLENGE_RULES.volatilitySlippageEnabled
+        : Boolean(cfg.volatilitySlippageEnabled),
+      indexedPriceEnabled: isDaily
+        ? DAILY_CHALLENGE_RULES.indexedPriceEnabled
+        : Boolean(cfg.indexedPriceEnabled),
       indexedPriceAnchor: anchorPrice,
-      calendarEnabled: cfg.calendarEnabled,
+      calendarEnabled: isDaily ? DAILY_CHALLENGE_RULES.calendarEnabled : cfg.calendarEnabled,
       notifiedMacroIds: [],
       challengeTarget: cfg.challengeTarget,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
+
+    if (isDaily && cfg.dailyChallengeDate) {
+      recordDailyAttemptStart(cfg.dailyChallengeDate, newSession.id);
+    }
 
     await saveSession(newSession);
     if (userIdRef.current) {
@@ -860,14 +908,60 @@ export const App: React.FC = () => {
     setFridayAlarm(null);
     warnedWeekendClosesRef.current = new Set();
     setShowSettlement(false);
+    setShowDailyBriefing(isDaily);
     setIsLoading(false);
     setWarmupClock(ds.flythroughStartClock);
-    pendingStartGuideRef.current = true;
-    setShowCalendarPrompt(!cfg.skipCalendarPrompt);
+    pendingStartGuideRef.current = !isDaily;
+    setShowCalendarPrompt(!isDaily && !cfg.skipCalendarPrompt);
   };
 
   const handleReplaySameSession = async () => {
     if (!activeSession) return;
+    if (activeSession.dailyChallengeDate) {
+      const todayKey = getTodayDailyKey();
+      const targetDate = activeSession.dailyChallengeDate;
+      if (targetDate !== todayKey) {
+        pushToast(
+          tr(
+            '该局为往期每日挑战，已为你切换至今日最新挑战',
+            'That run was from a previous day — launching today’s Daily Challenge'
+          ),
+          'info'
+        );
+      }
+      const info = getDailyChallengeForDate(todayKey);
+      const snap = getDailyAttemptSnapshot(todayKey, savedSessions);
+      if (snap.attemptsRemaining <= 0) {
+        pushToast(
+          tr(
+            `今日挑战 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次机会已用完，明日 00:00 UTC 刷新`,
+            `All ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} Daily Challenge attempts used today. Resets at 00:00 UTC.`
+          ),
+          'warn'
+        );
+        setShowSettlement(false);
+        openLeaderboardModal('DAILY');
+        return;
+      }
+      await handleStartNewSession({
+        symbol: info.symbol,
+        name: lang === 'en' ? info.preset.titleEn ?? info.preset.title : info.preset.title,
+        scenarioId: info.preset.id,
+        isBlindReveal: DAILY_CHALLENGE_RULES.isBlindReveal,
+        dailyChallengeDate: todayKey,
+        dailyAttemptNumber: snap.attemptsUsed + 1,
+        skipCalendarPrompt: true,
+        startDate: info.preset.startDate,
+        endDate: info.preset.endDate,
+        initialCapital: DAILY_CHALLENGE_RULES.initialCapital,
+        pinnedTimeframes: activeSession.pinnedTimeframes,
+        calendarEnabled: DAILY_CHALLENGE_RULES.calendarEnabled,
+        positionMode: DAILY_CHALLENGE_RULES.positionMode,
+        volatilitySlippageEnabled: DAILY_CHALLENGE_RULES.volatilitySlippageEnabled,
+        indexedPriceEnabled: DAILY_CHALLENGE_RULES.indexedPriceEnabled,
+      });
+      return;
+    }
     const sym = normalizeSymbol(activeSession.symbol);
     const startYmd = new Date(activeSession.startTime * 1000).toISOString().slice(0, 10);
     const endYmd = new Date(Math.max(activeSession.startTime, activeSession.endTime - 60) * 1000)
@@ -1130,12 +1224,24 @@ export const App: React.FC = () => {
         setIsPlaying(false);
         setWeekendPause(null);
         setFridayAlarm(null);
+        if (next.dailyChallengeDate) {
+          const finalEq =
+            next.equityHistory.length > 0
+              ? next.equityHistory[next.equityHistory.length - 1].equity
+              : next.walletBalance;
+          const finalRet =
+            next.initialCapital > 0
+              ? ((finalEq - next.initialCapital) / next.initialCapital) * 100
+              : 0;
+          recordDailyAttemptCompletion(next.dailyChallengeDate, next.id, finalRet);
+        }
         setShowSettlement(true);
         trackEvent({
           eventType: 'session_settled',
           symbol: next.symbol,
           mode: next.scenarioId ? 'SCENARIO' : 'RANDOM',
           sessionId: next.id,
+          metaFlag: next.dailyChallengeDate ? `DAILY:${next.dailyChallengeDate}` : undefined,
         });
       }
     },
@@ -1778,6 +1884,7 @@ export const App: React.FC = () => {
     setWeekendPause(null);
     setFridayAlarm(null);
     setShowSettlement(false);
+    setShowDailyBriefing(false);
     setShowCalendarPrompt(false);
     setShowStartGuide(false);
     setMobileSheet('NONE');
@@ -1792,6 +1899,12 @@ export const App: React.FC = () => {
       status: 'COMPLETED',
       updatedAt: Date.now(),
     };
+    if (next.dailyChallengeDate) {
+      const finalEq = computeAccountEquity(next, markPrice);
+      const finalRet =
+        next.initialCapital > 0 ? ((finalEq - next.initialCapital) / next.initialCapital) * 100 : 0;
+      recordDailyAttemptCompletion(next.dailyChallengeDate, next.id, finalRet);
+    }
     setActiveSession(next);
     await saveSession(next);
     if (userIdRef.current) {
@@ -1803,6 +1916,7 @@ export const App: React.FC = () => {
       symbol: next.symbol,
       mode: next.scenarioId ? 'SCENARIO' : 'RANDOM',
       sessionId: next.id,
+      metaFlag: next.dailyChallengeDate ? `DAILY:${next.dailyChallengeDate}` : undefined,
     });
   };
 
@@ -2053,7 +2167,7 @@ export const App: React.FC = () => {
             void handleWatchLocalSessionReplay(s);
           }}
           onDeleteSession={handleDeleteSession}
-          onOpenLeaderboard={() => setShowLeaderboard(true)}
+          onOpenLeaderboard={openLeaderboardModal}
           onOpenAnalytics={() => setShowAnalytics(true)}
           onOpenMcp={() => setShowMcpModal(true)}
         />
@@ -2066,6 +2180,36 @@ export const App: React.FC = () => {
         {showMcpModal && <McpConnectModal onClose={() => setShowMcpModal(false)} />}
         {showLeaderboard && (
           <LeaderboardModal
+            initialTab={leaderboardInitialTab}
+            savedSessions={savedSessions}
+            onStartDailyChallenge={() => {
+              setShowLeaderboard(false);
+              const todayKey = getTodayDailyKey();
+              const info = getDailyChallengeForDate(todayKey);
+              const snap = getDailyAttemptSnapshot(todayKey, savedSessions);
+              if (snap.activeSession) {
+                void handleResumeSession(snap.activeSession);
+                return;
+              }
+              if (snap.attemptsRemaining <= 0) return;
+              void handleStartNewSession({
+                symbol: info.symbol,
+                name: lang === 'en' ? info.preset.titleEn ?? info.preset.title : info.preset.title,
+                scenarioId: info.preset.id,
+                isBlindReveal: DAILY_CHALLENGE_RULES.isBlindReveal,
+                dailyChallengeDate: todayKey,
+                dailyAttemptNumber: snap.attemptsUsed + 1,
+                skipCalendarPrompt: true,
+                startDate: info.preset.startDate,
+                endDate: info.preset.endDate,
+                initialCapital: DAILY_CHALLENGE_RULES.initialCapital,
+                pinnedTimeframes: ['1m', '5m', '15m', '1h', '4h', '1d'],
+                calendarEnabled: DAILY_CHALLENGE_RULES.calendarEnabled,
+                positionMode: DAILY_CHALLENGE_RULES.positionMode,
+                volatilitySlippageEnabled: DAILY_CHALLENGE_RULES.volatilitySlippageEnabled,
+                indexedPriceEnabled: DAILY_CHALLENGE_RULES.indexedPriceEnabled,
+              });
+            }}
             onClose={() => setShowLeaderboard(false)}
             onSpectateEntry={(entry) => {
               void handleSpectateLeaderboardEntry(entry);
@@ -2145,6 +2289,22 @@ export const App: React.FC = () => {
               <span className="perp-tag">
                 {lang === 'en' ? activeAssetSpec.badgeEn : activeAssetSpec.badgeZh}
               </span>
+              {activeSession.dailyChallengeDate && (
+                <button
+                  type="button"
+                  className="source-tag daily-topbar-tag"
+                  onClick={() => setShowDailyBriefing(true)}
+                  title={tr('点击查看每日挑战统一公平规则', 'Click to view Daily Challenge locked fair rules')}
+                >
+                  <Zap size={10} />
+                  <span>
+                    {tr(
+                      `每日挑战 ${activeSession.dailyAttemptNumber ?? 1}/${DAILY_MAX_ATTEMPTS}`,
+                      `DAILY ${activeSession.dailyAttemptNumber ?? 1}/${DAILY_MAX_ATTEMPTS}`
+                    )}
+                  </span>
+                </button>
+              )}
               {maskBlindDates ? (
                 <span className="source-tag blind-reveal-tag">
                   {tr('事件待揭晓', 'EVENT HIDDEN')}
@@ -4451,9 +4611,17 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {showDailyBriefing && activeSession.dailyChallengeDate && (
+        <DailyChallengeBriefingModal
+          session={activeSession}
+          onStart={() => setShowDailyBriefing(false)}
+        />
+      )}
+
       {showSettlement && (
         <SettlementModal
           session={activeSession}
+          savedSessions={savedSessions}
           markPrice={markPrice}
           onCloseModal={() => setShowSettlement(false)}
           onBackToLauncher={handleBackToLauncher}
@@ -4466,7 +4634,9 @@ export const App: React.FC = () => {
           onNextQuickPlay={() => {
             void handleNextQuickPlay();
           }}
-          onOpenLeaderboard={() => setShowLeaderboard(true)}
+          onOpenLeaderboard={(tab) =>
+            openLeaderboardModal(tab ?? (activeSession.dailyChallengeDate ? 'DAILY' : 'GLOBAL'))
+          }
           onRenameSession={(newName: string) => {
             const trimmed = newName.trim();
             if (!trimmed) return;
@@ -4507,6 +4677,8 @@ export const App: React.FC = () => {
 
       {showLeaderboard && (
         <LeaderboardModal
+          initialTab={leaderboardInitialTab}
+          savedSessions={savedSessions}
           highlightSessionId={activeSession.id}
           onClose={() => setShowLeaderboard(false)}
           onSpectateEntry={(entry) => {

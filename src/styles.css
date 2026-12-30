@@ -14893,3 +14893,491 @@ input {
   font-size: 12.5px;
   line-height: 1.5;
 }
+
+/* ================= DAILY CHALLENGE (SCHEME A: INTEGRATED DECK STRIP) ================= */
+.swiss-daily-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px;
+  background: linear-gradient(
+    90deg,
+    rgba(245, 158, 11, 0.085) 0%,
+    rgba(16, 185, 129, 0.04) 45%,
+    rgba(14, 17, 23, 0.96) 100%
+  );
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.daily-strip-main {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.daily-strip-headline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.daily-strip-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  color: #fbbf24;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.daily-strip-date {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.daily-strip-asset-chip {
+  padding: 1px 7px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: #e6edf3;
+}
+
+.daily-strip-free-tag {
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #34d399;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.daily-strip-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.daily-strip-stat {
+  color: #cbd5e1;
+  font-weight: 500;
+}
+
+.daily-strip-countdown {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.daily-strip-status {
+  color: var(--text-secondary);
+}
+
+.daily-strip-status.is-active {
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.daily-strip-status.is-pos {
+  color: var(--up-green);
+  font-weight: 600;
+}
+
+.daily-strip-status.is-neg {
+  color: var(--down-red);
+  font-weight: 600;
+}
+
+.daily-strip-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.daily-strip-board-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 2px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.daily-strip-board-btn:hover {
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.daily-strip-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 2px;
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.daily-strip-cta:hover:not(:disabled) {
+  background: #f59e0b;
+  border-color: #f59e0b;
+  color: #090b0f;
+}
+
+.daily-strip-cta.is-done {
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+}
+
+.daily-strip-cta:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Active Terminal Topbar Daily Badge */
+.source-tag.daily-topbar-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+  cursor: pointer;
+  padding: 1px 6px;
+  font-weight: 700;
+}
+
+.source-tag.daily-topbar-tag:hover {
+  background: rgba(245, 158, 11, 0.25);
+}
+
+/* Pre-Match Daily Challenge Fair Rules Briefing Modal */
+.daily-briefing-modal {
+  width: min(560px, 94vw);
+  background: #0d1016;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 4px;
+  padding: 22px 24px;
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.daily-briefing-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.daily-briefing-eyebrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #fbbf24;
+  letter-spacing: 0.05em;
+}
+
+.daily-attempt-pill {
+  padding: 2px 7px;
+  border-radius: 2px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  color: #fde68a;
+  font-size: 10.5px;
+}
+
+.daily-briefing-head h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #f3f6fa;
+}
+
+.daily-briefing-head p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.daily-rules-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.daily-rule-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 3px;
+  background: #12161f;
+  border: 1px solid var(--border-subtle);
+}
+
+.daily-rule-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.daily-rule-icon.is-amber {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
+.daily-rule-icon.is-cyan {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
+.daily-rule-icon.is-emerald {
+  background: rgba(16, 185, 129, 0.14);
+  color: #34d399;
+}
+
+.daily-rule-icon.is-violet {
+  background: rgba(167, 139, 250, 0.14);
+  color: #c4b5fd;
+}
+
+.daily-rule-card strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e6edf3;
+  margin-bottom: 3px;
+}
+
+.daily-rule-card span {
+  display: block;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.daily-briefing-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.daily-briefing-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.daily-briefing-note svg {
+  color: #34d399;
+  flex-shrink: 0;
+}
+
+.daily-briefing-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  border-radius: 3px;
+  border: 1px solid #f59e0b;
+  background: #f59e0b;
+  color: #090b0f;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.14s ease;
+}
+
+.daily-briefing-cta:hover {
+  filter: brightness(1.08);
+}
+
+/* Leaderboard Daily Challenge Tab & Banner */
+.lb-window-pills button.is-daily {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #fbbf24;
+}
+
+.lb-window-pills button.is-daily.active {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde68a;
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.5);
+}
+
+.lb-window-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border-subtle);
+  margin: 0 3px;
+}
+
+.lb-daily-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 16px;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.1) 0%, rgba(16, 185, 129, 0.04) 100%);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.lb-daily-banner-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.lb-daily-banner-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lb-daily-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.lb-daily-asset {
+  padding: 1px 6px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: #e6edf3;
+}
+
+.lb-daily-count {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  font-weight: 500;
+}
+
+.lb-daily-banner-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.lb-daily-play-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 2px;
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fde68a;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.lb-daily-play-btn:hover:not(:disabled) {
+  background: #f59e0b;
+  color: #090b0f;
+}
+
+.lb-daily-play-btn.is-done,
+.lb-daily-play-btn:disabled {
+  border-color: var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.lb-daily-spoiler-note {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+}
+
+.lb-mode-pill.daily {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+@media (max-width: 780px) {
+  .swiss-daily-strip {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .daily-strip-actions {
+    justify-content: flex-end;
+  }
+
+  .daily-rules-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .lb-daily-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

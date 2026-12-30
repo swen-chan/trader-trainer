@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Bot, Calendar, ChevronLeft, ChevronRight, Cloud, Play, RefreshCw, ShieldCheck, Swords, Trophy, User, Users, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Bot, Calendar, ChevronLeft, ChevronRight, Cloud, Play, RefreshCw, ShieldCheck, Swords, Trophy, User, Users, X, Zap } from 'lucide-react';
 import {
   LeaderboardEntry,
   LeaderboardModeFilter,
@@ -10,15 +10,25 @@ import {
   LeaderboardWindow,
   fetchLeaderboard,
 } from '../data/leaderboardService';
+import {
+  DAILY_MAX_ATTEMPTS,
+  getDailyAttemptSnapshot,
+  getDailyChallengeForDate,
+  getTodayDailyKey,
+} from '../data/dailyChallenge';
 import { TraderHandlePill } from './TraderHandlePill';
 import { SCENARIO_PRESETS } from '../data/scenarios';
 import { ALL_SYMBOLS } from '../data/assets';
 import { useI18n } from '../i18n/I18nContext';
+import { ReplaySession } from '../types/trading';
 import { formatLocalFull, formatLocalShort, formatPct } from '../utils/format';
 import { localizeSessionName } from '../utils/sessionName';
 
 interface LeaderboardModalProps {
+  initialTab?: 'GLOBAL' | 'DAILY';
+  savedSessions?: ReplaySession[];
   highlightSessionId?: string;
+  onStartDailyChallenge?: () => void;
   onClose: () => void;
   onSpectateEntry?: (entry: LeaderboardEntry) => void;
   onChallengeEntry?: (entry: LeaderboardEntry) => void;
@@ -27,12 +37,16 @@ interface LeaderboardModalProps {
 const LB_PAGE_SIZE = 50;
 
 export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
+  initialTab = 'GLOBAL',
+  savedSessions = [],
   highlightSessionId,
+  onStartDailyChallenge,
   onClose,
   onSpectateEntry,
   onChallengeEntry,
 }) => {
   const { lang, tr } = useI18n();
+  const [boardScope, setBoardScope] = useState<'GLOBAL' | 'DAILY'>(initialTab);
   const [traderType, setTraderType] = useState<LeaderboardTraderFilter>('ALL');
   const [timeWindow, setTimeWindow] = useState<LeaderboardWindow>('7D');
   const [symbolFilter, setSymbolFilter] = useState<LeaderboardSymbolFilter>('ALL');
@@ -42,28 +56,49 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   const [page, setPage] = useState<number>(1);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
+  const [dailyAttemptsCount, setDailyAttemptsCount] = useState<number>(0);
   const [storage, setStorage] = useState<LeaderboardStorageSource>('postgres');
   const [loading, setLoading] = useState<boolean>(true);
+
+  const todayKey = getTodayDailyKey();
+  const dailyInfo = useMemo(() => getDailyChallengeForDate(todayKey), [todayKey]);
+  const dailySnapshot = useMemo(
+    () => getDailyAttemptSnapshot(todayKey, savedSessions),
+    [todayKey, savedSessions]
+  );
 
   const totalPages = Math.max(1, Math.ceil(totalCount / LB_PAGE_SIZE));
 
   const loadBoard = useCallback(async () => {
     setLoading(true);
-    const res = await fetchLeaderboard({
-      symbol: symbolFilter,
-      mode,
-      scenarioId: mode === 'SCENARIO' ? scenarioId : undefined,
-      traderType,
-      window: timeWindow,
-      sort: sortBy,
-      limit: LB_PAGE_SIZE,
-      page,
-    });
+    const res =
+      boardScope === 'DAILY'
+        ? await fetchLeaderboard({
+            mode: 'ALL',
+            traderType,
+            dailyDate: todayKey,
+            sort: sortBy,
+            limit: LB_PAGE_SIZE,
+            page,
+          })
+        : await fetchLeaderboard({
+            symbol: symbolFilter,
+            mode,
+            scenarioId: mode === 'SCENARIO' ? scenarioId : undefined,
+            traderType,
+            window: timeWindow,
+            sort: sortBy,
+            limit: LB_PAGE_SIZE,
+            page,
+          });
     setEntries(res.entries);
     setTotalCount(res.totalCount);
+    if (res.dailyAttemptsCount !== undefined) {
+      setDailyAttemptsCount(res.dailyAttemptsCount);
+    }
     setStorage(res.storage);
     setLoading(false);
-  }, [symbolFilter, mode, scenarioId, traderType, timeWindow, sortBy, page]);
+  }, [boardScope, todayKey, symbolFilter, mode, scenarioId, traderType, timeWindow, sortBy, page]);
 
   useEffect(() => {
     void loadBoard();
@@ -157,6 +192,18 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </div>
 
           <div className="lb-window-pills" role="group" aria-label={tr('榜单周期', 'Time window')}>
+            <button
+              type="button"
+              className={`is-daily ${boardScope === 'DAILY' ? 'active' : ''}`}
+              onClick={() => {
+                setBoardScope('DAILY');
+                setPage(1);
+              }}
+            >
+              <Zap size={11} />
+              <span>{tr('今日挑战', 'Daily')}</span>
+            </button>
+            <span className="lb-window-sep" aria-hidden="true" />
             <Calendar size={12} className="lb-window-icon" />
             {(
               [
@@ -168,8 +215,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               <button
                 key={opt.key}
                 type="button"
-                className={timeWindow === opt.key ? 'active' : ''}
+                className={boardScope === 'GLOBAL' && timeWindow === opt.key ? 'active' : ''}
                 onClick={() => {
+                  setBoardScope('GLOBAL');
                   setTimeWindow(opt.key);
                   setPage(1);
                 }}
@@ -180,88 +228,160 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </div>
         </div>
 
+        {/* Daily Challenge Dedicated Context Strip */}
+        {boardScope === 'DAILY' && (
+          <div className="lb-daily-banner">
+            <div className="lb-daily-banner-info">
+              <div className="lb-daily-banner-top">
+                <span className="lb-daily-tag">
+                  <Zap size={11} />
+                  {tr(
+                    `今日挑战 #${dailyInfo.issueNumber} · ${dailyInfo.dateKey}`,
+                    `DAILY #${dailyInfo.issueNumber} · ${dailyInfo.dateKey}`
+                  )}
+                </span>
+                <span className="lb-daily-asset">
+                  {dailyInfo.symbol} · {tr(`${dailyInfo.durationDays}D 盲测`, `${dailyInfo.durationDays}D BLIND`)}
+                </span>
+                <span className="lb-daily-count">
+                  {tr(
+                    `今日已完赛 ${dailyAttemptsCount} 场 · ${totalCount} 位上榜`,
+                    `${dailyAttemptsCount} runs completed · ${totalCount} ranked`
+                  )}
+                </span>
+              </div>
+              <div className="lb-daily-banner-sub">
+                {tr(
+                  `统一规则（双向 · 滑点 · 等比 100）· 每人每日限 ${DAILY_MAX_ATTEMPTS} 次，榜单自动保留当日最佳成绩`,
+                  `Locked fair rules (Hedge · Slippage · Base 100) · Max ${DAILY_MAX_ATTEMPTS} attempts/day · Best run ranked`
+                )}
+              </div>
+            </div>
+            {onStartDailyChallenge && (
+              <button
+                type="button"
+                className={`lb-daily-play-btn ${
+                  dailySnapshot.attemptsRemaining <= 0 && !dailySnapshot.activeSession ? 'is-done' : ''
+                }`}
+                disabled={dailySnapshot.attemptsRemaining <= 0 && !dailySnapshot.activeSession}
+                onClick={onStartDailyChallenge}
+              >
+                <span>
+                  {dailySnapshot.activeSession
+                    ? tr('继续今日挑战', 'Resume Daily')
+                    : dailySnapshot.attemptsRemaining <= 0
+                      ? tr(`今日 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 已完赛`, `${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} Used`)
+                      : dailySnapshot.attemptsUsed > 0
+                        ? tr(
+                            `再战第 ${dailySnapshot.attemptsUsed + 1}/${DAILY_MAX_ATTEMPTS} 次`,
+                            `Retry ${dailySnapshot.attemptsUsed + 1}/${DAILY_MAX_ATTEMPTS}`
+                          )
+                        : tr('立即参战', 'Play Today')}
+                </span>
+                {(dailySnapshot.activeSession || dailySnapshot.attemptsRemaining > 0) && (
+                  <ArrowRight size={12} />
+                )}
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Filters & Sort Controls */}
         <div className="lb-controls-row">
-          <div className="lb-filter-pills">
-            <button
-              type="button"
-              className={symbolFilter === 'ALL' ? 'active' : ''}
-              onClick={() => {
-                setSymbolFilter('ALL');
-                setScenarioId('');
-                setPage(1);
-              }}
-            >
-              {tr('全标的', 'All Assets')}
-            </button>
-            {ALL_SYMBOLS.map((sym) => (
+          {boardScope === 'GLOBAL' ? (
+            <div className="lb-filter-pills">
               <button
-                key={sym}
                 type="button"
-                className={symbolFilter === sym ? 'active' : ''}
+                className={symbolFilter === 'ALL' ? 'active' : ''}
                 onClick={() => {
-                  setSymbolFilter(sym);
+                  setSymbolFilter('ALL');
                   setScenarioId('');
                   setPage(1);
                 }}
               >
-                {sym}
+                {tr('全标的', 'All Assets')}
               </button>
-            ))}
+              {ALL_SYMBOLS.map((sym) => (
+                <button
+                  key={sym}
+                  type="button"
+                  className={symbolFilter === sym ? 'active' : ''}
+                  onClick={() => {
+                    setSymbolFilter(sym);
+                    setScenarioId('');
+                    setPage(1);
+                  }}
+                >
+                  {sym}
+                </button>
+              ))}
 
-            <span className="lb-filter-sep" />
+              <span className="lb-filter-sep" />
 
-            <button
-              type="button"
-              className={mode === 'ALL' ? 'active' : ''}
-              onClick={() => {
-                setMode('ALL');
-                setPage(1);
-              }}
-            >
-              {tr('全部模式', 'All Modes')}
-            </button>
-            <button
-              type="button"
-              className={mode === 'RANDOM' ? 'active' : ''}
-              onClick={() => {
-                setMode('RANDOM');
-                setPage(1);
-              }}
-            >
-              {tr('随机行情', 'Random')}
-            </button>
-            <button
-              type="button"
-              className={mode === 'SCENARIO' ? 'active' : ''}
-              onClick={() => {
-                setMode('SCENARIO');
-                setPage(1);
-              }}
-            >
-              {tr('经典战役', 'Campaigns')}
-            </button>
-
-            {mode === 'SCENARIO' && (
-              <select
-                className="lb-scenario-select"
-                value={scenarioId}
-                onChange={(e) => {
-                  setScenarioId(e.target.value);
+              <button
+                type="button"
+                className={mode === 'ALL' ? 'active' : ''}
+                onClick={() => {
+                  setMode('ALL');
                   setPage(1);
                 }}
               >
-                <option value="">{tr('全部经典战役', 'All Campaigns')}</option>
-                {SCENARIO_PRESETS.filter(
-                  (p) => symbolFilter === 'ALL' || (p.symbol ?? 'BTCUSDT') === symbolFilter
-                ).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    [{p.symbol ?? 'BTCUSDT'}] {lang === 'en' ? p.titleEn ?? p.title : p.title}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
+                {tr('全部模式', 'All Modes')}
+              </button>
+              <button
+                type="button"
+                className={mode === 'RANDOM' ? 'active' : ''}
+                onClick={() => {
+                  setMode('RANDOM');
+                  setPage(1);
+                }}
+              >
+                {tr('随机行情', 'Random')}
+              </button>
+              <button
+                type="button"
+                className={mode === 'SCENARIO' ? 'active' : ''}
+                onClick={() => {
+                  setMode('SCENARIO');
+                  setPage(1);
+                }}
+              >
+                {tr('经典战役', 'Campaigns')}
+              </button>
+
+              {mode === 'SCENARIO' && (
+                <select
+                  className="lb-scenario-select"
+                  value={scenarioId}
+                  onChange={(e) => {
+                    setScenarioId(e.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="">{tr('全部经典战役', 'All Campaigns')}</option>
+                  {SCENARIO_PRESETS.filter(
+                    (p) => symbolFilter === 'ALL' || (p.symbol ?? 'BTCUSDT') === symbolFilter
+                  ).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      [{p.symbol ?? 'BTCUSDT'}] {lang === 'en' ? p.titleEn ?? p.title : p.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          ) : (
+            <div className="lb-daily-spoiler-note">
+              {dailySnapshot.hasCompletedToday
+                ? tr(
+                    '你已完成今日挑战，已解锁剧本标题与高手录像观摩。',
+                    'Daily run completed — event title & replay spectating unlocked.'
+                  )
+                : tr(
+                    '防剧透保护：完成至少 1 次今日挑战后，解锁事件标题与高手回放观摩。',
+                    'Anti-spoiler active: finish 1 Daily attempt to unlock event title & replays.'
+                  )}
+            </div>
+          )}
 
           <div className="lb-sort-pills">
             <button
@@ -299,10 +419,15 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </div>
           ) : entries.length === 0 ? (
             <div className="table-empty">
-              {tr(
-                `近 ${timeWindow === '7D' ? '7 天' : timeWindow === '30D' ? '30 天' : '6 个月'} 该分类暂无上榜成绩，完成一局训练即可抢占榜首（或切换更长周期查看）！`,
-                `No entries in this category over the last ${timeWindow}. Finish a session to claim #1, or switch to a wider window!`
-              )}
+              {boardScope === 'DAILY'
+                ? tr(
+                    `今日挑战（${dailyInfo.dateKey} · ${dailyInfo.symbol}）虚位以待，立即开打抢占今日榜首！`,
+                    `Today’s Daily Challenge (${dailyInfo.dateKey} · ${dailyInfo.symbol}) has no entries yet — jump in to claim #1!`
+                  )
+                : tr(
+                    `近 ${timeWindow === '7D' ? '7 天' : timeWindow === '30D' ? '30 天' : '6 个月'} 该分类暂无上榜成绩，完成一局训练即可抢占榜首（或切换更长周期查看）！`,
+                    `No entries in this category over the last ${timeWindow}. Finish a session to claim #1, or switch to a wider window!`
+                  )}
             </div>
           ) : (
             <table className="terminal-table lb-table">
@@ -328,10 +453,20 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 {entries.map((item, idx) => {
                   const rank = (page - 1) * LB_PAGE_SIZE + idx + 1;
                   const isMine = highlightSessionId && item.id === highlightSessionId;
-                  const canWatch = Boolean(onSpectateEntry && item.hasReplay);
+                  const hideDailySpoiler = boardScope === 'DAILY' && !dailySnapshot.hasCompletedToday;
+                  const canWatch = Boolean(onSpectateEntry && item.hasReplay && !hideDailySpoiler);
                   const canChallenge = Boolean(
-                    onChallengeEntry && (item.hasReplay || (item.mode === 'SCENARIO' && item.scenarioId))
+                    onChallengeEntry &&
+                      !hideDailySpoiler &&
+                      boardScope !== 'DAILY' &&
+                      (item.hasReplay || (item.mode === 'SCENARIO' && item.scenarioId))
                   );
+                  const displaySessionLabel = hideDailySpoiler
+                    ? tr(
+                        `今日盲测挑战 · ${item.symbol ?? dailyInfo.symbol}`,
+                        `Today’s Blind Challenge · ${item.symbol ?? dailyInfo.symbol}`
+                      )
+                    : localizeSessionName(item.sessionLabel, lang, item.scenarioId);
 
                   return (
                     <tr key={item.id} className={isMine ? 'lb-my-row' : ''}>
@@ -358,16 +493,19 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                       <td>
                         <div className="lb-session-cell">
                           <span className="lb-sym-pill">{item.symbol ?? 'BTCUSDT'}</span>
-                          <span className={`lb-mode-pill ${item.mode.toLowerCase()}`}>
-                            {item.mode === 'SCENARIO'
-                              ? tr('战役', 'CAMP')
-                              : tr('随机', 'RAND')}
-                          </span>
                           <span
-                            className="lb-session-name"
-                            title={localizeSessionName(item.sessionLabel, lang, item.scenarioId)}
+                            className={`lb-mode-pill ${
+                              item.dailyDate ? 'daily' : item.mode.toLowerCase()
+                            }`}
                           >
-                            {localizeSessionName(item.sessionLabel, lang, item.scenarioId)}
+                            {item.dailyDate
+                              ? tr('每日', 'DAILY')
+                              : item.mode === 'SCENARIO'
+                                ? tr('战役', 'CAMP')
+                                : tr('随机', 'RAND')}
+                          </span>
+                          <span className="lb-session-name" title={displaySessionLabel}>
+                            {displaySessionLabel}
                           </span>
                         </div>
                       </td>

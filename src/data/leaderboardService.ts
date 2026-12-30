@@ -23,6 +23,7 @@ export interface LeaderboardEntry {
   totalExecutions: number;
   calmarScore: number;
   submittedAt: number;
+  dailyDate?: string;
   hasReplay?: boolean;
 }
 
@@ -35,6 +36,7 @@ export type LeaderboardStorageSource = 'postgres' | 'redis' | 'memory' | 'local_
 export interface LeaderboardQueryResult {
   entries: LeaderboardEntry[];
   totalCount: number;
+  dailyAttemptsCount?: number;
   storage: LeaderboardStorageSource;
 }
 
@@ -44,6 +46,7 @@ export interface SubmitScorePayload {
   symbol: MarketSymbol;
   mode: 'RANDOM' | 'SCENARIO';
   scenarioId?: string;
+  dailyDate?: string;
   sessionLabel: string;
   durationDays: number;
   returnPct: number;
@@ -62,6 +65,8 @@ export interface SubmitScoreResult {
   error?: string;
   rank?: number;
   totalCount?: number;
+  dailyRank?: number;
+  dailyTotalCount?: number;
   storage?: LeaderboardStorageSource;
   entry?: LeaderboardEntry;
 }
@@ -130,6 +135,7 @@ export async function fetchLeaderboard(params: {
   scenarioId?: string;
   traderType?: LeaderboardTraderFilter;
   window?: LeaderboardWindow;
+  dailyDate?: string;
   sort: LeaderboardSort;
   limit?: number;
   page?: number;
@@ -145,7 +151,8 @@ export async function fetchLeaderboard(params: {
   if (params.symbol && params.symbol !== 'ALL') qs.set('symbol', params.symbol);
   if (params.scenarioId) qs.set('scenarioId', params.scenarioId);
   if (params.traderType && params.traderType !== 'ALL') qs.set('traderType', params.traderType);
-  if (params.window) qs.set('window', params.window);
+  if (params.dailyDate) qs.set('dailyDate', params.dailyDate);
+  else if (params.window) qs.set('window', params.window);
 
   try {
     const resp = await fetch(`/api/leaderboard?${qs.toString()}`);
@@ -157,17 +164,44 @@ export async function fetchLeaderboard(params: {
       ok: boolean;
       entries: LeaderboardEntry[];
       totalCount: number;
+      dailyAttemptsCount?: number;
       storage: 'postgres' | 'redis' | 'memory';
     };
     if (!data.ok) throw new Error('API returned ok=false');
     return {
       entries: data.entries,
       totalCount: data.totalCount,
+      dailyAttemptsCount: data.dailyAttemptsCount,
       storage: data.storage,
     };
   } catch {
     // Local dev preview fallback when running Vite without Vercel Functions
     let list = readLocalEntries();
+    if (params.dailyDate) {
+      const dailyAll = list.filter((e) => e.dailyDate === params.dailyDate);
+      const dailyAttemptsCount = dailyAll.length;
+      const filteredDaily =
+        params.traderType && params.traderType !== 'ALL'
+          ? dailyAll.filter((e) => (e.traderType ?? 'HUMAN') === params.traderType)
+          : dailyAll;
+      const sortedAll = sortEntries(filteredDaily, params.sort);
+      const seen = new Set<string>();
+      const best: LeaderboardEntry[] = [];
+      for (const item of sortedAll) {
+        const key = `${item.username.toLowerCase()}::${item.traderType ?? 'HUMAN'}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          best.push(item);
+        }
+      }
+      const offset = (page - 1) * pageSize;
+      return {
+        entries: best.slice(offset, offset + pageSize),
+        totalCount: best.length,
+        dailyAttemptsCount,
+        storage: 'local_preview',
+      };
+    }
     if (params.traderType && params.traderType !== 'ALL') {
       list = list.filter((e) => (e.traderType ?? 'HUMAN') === params.traderType);
     }
@@ -280,10 +314,35 @@ export async function submitLeaderboardScore(
     const next = sortEntries([...existing, entry], 'return');
     writeLocalEntries(next);
     const rank = next.findIndex((e) => e.id === entry.id) + 1;
+    let dailyRank: number | undefined;
+    let dailyTotalCount: number | undefined;
+    if (entry.dailyDate) {
+      const dailySorted = sortEntries(
+        next.filter((e) => e.dailyDate === entry.dailyDate),
+        'return'
+      );
+      const seen = new Set<string>();
+      const bestDaily: LeaderboardEntry[] = [];
+      for (const item of dailySorted) {
+        const key = `${item.username.toLowerCase()}::${item.traderType ?? 'HUMAN'}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          bestDaily.push(item);
+        }
+      }
+      const myKey = `${entry.username.toLowerCase()}::${entry.traderType ?? 'HUMAN'}`;
+      const idx = bestDaily.findIndex(
+        (e) => `${e.username.toLowerCase()}::${e.traderType ?? 'HUMAN'}` === myKey
+      );
+      dailyRank = idx >= 0 ? idx + 1 : bestDaily.length;
+      dailyTotalCount = bestDaily.length;
+    }
     return {
       ok: true,
       rank,
       totalCount: next.length,
+      dailyRank,
+      dailyTotalCount,
       storage: 'local_preview',
       entry,
     };

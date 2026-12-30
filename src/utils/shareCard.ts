@@ -133,10 +133,12 @@ export function buildShareCopy(input: ShareCardInput): string {
     : `${spec.symbol} · ${cleanTitle}`;
 
   if (lang === 'en') {
-    const headline = session.isBlindReveal
-      ? `🎯 Historical Reveal on ${PRODUCT_NAME}`
-      : `🎯 Market Replay on ${PRODUCT_NAME}`;
-    const hashtag =
+    const headline = session.dailyChallengeDate
+      ? `⚡ Daily Challenge (${session.dailyChallengeDate}) on ${PRODUCT_NAME}`
+      : session.isBlindReveal
+        ? `🎯 Historical Reveal on ${PRODUCT_NAME}`
+        : `🎯 Market Replay on ${PRODUCT_NAME}`;
+    const baseHashtag =
       spec.symbol === 'XAUUSD'
         ? '#TraderTrainer #XAUUSD #Gold'
         : spec.symbol === 'US100'
@@ -146,6 +148,9 @@ export function buildShareCopy(input: ShareCardInput): string {
             : spec.symbol === 'CN50'
               ? '#TraderTrainer #CN50 #ChinaA50'
               : '#TraderTrainer #BTC #CryptoTrading';
+    const hashtag = session.dailyChallengeDate
+      ? `${baseHashtag} #DailyChallenge`
+      : baseHashtag;
     const lines = [
       headline,
       titleWithSymbol,
@@ -160,10 +165,12 @@ export function buildShareCopy(input: ShareCardInput): string {
     return lines.join('\n');
   }
 
-  const headlineZh = session.isBlindReveal
-    ? `🎯 ${PRODUCT_NAME} 历史剧本揭晓`
-    : `🎯 刚在 ${PRODUCT_NAME} 完成一局历史实战`;
-  const hashtagZh =
+  const headlineZh = session.dailyChallengeDate
+    ? `⚡ ${PRODUCT_NAME} 每日挑战（${session.dailyChallengeDate}）`
+    : session.isBlindReveal
+      ? `🎯 ${PRODUCT_NAME} 历史剧本揭晓`
+      : `🎯 刚在 ${PRODUCT_NAME} 完成一局历史实战`;
+  const baseHashtagZh =
     spec.symbol === 'XAUUSD'
       ? '#TraderTrainer #XAUUSD #现货黄金'
       : spec.symbol === 'US100'
@@ -173,6 +180,9 @@ export function buildShareCopy(input: ShareCardInput): string {
           : spec.symbol === 'CN50'
             ? '#TraderTrainer #CN50 #A50 #A股'
             : '#TraderTrainer #BTC #CryptoTrading';
+  const hashtagZh = session.dailyChallengeDate
+    ? `${baseHashtagZh} #每日挑战`
+    : baseHashtagZh;
 
   const lines = [
     headlineZh,

@@ -208,6 +208,10 @@ export interface ReplaySession {
   scenarioId?: string;
   /** Quick Play mystery mode: hides calendar date & event title until settlement reveal */
   isBlindReveal?: boolean;
+  /** Official Daily Challenge UTC date key (YYYY-MM-DD) when launched from Daily Challenge */
+  dailyChallengeDate?: string;
+  /** Attempt ordinal (1..3) for that Daily Challenge day */
+  dailyAttemptNumber?: number;
   symbol: MarketSymbol;
   /** Locks the session to the dataset source it started on so resuming never teleports prices */
   dataSource?: DatasetSource;
