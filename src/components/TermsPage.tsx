@@ -79,15 +79,15 @@ export const TermsPage: React.FC = () => {
           <li>
             <strong>{tr('Free 免费版（$0 / 永久免费）', 'Free ($0 / Forever)')}</strong>
             {tr(
-              '：包含每日 1 次 BTC 历史随机盲测回放、多周期图表与专业画线工具、单局结算与战绩卡分享、本地存档与全球排行榜提交。',
-              ': Includes 1 BTC random historical blind replay per day, multi-timeframe charting & drawing studio, session settlement cards, local storage archives, and leaderboard submissions.'
+              '：包含每个品种每日 1 次历史随机盲测回放、多周期图表与专业画线工具、单局结算与战绩卡分享、本地存档与全球排行榜提交。',
+              ': Includes 1 historical blind replay per market per day, multi-timeframe charting & drawing studio, session settlement cards, local storage archives, and leaderboard submissions.'
             )}
           </li>
           <li>
             <strong>{tr('Pro 创始早鸟月付（$14.9 / 月，享 6 个月；标准价 $29.9 / 月）', 'Pro Founding Early Bird Monthly ($14.9/mo for 6 months; standard $29.9/mo)')}</strong>
             {tr(
-              '：按月度周期自动续费；早鸟期满 6 个月后将提前邮件通知并按届时标准月费续订，您可随时在下一个计费周期开始前取消。',
-              ': Billed monthly on a recurring cycle; after the 6-month founding early-bird period, billing transitions to the standard $29.9/mo rate with advance notice. Cancel anytime before renewal.'
+              '：包含全品种无限次回放、云端存档与数据统计、云端托管 MCP 量化测试接口（随下版本上线）及全量 Pro 权益；按月度周期自动续费，早鸟期满 6 个月后将提前邮件通知并按届时标准月费续订，您可随时在下一个计费周期开始前取消。',
+              ': Includes unlimited multi-asset replays, cloud sync & analytics, cloud-hosted MCP quant testing API (launching next release), and all Pro features. Billed monthly on a recurring cycle; after the 6-month founding early-bird period, billing transitions to the standard $29.9/mo rate with advance notice. Cancel anytime before renewal.'
             )}
           </li>
           <li>

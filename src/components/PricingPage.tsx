@@ -7,7 +7,10 @@ export const PricingPage: React.FC = () => {
   const { tr } = useI18n();
 
   const freeFeatures = [
-    tr('每日 1 次 BTC 历史随机盲测回放（免登录即可体验）', '1 BTC random historical blind replay per day (no signup required)'),
+    tr(
+      '每个品种每日 1 次历史随机盲测回放（BTC / 黄金 / 纳指 / 标普 / A50，免登录即练）',
+      '1 historical blind replay per market per day (BTC / Gold / US100 / US500 / A50, no signup)'
+    ),
     tr('多周期零未来函数图表与专业画线工作室', 'Multi-timeframe zero-lookahead charts & drawing studio'),
     tr('单局复盘结算战绩卡与一键分享', 'Session settlement battle card & 1-click sharing'),
     tr('浏览器本地存档保存与继续复盘', 'Local browser archive saving & session resume'),
@@ -15,7 +18,11 @@ export const PricingPage: React.FC = () => {
   ];
 
   const proFeatures = [
-    tr('无限次多品种历史回放（BTC / 黄金 / 纳指 / 标普 / A50）', 'Unlimited replays across all markets (BTC / Gold / US100 / US500 / A50)'),
+    tr('全品种无限次历史回放（BTC / 黄金 / 纳指 / 标普 / A50，不限每日次数）', 'Unlimited historical replays across all markets (no daily cap)'),
+    tr(
+      '云端托管 MCP / AI 量化接口：直连 AI Agent 自动盲测交易、量化策略回测与 AI 交易教练复盘（下版本上线）',
+      'Cloud-hosted MCP & AI Quant API: connect AI agents for automated blind trading, quant backtesting & AI coach reviews (coming next release)'
+    ),
     tr('无限云端存档与跨设备实时同步', 'Unlimited cloud archives & real-time cross-device sync'),
     tr('历史战绩深度统计面板与策略/情绪标签归因', 'Deep performance analytics dashboard & strategy tag attribution'),
     tr('全量历史高波动事件剧本与自由自定义时间区间复盘', 'Full curated historical campaign library & custom date-range replay'),
