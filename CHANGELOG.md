@@ -2,6 +2,23 @@
 
 All notable changes to **Trader Trainer** will be documented in this file.
 
+## [0.8.3] - 2026-12-30
+
+**Public Pricing, Terms of Service & Privacy Policy Pages (`/pricing`, `/terms`, `/privacy`) & Global Footer Navigation** — Adds standalone bilingual compliance and pricing pages aligned with Waffo Merchant-of-Record review requirements, cleans payment-risk meta wording, and unifies dark terminal TP/SL input styling.
+
+### Added
+- **Standalone Bilingual Public Pages (`/pricing`, `/terms`, `/privacy`)**:
+  - Added a reactive `RootRouter` in `src/main.tsx` with static-route preservation in `I18nContext` so direct visits, refreshes, and live `EN / 中文` toggles work seamlessly across `/pricing`, `/terms`, `/privacy`, and `/admin`.
+  - **`/pricing`**: Side-by-side Free ($0 forever, 1 historical blind replay per market per day) vs Pro (Founding Early Bird Monthly $14.9/mo for 6 months vs $29.9/mo standard, and Founding 6-Month Pass $69 / 180 days one-time, unlimited multi-asset replays, cloud-hosted MCP & AI quant testing API coming next release, unlimited cloud sync, analytics, and replays), Pro-first ordering on mobile viewports, global payment method badges (Visa / Mastercard / Apple Pay / Google Pay / Alipay / WeChat Pay), and concise FAQ.
+  - **`/terms`**: Full Terms of Service & 7-day Refund Policy clearly stating 100% virtual historical market replay & simulated paper trading (no real-money trading, brokerage, or investment advice), Waffo Merchant of Record billing disclosure, cancellation rules, disclaimers, and `hi@tradertrainer.app` support contact.
+  - **`/privacy`**: Complete Privacy Policy detailing local browser storage, voluntary leaderboard submissions, cloud account sync, PII-free telemetry, infrastructure subprocessors (Vercel, Neon Postgres, Resend, Waffo), retention, and data export/deletion rights.
+- **Global Footer Navigation & Meta Cleanup**:
+  - Added clickable `Pricing / 定价`, `Terms / 服务条款`, and `Privacy / 隐私政策` links across the homepage footer (`SessionLauncher.tsx`) and all standalone pages.
+  - Updated `index.html` title, description, and Open Graph copy to emphasize historical market replay, technical charting, and simulated paper trading.
+
+### Fixed
+- **OrderPanel TP/SL Dark Input Styling**: Styled `.tpsl-inputs-box` and `.tpsl-leg-row input[type='number']` to match the dark Swiss-terminal theme cleanly.
+
 ## [0.8.2] - 2026-12-30
 
 **Risk-Based Position Sizing (`Risk%`) & 1-Click Move SL to Breakeven (`BE`)** — Adds FX Replay-inspired risk-first execution workflows directly into the order panel and open-position controls, fully bilingual (`zh`/`en`) and compatible with Indexed Price (Base 100), Hedge Mode, and One-Way Mode.
