@@ -409,7 +409,7 @@ async function tryLoadStaticCampaignDataset(
 
   const isEn = typeof document !== 'undefined' && document.documentElement.lang === 'en';
   onProgress?.(
-    25,
+    14,
     isEn
       ? `Loading ${symbol} real historical bundle (CDN)...`
       : `正在高速加载 ${symbol} 精选历史数据 (静态 CDN)...`
@@ -450,14 +450,61 @@ async function tryLoadStaticCampaignDataset(
     const ct = resp.headers.get('content-type') || '';
     if (!ct.includes('application/json')) return null;
 
-    onProgress?.(
-      70,
-      isEn
-        ? `Unpacking ${symbol} historical bars...`
-        : `正在解析 ${symbol} 多周期历史 K 线...`
-    );
-
-    const payload = (await resp.json()) as StaticCampaignPayload;
+    let payload: StaticCampaignPayload;
+    if (resp.body && typeof resp.body.getReader === 'function') {
+      const reader = resp.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let received = 0;
+      const contentLen = Number(resp.headers.get('content-length') || 0);
+      // ReadableStream yields decompressed bytes; v2 bundles average ~320 KB raw
+      const expectedBytes = contentLen > 200_000 ? contentLen : 330_000;
+      let lastReported = 18;
+      onProgress?.(
+        22,
+        isEn
+          ? `Streaming ${symbol} historical bars...`
+          : `正在流式接收 ${symbol} 历史 K 线...`
+      );
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          received += value.byteLength;
+          const pct = Math.min(86, Math.round(22 + (received / expectedBytes) * 64));
+          if (pct >= lastReported + 4) {
+            lastReported = pct;
+            onProgress?.(
+              pct,
+              isEn
+                ? `Streaming ${symbol} historical bars...`
+                : `正在流式接收 ${symbol} 历史 K 线...`
+            );
+          }
+        }
+      }
+      const total = new Uint8Array(received);
+      let offset = 0;
+      for (const ch of chunks) {
+        total.set(ch, offset);
+        offset += ch.byteLength;
+      }
+      onProgress?.(
+        92,
+        isEn
+          ? `Building ${symbol} multi-timeframe chart...`
+          : `正在构建 ${symbol} 多周期 K 线图...`
+      );
+      payload = JSON.parse(new TextDecoder().decode(total)) as StaticCampaignPayload;
+    } else {
+      onProgress?.(
+        85,
+        isEn
+          ? `Building ${symbol} multi-timeframe chart...`
+          : `正在构建 ${symbol} 多周期 K 线图...`
+      );
+      payload = (await resp.json()) as StaticCampaignPayload;
+    }
     if (!payload || payload.symbol !== symbol || !Array.isArray(payload.m) || payload.m.length < 30) {
       return null;
     }
@@ -1024,9 +1071,18 @@ export async function loadMarketDataset(
         ? 'Loading multi-timeframe pre-warm history (aligned across 1m–1w)...'
         : '正在加载多周期前置历史 K 线 (按时间深度比例对齐)...'
     );
+    let preWarmDone = 0;
     const preWarmEntries = await Promise.all(
       ALL_TIMEFRAMES.map(async (tf) => {
         const bars = await fetchBinancePreWarmTimeframe(tf, streamStartSec);
+        preWarmDone++;
+        const prePct = Math.round(10 + (preWarmDone / ALL_TIMEFRAMES.length) * 20);
+        onProgress?.(
+          prePct,
+          isEn
+            ? `Syncing multi-timeframe history (${preWarmDone}/${ALL_TIMEFRAMES.length})...`
+            : `正在同步多周期前置历史 (${preWarmDone}/${ALL_TIMEFRAMES.length})...`
+        );
         return [tf, bars] as const;
       })
     );
@@ -1048,7 +1104,7 @@ export async function loadMarketDataset(
         dayChunks[i + j] = results[j];
         completed++;
       }
-      const pct = Math.min(96, Math.round(15 + (completed / days.length) * 80));
+      const pct = Math.min(96, Math.round(30 + (completed / days.length) * 66));
       onProgress?.(
         pct,
         isEn

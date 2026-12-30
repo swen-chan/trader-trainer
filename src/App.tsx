@@ -197,6 +197,54 @@ export const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [loadingPct, setLoadingPct] = useState<number>(0);
   const [loadingMsg, setLoadingMsg] = useState<string>('');
+  const loadingTargetPctRef = useRef<number>(0);
+  const loadingFloatPctRef = useRef<number>(0);
+
+  const beginLoadingProgress = useCallback((initialPct: number, msg: string) => {
+    const start = Math.max(2, Math.min(95, initialPct));
+    loadingTargetPctRef.current = start;
+    loadingFloatPctRef.current = start;
+    setLoadingPct(Math.round(start));
+    setLoadingMsg(msg);
+    setIsLoading(true);
+  }, []);
+
+  const reportLoadingProgress = useCallback((pct: number, msg?: string) => {
+    const clamped = Math.max(0, Math.min(100, pct));
+    if (msg) setLoadingMsg(msg);
+    if (clamped >= 100) {
+      loadingTargetPctRef.current = 100;
+      loadingFloatPctRef.current = 100;
+      setLoadingPct(100);
+      return;
+    }
+    if (clamped > loadingTargetPctRef.current) {
+      loadingTargetPctRef.current = clamped;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isLoading) return;
+    const timer = window.setInterval(() => {
+      const target = loadingTargetPctRef.current;
+      let cur = loadingFloatPctRef.current;
+      if (target >= 100) {
+        cur = 100;
+      } else if (cur < target) {
+        // Ease toward real milestone so jumps (e.g. 25% -> 70%) glide smoothly
+        const delta = target - cur;
+        cur = Math.min(target, cur + Math.max(0.8, delta * 0.28));
+      } else if (cur < 93) {
+        // Gentle asymptotic trickle during network I/O so progress never looks frozen
+        const remaining = 93 - cur;
+        cur = Math.min(93, cur + Math.max(0.25, remaining * 0.032));
+      }
+      loadingFloatPctRef.current = cur;
+      const rounded = Math.round(cur);
+      setLoadingPct((prev) => (prev === rounded ? prev : rounded));
+    }, 80);
+    return () => window.clearInterval(timer);
+  }, [isLoading]);
 
   // 3~5s opening warmup fly-through clock (null when finished)
   const [warmupClock, setWarmupClock] = useState<number | null>(null);
@@ -610,17 +658,14 @@ export const App: React.FC = () => {
     const endSec = Math.floor(Date.parse(`${cfg.endDate}T23:59:00Z`) / 1000) + 60;
     const sym = normalizeSymbol(cfg.symbol);
 
-    setIsLoading(true);
-    setLoadingPct(5);
-    setLoadingMsg(tr('正在初始化历史回放区间...', 'Initializing historical replay window...'));
+    beginLoadingProgress(5, tr('正在初始化历史回放区间...', 'Initializing historical replay window...'));
 
     const loadStartMs = performance.now();
     const ds = await loadMarketDataset(
       startSec,
       endSec,
       (pct, msg) => {
-        setLoadingPct(pct);
-        setLoadingMsg(msg);
+        reportLoadingProgress(pct, msg);
       },
       sym
     );
@@ -772,15 +817,12 @@ export const App: React.FC = () => {
 
   const handleResumeSession = async (saved: ReplaySession) => {
     const sym = normalizeSymbol(saved.symbol);
-    setIsLoading(true);
-    setLoadingPct(10);
-    setLoadingMsg(tr('正在恢复历史行情缓存...', 'Restoring cached market data...'));
+    beginLoadingProgress(10, tr('正在恢复历史行情缓存...', 'Restoring cached market data...'));
     let ds = await loadMarketDataset(
       saved.startTime,
       saved.endTime,
       (pct, msg) => {
-        setLoadingPct(pct);
-        setLoadingMsg(msg);
+        reportLoadingProgress(pct, msg);
       },
       sym,
       { forceSynthetic: saved.dataSource === 'SYNTHETIC_FALLBACK' }
@@ -1316,9 +1358,10 @@ export const App: React.FC = () => {
   const handleSpectateLeaderboardEntry = async (entry: LeaderboardEntry) => {
     setShowLeaderboard(false);
     setIsPlaying(false);
-    setIsLoading(true);
-    setLoadingPct(12);
-    setLoadingMsg(tr(`正在拉取 @${entry.username} 的实战录像...`, `Loading @${entry.username}'s replay tape...`));
+    beginLoadingProgress(
+      12,
+      tr(`正在拉取 @${entry.username} 的实战录像...`, `Loading @${entry.username}'s replay tape...`)
+    );
 
     try {
       const fetched = await fetchLeaderboardReplay(entry.id);
@@ -1336,8 +1379,7 @@ export const App: React.FC = () => {
         tape.startTime,
         tape.endTime,
         (pct, msg) => {
-          setLoadingPct(pct);
-          setLoadingMsg(msg);
+          reportLoadingProgress(pct, msg);
         },
         sym,
         { forceSynthetic: tape.dataSource === 'SYNTHETIC_FALLBACK' }
@@ -1450,16 +1492,13 @@ export const App: React.FC = () => {
       return;
     }
 
-    setIsLoading(true);
-    setLoadingPct(12);
-    setLoadingMsg(tr('正在加载你的实战录像行情...', 'Loading market data for your replay...'));
+    beginLoadingProgress(12, tr('正在加载你的实战录像行情...', 'Loading market data for your replay...'));
     try {
       const ds = await loadMarketDataset(
         tape.startTime,
         tape.endTime,
         (pct, msg) => {
-          setLoadingPct(pct);
-          setLoadingMsg(msg);
+          reportLoadingProgress(pct, msg);
         },
         sym,
         { forceSynthetic: tape.dataSource === 'SYNTHETIC_FALLBACK' }
@@ -1496,9 +1535,7 @@ export const App: React.FC = () => {
     let scenarioId = entry.scenarioId;
 
     if (entry.hasReplay) {
-      setIsLoading(true);
-      setLoadingPct(8);
-      setLoadingMsg(tr('正在匹配同款历史行情区间...', 'Matching exact historical market window...'));
+      beginLoadingProgress(8, tr('正在匹配同款历史行情区间...', 'Matching exact historical market window...'));
       const fetched = await fetchLeaderboardReplay(entry.id);
       if (fetched) {
         startDate = new Date(fetched.replayTape.startTime * 1000).toISOString().slice(0, 10);
