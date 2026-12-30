@@ -121,7 +121,7 @@ export function getDailyChallengeForDate(dateKey: string = getTodayDailyKey()): 
 
   const order = buildCycleOrder(n, cycle);
   // Prevent exact back-to-back repeat across cycle boundaries
-  if (posInCycle === 0 && n > 1) {
+  if (posInCycle < 2 && n > 1) {
     const prevOrder = buildCycleOrder(n, cycle - 1);
     if (order[0] === prevOrder[n - 1]) {
       const tmp = order[0];
@@ -274,6 +274,11 @@ export function getDailyAttemptSnapshot(
     bestSessionId,
     completedCount: completedMap.size,
   };
+}
+
+/** Losing an unfinished archive consumes the attempt but never counts as a finish. */
+export function canWatchDailyReplay(snapshot: DailyAttemptSnapshot, isOwn: boolean): boolean {
+  return isOwn || snapshot.hasCompletedToday;
 }
 
 /** Strict unified fair rules applied to every Daily Challenge run */

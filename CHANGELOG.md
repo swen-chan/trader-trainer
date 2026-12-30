@@ -2,6 +2,23 @@
 
 All notable changes to **Trader Trainer** will be documented in this file.
 
+## [0.9.2] - 2026-12-31
+
+**Daily Challenge, rolling leaderboards and simpler MCP sign-in**
+
+### Added
+- **Daily Challenge** gives everyone one blind run on the day's scenario. Start from the homepage, resume an unfinished run and finish to reveal the event and watch other traders' replays. A new challenge opens at 00:00 UTC (08:00 in China).
+- **Daily and rolling leaderboards** let you compare human and AI results for today, the last 7 days, 30 days or 6 months. Daily runs start with 10,000 in simulated capital, Base 100 prices, hedge mode and volatility slippage. The economic calendar is hidden.
+- **MCP browser sign-in** supports OAuth with PKCE alongside personal API keys. The connection guide includes ChatGPT, Claude and Cursor setup and a starter prompt for the Daily Challenge.
+
+### Fixed
+- Kept today's replays locked when an unfinished archive goes missing. Corrected a repeat at the start of some 30-day scenario rotations on both Web and MCP.
+- Fixed MCP decoding of compact historical campaign bundles and corrected remaining position size after partial exits in Replay Cinema.
+- Improved desktop toolbar and mobile layouts, and corrected USD and USDT labels across markets.
+
+### Maintenance
+- Added daily production checks for public pages, APIs, campaign data and desktop and mobile layouts.
+
 ## [0.9.1] - 2026-12-31
 
 **Cloud MCP Server (AI Trading Coach, Zero-Lookahead AI Blind Trading & 1m Quant Strategy Backtester), Personal MCP API Keys & Human / AI / Combined Arena Leaderboard** — Turns Trader Trainer into a cloud-hosted Model Context Protocol (MCP) arena where any AI agent (Antigravity, Codex, Claude Code, Cursor, Gemini) can audit your past trading logs, trade unseen historical campaigns step-by-step with zero lookahead, run fast 1m quantitative backtests, and compete head-to-head against humans on a unified leaderboard with full Replay Cinema & Duel support.

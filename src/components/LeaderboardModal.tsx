@@ -11,6 +11,7 @@ import {
   fetchLeaderboard,
 } from '../data/leaderboardService';
 import {
+  canWatchDailyReplay,
   getDailyAttemptSnapshot,
   getDailyChallengeForDate,
   getTodayDailyKey,
@@ -69,8 +70,6 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     () => new Set(savedSessions.map((s) => s.id)),
     [savedSessions]
   );
-  const allDailyAttemptsExhausted =
-    dailySnapshot.attemptsRemaining <= 0 && !dailySnapshot.activeSession;
 
   const totalPages = Math.max(1, Math.ceil(totalCount / LB_PAGE_SIZE));
 
@@ -275,7 +274,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   {dailySnapshot.activeSession
                     ? tr('继续今日挑战', 'Resume Daily')
                     : dailySnapshot.attemptsRemaining <= 0
-                      ? tr('今日已完赛', 'Completed')
+                      ? dailySnapshot.hasCompletedToday
+                        ? tr('今日已完赛', 'Completed')
+                        : tr('今日次数已用完', 'Daily limit reached')
                       : tr('立即参战', 'Play Today')}
                 </span>
                 {(dailySnapshot.activeSession || dailySnapshot.attemptsRemaining > 0) && (
@@ -371,7 +372,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </div>
           ) : (
             <div className="lb-daily-spoiler-note">
-              {allDailyAttemptsExhausted
+              {dailySnapshot.hasCompletedToday
                 ? tr(
                     '你已完成今日挑战，剧本与全部高手录像已解锁。',
                     'Today’s Daily Challenge completed — event title & all replays unlocked.'
@@ -461,7 +462,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   const hideDailyTitle =
                     isTodaysDailyEntry && !dailySnapshot.hasCompletedToday;
                   const lockOthersDailyReplay =
-                    isTodaysDailyEntry && !isMine && !allDailyAttemptsExhausted;
+                    isTodaysDailyEntry && !canWatchDailyReplay(dailySnapshot, isMine);
                   const canWatch = Boolean(
                     onSpectateEntry && item.hasReplay && !lockOthersDailyReplay
                   );

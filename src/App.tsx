@@ -91,6 +91,7 @@ import {
 } from './data/scenarios';
 import {
   DAILY_CHALLENGE_RULES,
+  canWatchDailyReplay,
   getDailyAttemptSnapshot,
   getDailyChallengeForDate,
   getTodayDailyKey,
@@ -1635,8 +1636,7 @@ export const App: React.FC = () => {
       const isOwn =
         activeSession?.id === entry.id || savedSessions.some((s) => s.id === entry.id);
       const snap = getDailyAttemptSnapshot(todayKey, savedSessions);
-      const allDone = snap.attemptsRemaining <= 0 && !snap.activeSession;
-      if (!isOwn && !allDone) {
+      if (!canWatchDailyReplay(snap, isOwn)) {
         pushToast(
           tr(
             '防剧透护栏：请先完成今日挑战，再观摩他人回放',

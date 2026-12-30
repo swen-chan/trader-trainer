@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   DAILY_CHALLENGE_RULES,
   DAILY_MAX_ATTEMPTS,
+  canWatchDailyReplay,
   formatDailyCountdown,
   getDailyAttemptSnapshot,
   getDailyChallengeForDate,
@@ -70,6 +71,33 @@ describe('Daily Challenge rotation, rules & attempt cap', () => {
     // Next cycle first day must differ from previous cycle last day
     const nextCycleFirst = getDailyChallengeForDate(addUtcDays(startKey, n));
     expect(nextCycleFirst.preset.id).not.toBe(lastCycle1Id);
+  });
+
+  it('applies both sides of a cycle-boundary swap on Web and MCP', () => {
+    // This cycle would otherwise open with the previous cycle's final campaign.
+    const start = '2028-08-24';
+    const previous = getDailyChallengeForDate(addUtcDays(start, -1)).preset.id;
+    const ids = Array.from({ length: SCENARIO_PRESETS.length }, (_, i) => {
+      const day = addUtcDays(start, i);
+      const id = getDailyChallengeForDate(day).preset.id;
+      expect(getServerDailyChallengeForDate(day).id).toBe(id);
+      return id;
+    });
+    expect(ids[0]).not.toBe(previous);
+    expect(new Set(ids).size).toBe(SCENARIO_PRESETS.length);
+  });
+
+  it('keeps other daily replays locked when an unfinished archive disappears', () => {
+    const day = '2026-12-31';
+    recordDailyAttemptStart(day, 'lost');
+    const missing = getDailyAttemptSnapshot(day, []);
+    expect(missing.attemptsRemaining).toBe(0);
+    expect(missing.activeSession).toBeNull();
+    expect(canWatchDailyReplay(missing, false)).toBe(false);
+    expect(canWatchDailyReplay(missing, true)).toBe(true);
+    recordDailyAttemptCompletion(day, 'lost', 0);
+    expect(canWatchDailyReplay(getDailyAttemptSnapshot(day, []), false)).toBe(true);
+    expect(canWatchDailyReplay(getDailyAttemptSnapshot(addUtcDays(day, 1), []), false)).toBe(false);
   });
 
   it('is strictly deterministic for the same UTC date and enforces locked fair rules', () => {

@@ -899,7 +899,9 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 {dailySnapshot.activeSession
                   ? tr('继续今日挑战', 'Resume Daily')
                   : dailySnapshot.attemptsRemaining <= 0
-                    ? tr('今日已完赛', 'Completed Today')
+                    ? dailySnapshot.hasCompletedToday
+                      ? tr('今日已完赛', 'Completed Today')
+                      : tr('今日次数已用完', 'Daily limit reached')
                     : tr('开始今日挑战', 'Play Daily')}
               </span>
               <ArrowRight size={13} />

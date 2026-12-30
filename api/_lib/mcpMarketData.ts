@@ -664,7 +664,7 @@ export function getServerDailyChallengeForDate(
   const cycle = Math.floor(dayIndex / n);
   const posInCycle = ((dayIndex % n) + n) % n;
   const order = buildServerDailyCycleOrder(n, cycle);
-  if (posInCycle === 0 && n > 1) {
+  if (posInCycle < 2 && n > 1) {
     const prevOrder = buildServerDailyCycleOrder(n, cycle - 1);
     if (order[0] === prevOrder[n - 1]) {
       const tmp = order[0];
