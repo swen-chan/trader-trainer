@@ -37,6 +37,7 @@ import {
 } from './components/ChartPane';
 import { DrawingToolbar } from './components/DrawingToolbar';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { McpConnectModal } from './components/McpConnectModal';
 import { MacroInspectorModal } from './components/MacroInspectorModal';
 import { MobileMacroNewsBanners } from './components/MobileMacroNewsBanners';
 import { NewsTickerBar } from './components/NewsTickerBar';
@@ -330,6 +331,7 @@ export const App: React.FC = () => {
   const [dontShowGuideAgain, setDontShowGuideAgain] = useState<boolean>(false);
   const [showLeaderboard, setShowLeaderboard] = useState<boolean>(false);
   const [showAnalytics, setShowAnalytics] = useState<boolean>(false);
+  const [showMcpModal, setShowMcpModal] = useState<boolean>(false);
   const [inspectedMacroAsset, setInspectedMacroAsset] = useState<MacroModalViewId | null>(null);
   const [focusRequest, setFocusRequest] = useState<{ time: number; seq: number } | null>(null);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
@@ -2046,6 +2048,7 @@ export const App: React.FC = () => {
           onDeleteSession={handleDeleteSession}
           onOpenLeaderboard={() => setShowLeaderboard(true)}
           onOpenAnalytics={() => setShowAnalytics(true)}
+          onOpenMcp={() => setShowMcpModal(true)}
         />
         {showAnalytics && (
           <AnalyticsDashboardModal
@@ -2053,6 +2056,7 @@ export const App: React.FC = () => {
             onClose={() => setShowAnalytics(false)}
           />
         )}
+        {showMcpModal && <McpConnectModal onClose={() => setShowMcpModal(false)} />}
         {showLeaderboard && (
           <LeaderboardModal
             onClose={() => setShowLeaderboard(false)}

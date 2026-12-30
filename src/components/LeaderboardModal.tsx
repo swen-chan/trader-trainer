@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Cloud, Play, RefreshCw, ShieldCheck, Swords, Trophy, X } from 'lucide-react';
+import { Bot, ChevronLeft, ChevronRight, Cloud, Play, RefreshCw, ShieldCheck, Swords, Trophy, User, Users, X } from 'lucide-react';
 import {
   LeaderboardEntry,
   LeaderboardModeFilter,
   LeaderboardSort,
   LeaderboardStorageSource,
   LeaderboardSymbolFilter,
+  LeaderboardTraderFilter,
   fetchLeaderboard,
-  submitLeaderboardScore,
 } from '../data/leaderboardService';
 import { TraderHandlePill } from './TraderHandlePill';
 import { SCENARIO_PRESETS } from '../data/scenarios';
@@ -32,6 +32,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   onChallengeEntry,
 }) => {
   const { lang, tr } = useI18n();
+  const [traderType, setTraderType] = useState<LeaderboardTraderFilter>('ALL');
   const [symbolFilter, setSymbolFilter] = useState<LeaderboardSymbolFilter>('ALL');
   const [mode, setMode] = useState<LeaderboardModeFilter>('ALL');
   const [scenarioId, setScenarioId] = useState<string>('');
@@ -50,6 +51,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
       symbol: symbolFilter,
       mode,
       scenarioId: mode === 'SCENARIO' ? scenarioId : undefined,
+      traderType,
       sort: sortBy,
       limit: LB_PAGE_SIZE,
       page,
@@ -58,7 +60,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     setTotalCount(res.totalCount);
     setStorage(res.storage);
     setLoading(false);
-  }, [symbolFilter, mode, scenarioId, sortBy, page]);
+  }, [symbolFilter, mode, scenarioId, traderType, sortBy, page]);
 
   useEffect(() => {
     void loadBoard();
@@ -105,6 +107,49 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               <X size={18} />
             </button>
           </div>
+        </div>
+
+        {/* Human / AI / Combined Arena Switcher */}
+        <div className="lb-trader-tabs" role="tablist" aria-label={tr('榜单类型', 'Leaderboard category')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={traderType === 'ALL'}
+            className={traderType === 'ALL' ? 'active' : ''}
+            onClick={() => {
+              setTraderType('ALL');
+              setPage(1);
+            }}
+          >
+            <Users size={13} />
+            <span>{tr('综合总榜 (人类 + AI)', 'Combined (All)')}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={traderType === 'HUMAN'}
+            className={traderType === 'HUMAN' ? 'active' : ''}
+            onClick={() => {
+              setTraderType('HUMAN');
+              setPage(1);
+            }}
+          >
+            <User size={13} />
+            <span>{tr('人类交易员榜', 'Human Traders')}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={traderType === 'AI'}
+            className={`is-ai ${traderType === 'AI' ? 'active' : ''}`}
+            onClick={() => {
+              setTraderType('AI');
+              setPage(1);
+            }}
+          >
+            <Bot size={13} />
+            <span>{tr('AI Agent 竞技榜', 'AI Arena')}</span>
+          </button>
         </div>
 
         {/* Filters & Sort Controls */}
@@ -268,8 +313,19 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                         </span>
                       </td>
                       <td>
-                        <strong className="lb-username">{item.username}</strong>
-                        {isMine && <span className="lb-mine-tag">{tr('本局', 'YOU')}</span>}
+                        <div className="lb-trader-cell">
+                          {item.traderType === 'AI' && (
+                            <span
+                              className="lb-ai-badge"
+                              title={item.aiModel ? `AI Agent · ${item.aiModel}` : 'AI Agent (MCP)'}
+                            >
+                              <Bot size={10} />
+                              <span>{item.aiModel || 'AI'}</span>
+                            </span>
+                          )}
+                          <strong className="lb-username">{item.username}</strong>
+                          {isMine && <span className="lb-mine-tag">{tr('本局', 'YOU')}</span>}
+                        </div>
                       </td>
                       <td>
                         <div className="lb-session-cell">

@@ -190,3 +190,64 @@ export async function deleteCloudArchive(id: string): Promise<boolean> {
     return false;
   }
 }
+
+export interface ApiKeyInfo {
+  id: string;
+  label: string;
+  keyPrefix: string;
+  lastUsedAt: number | null;
+  createdAt: number;
+}
+
+export async function fetchApiKeys(): Promise<ApiKeyInfo[]> {
+  try {
+    const resp = await fetch('/api/auth?action=api-keys', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!resp.ok) return [];
+    const ct = resp.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return [];
+    const json = (await resp.json()) as { keys?: ApiKeyInfo[] };
+    return Array.isArray(json.keys) ? json.keys : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function createApiKey(
+  label: string
+): Promise<{ ok: boolean; apiKey?: string; key?: ApiKeyInfo; error?: string }> {
+  try {
+    const resp = await fetch('/api/auth?action=api-keys', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label }),
+    });
+    const json = (await resp.json().catch(() => ({}))) as {
+      ok?: boolean;
+      apiKey?: string;
+      key?: ApiKeyInfo;
+      error?: string;
+    };
+    if (!resp.ok || !json.ok || !json.apiKey) {
+      return { ok: false, error: json.error || `HTTP ${resp.status}` };
+    }
+    return { ok: true, apiKey: json.apiKey, key: json.key };
+  } catch {
+    return { ok: false, error: 'Network error' };
+  }
+}
+
+export async function revokeApiKey(id: string): Promise<boolean> {
+  try {
+    const resp = await fetch(`/api/auth?action=api-keys&id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}

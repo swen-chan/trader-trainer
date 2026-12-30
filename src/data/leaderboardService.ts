@@ -1,9 +1,14 @@
 import { MarketSymbol } from '../types/trading';
 import { ReplayTape } from '../utils/replayTape';
 
+export type LeaderboardTraderType = 'HUMAN' | 'AI';
+export type LeaderboardTraderFilter = 'ALL' | 'HUMAN' | 'AI';
+
 export interface LeaderboardEntry {
   id: string;
   username: string;
+  traderType?: LeaderboardTraderType;
+  aiModel?: string;
   symbol?: MarketSymbol;
   mode: 'RANDOM' | 'SCENARIO';
   scenarioId?: string;
@@ -122,6 +127,7 @@ export async function fetchLeaderboard(params: {
   symbol?: LeaderboardSymbolFilter;
   mode: LeaderboardModeFilter;
   scenarioId?: string;
+  traderType?: LeaderboardTraderFilter;
   sort: LeaderboardSort;
   limit?: number;
   page?: number;
@@ -136,6 +142,7 @@ export async function fetchLeaderboard(params: {
   });
   if (params.symbol && params.symbol !== 'ALL') qs.set('symbol', params.symbol);
   if (params.scenarioId) qs.set('scenarioId', params.scenarioId);
+  if (params.traderType && params.traderType !== 'ALL') qs.set('traderType', params.traderType);
 
   try {
     const resp = await fetch(`/api/leaderboard?${qs.toString()}`);
@@ -158,6 +165,9 @@ export async function fetchLeaderboard(params: {
   } catch {
     // Local dev preview fallback when running Vite without Vercel Functions
     let list = readLocalEntries();
+    if (params.traderType && params.traderType !== 'ALL') {
+      list = list.filter((e) => (e.traderType ?? 'HUMAN') === params.traderType);
+    }
     if (params.symbol && params.symbol !== 'ALL') {
       list = list.filter((e) => (e.symbol ?? 'BTCUSDT') === params.symbol);
     }

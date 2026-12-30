@@ -35,17 +35,32 @@ interface StoredOtp {
   createdAt: number;
 }
 
+export interface ApiKeyInfo {
+  id: string;
+  label: string;
+  keyPrefix: string;
+  lastUsedAt: number | null;
+  createdAt: number;
+}
+
+interface StoredApiKey extends ApiKeyInfo {
+  userId: string;
+  keyHash: string;
+}
+
 export const SESSION_COOKIE_NAME = 'tt_session';
 const OAUTH_STATE_COOKIE_NAME = 'tt_oauth_state';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const OTP_MAX_ATTEMPTS = 5;
 const OTP_COOLDOWN_MS = 45 * 1000;
+const MAX_API_KEYS_PER_USER = 5;
 
 // Ephemeral in-memory fallback (for local dev without DATABASE_URL & Vitest unit tests)
 const memUsers = new Map<string, StoredUser>();
 const memSessions = new Map<string, StoredSession>();
 const memOtps: StoredOtp[] = [];
+const memApiKeys = new Map<string, StoredApiKey>();
 const otpEmailLastSent = new Map<string, number>();
 const otpIpRateWindow = new Map<string, { count: number; resetAt: number }>();
 
@@ -55,6 +70,7 @@ export function resetAuthMemoryStoreForTests(): void {
   memUsers.clear();
   memSessions.clear();
   memOtps.length = 0;
+  memApiKeys.clear();
   otpEmailLastSent.clear();
   otpIpRateWindow.clear();
 }
@@ -121,6 +137,20 @@ export async function ensureAuthTables(sql: NeonQueryFunction<false, false>): Pr
   `;
   await sql`
     CREATE INDEX IF NOT EXISTS idx_auth_otps_email_created ON auth_otps (email, created_at DESC)
+  `;
+  await sql`
+    CREATE TABLE IF NOT EXISTS api_keys (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      label TEXT NOT NULL,
+      key_prefix TEXT NOT NULL,
+      key_hash TEXT UNIQUE NOT NULL,
+      last_used_at BIGINT,
+      created_at BIGINT NOT NULL
+    )
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys (user_id, created_at DESC)
   `;
   pgAuthReady = true;
 }
@@ -414,6 +444,64 @@ export async function resolveAuthenticatedUser(req: Request): Promise<AuthUser |
   return user ? storedToAuthUser(user) : null;
 }
 
+/**
+ * Resolves the signed-in user from an `Authorization: Bearer tt_live_...` header
+ * (or `?apiKey=tt_live_...` fallback for clients that cannot send custom headers).
+ */
+export async function resolveUserFromApiKey(req: Request): Promise<AuthUser | null> {
+  const authHeader = (req.headers.get('authorization') || '').trim();
+  let rawKey = '';
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    rawKey = authHeader.slice(7).trim();
+  } else {
+    const xKey = (req.headers.get('x-api-key') || '').trim();
+    if (xKey) {
+      rawKey = xKey;
+    } else {
+      try {
+        const u = new URL(req.url);
+        rawKey = (u.searchParams.get('apiKey') || '').trim();
+      } catch {
+        rawKey = '';
+      }
+    }
+  }
+  if (!rawKey || !rawKey.startsWith('tt_live_') || rawKey.length < 32) return null;
+
+  const keyHash = await sha256Hex(rawKey);
+  const now = Date.now();
+  const sql = getAuthPostgresSql();
+  if (sql) {
+    await ensureAuthTables(sql);
+    const rows = (await sql`
+      SELECT u.*, k.id AS api_key_id
+      FROM api_keys k
+      JOIN users u ON u.id = k.user_id
+      WHERE k.key_hash = ${keyHash}
+      LIMIT 1
+    `) as Record<string, unknown>[];
+    if (rows.length === 0) return null;
+    const keyId = String(rows[0].api_key_id);
+    // Fire-and-forget last_used_at update
+    void sql`UPDATE api_keys SET last_used_at = ${now} WHERE id = ${keyId}`.catch(() => {});
+    return rowToAuthUser(rows[0]);
+  }
+
+  for (const k of memApiKeys.values()) {
+    if (k.keyHash === keyHash) {
+      k.lastUsedAt = now;
+      const u = memUsers.get(k.userId);
+      return u ? storedToAuthUser(u) : null;
+    }
+  }
+  return null;
+}
+
+function sanitizeKeyLabel(raw: string): string {
+  const cleaned = raw.replace(/[\r\n\t<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 32);
+  return cleaned || 'MCP Client';
+}
+
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Headers): Response {
   const headers = extraHeaders ? new Headers(extraHeaders) : new Headers();
   headers.set('Content-Type', 'application/json; charset=utf-8');
@@ -454,6 +542,40 @@ export async function GET(req: Request): Promise<Response> {
             }
           : {}),
       });
+    }
+
+    if (action === 'api-keys') {
+      const user = await resolveAuthenticatedUser(req);
+      if (!user) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const sql = getAuthPostgresSql();
+      if (sql) {
+        await ensureAuthTables(sql);
+        const rows = (await sql`
+          SELECT id, label, key_prefix, last_used_at, created_at
+          FROM api_keys
+          WHERE user_id = ${user.id}
+          ORDER BY created_at DESC
+        `) as Record<string, unknown>[];
+        const keys: ApiKeyInfo[] = rows.map((r) => ({
+          id: String(r.id),
+          label: String(r.label),
+          keyPrefix: String(r.key_prefix),
+          lastUsedAt: r.last_used_at ? Number(r.last_used_at) : null,
+          createdAt: Number(r.created_at),
+        }));
+        return jsonResponse({ ok: true, keys });
+      }
+      const keys: ApiKeyInfo[] = Array.from(memApiKeys.values())
+        .filter((k) => k.userId === user.id)
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(({ id, label, keyPrefix, lastUsedAt, createdAt }) => ({
+          id,
+          label,
+          keyPrefix,
+          lastUsedAt,
+          createdAt,
+        }));
+      return jsonResponse({ ok: true, keys });
     }
 
     if (action === 'google-start') {
@@ -586,6 +708,61 @@ export async function POST(req: Request): Promise<Response> {
   const action = (url.searchParams.get('action') || '').toLowerCase();
 
   try {
+    if (action === 'api-keys') {
+      const user = await resolveAuthenticatedUser(req);
+      if (!user) return jsonResponse({ error: 'Unauthorized' }, 401);
+      const body = (await req.json().catch(() => ({}))) as { label?: string };
+      const label = sanitizeKeyLabel(String(body.label || ''));
+      const rawKey = `tt_live_${randomHex(24)}`;
+      const keyPrefix = `${rawKey.slice(0, 14)}…`;
+      const keyHash = await sha256Hex(rawKey);
+      const id = `key_${randomHex(8)}`;
+      const now = Date.now();
+
+      const sql = getAuthPostgresSql();
+      if (sql) {
+        await ensureAuthTables(sql);
+        const countRows = (await sql`
+          SELECT COUNT(*)::int AS cnt FROM api_keys WHERE user_id = ${user.id}
+        `) as Record<string, unknown>[];
+        if (Number(countRows[0]?.cnt ?? 0) >= MAX_API_KEYS_PER_USER) {
+          return jsonResponse(
+            { error: `Maximum ${MAX_API_KEYS_PER_USER} active API keys per account. Revoke an old key first.` },
+            400
+          );
+        }
+        await sql`
+          INSERT INTO api_keys (id, user_id, label, key_prefix, key_hash, last_used_at, created_at)
+          VALUES (${id}, ${user.id}, ${label}, ${keyPrefix}, ${keyHash}, ${null}, ${now})
+        `;
+      } else {
+        const existingCount = Array.from(memApiKeys.values()).filter(
+          (k) => k.userId === user.id
+        ).length;
+        if (existingCount >= MAX_API_KEYS_PER_USER) {
+          return jsonResponse(
+            { error: `Maximum ${MAX_API_KEYS_PER_USER} active API keys per account. Revoke an old key first.` },
+            400
+          );
+        }
+        memApiKeys.set(id, {
+          id,
+          userId: user.id,
+          label,
+          keyPrefix,
+          keyHash,
+          lastUsedAt: null,
+          createdAt: now,
+        });
+      }
+
+      return jsonResponse({
+        ok: true,
+        apiKey: rawKey,
+        key: { id, label, keyPrefix, lastUsedAt: null, createdAt: now },
+      });
+    }
+
     if (action === 'logout') {
       const cookies = parseCookies(req);
       await revokeSessionToken(cookies[SESSION_COOKIE_NAME] || '');
@@ -813,6 +990,41 @@ export async function PATCH(req: Request): Promise<Response> {
     return jsonResponse({ error: 'User not found' }, 404);
   } catch (err) {
     console.error('[auth] PATCH error:', err);
+    return jsonResponse({ error: 'Internal auth error' }, 500);
+  }
+}
+
+export async function DELETE(req: Request): Promise<Response> {
+  if (!isAllowedSameOrigin(req)) {
+    return jsonResponse({ error: 'Forbidden origin' }, 403);
+  }
+
+  const url = new URL(req.url);
+  const action = (url.searchParams.get('action') || '').toLowerCase();
+  if (action !== 'api-keys') {
+    return jsonResponse({ error: 'Unknown action' }, 400);
+  }
+
+  try {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) return jsonResponse({ error: 'Unauthorized' }, 401);
+    const id = (url.searchParams.get('id') || '').trim();
+    if (!id) return jsonResponse({ error: 'Missing key id' }, 400);
+
+    const sql = getAuthPostgresSql();
+    if (sql) {
+      await ensureAuthTables(sql);
+      await sql`DELETE FROM api_keys WHERE id = ${id} AND user_id = ${user.id}`;
+      return jsonResponse({ ok: true, deletedId: id });
+    }
+
+    const found = memApiKeys.get(id);
+    if (found && found.userId === user.id) {
+      memApiKeys.delete(id);
+    }
+    return jsonResponse({ ok: true, deletedId: id });
+  } catch (err) {
+    console.error('[auth] DELETE error:', err);
     return jsonResponse({ error: 'Internal auth error' }, 500);
   }
 }

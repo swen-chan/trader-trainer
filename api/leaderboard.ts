@@ -6,10 +6,13 @@ import { NeonQueryFunction, neon } from '@neondatabase/serverless';
 // Priority 3: Ephemeral in-memory fallback when running locally or before DB linking
 
 export type LeaderboardSymbol = 'BTCUSDT' | 'XAUUSD' | 'US100' | 'US500' | 'CN50';
+export type LeaderboardTraderType = 'HUMAN' | 'AI';
 
 export interface LeaderboardEntry {
   id: string; // sessionId (deduplicates resubmissions of the same run)
   username: string;
+  traderType?: LeaderboardTraderType;
+  aiModel?: string;
   symbol: LeaderboardSymbol;
   mode: 'RANDOM' | 'SCENARIO';
   scenarioId?: string;
@@ -92,6 +95,12 @@ const memoryRateLimits = new Map<string, { count: number; resetAt: number }>();
 
 let pgTableReady = false;
 
+export function resetLeaderboardMemoryStoreForTests(): void {
+  memoryStore.clear();
+  memoryReplayStore.clear();
+  memoryRateLimits.clear();
+}
+
 async function ensurePgTable(sql: NeonQueryFunction<false, false>): Promise<void> {
   if (pgTableReady) return;
   await sql`
@@ -121,7 +130,16 @@ async function ensurePgTable(sql: NeonQueryFunction<false, false>): Promise<void
     ALTER TABLE leaderboard_entries ADD COLUMN IF NOT EXISTS replay_tape JSONB
   `;
   await sql`
+    ALTER TABLE leaderboard_entries ADD COLUMN IF NOT EXISTS trader_type TEXT NOT NULL DEFAULT 'HUMAN'
+  `;
+  await sql`
+    ALTER TABLE leaderboard_entries ADD COLUMN IF NOT EXISTS ai_model TEXT
+  `;
+  await sql`
     CREATE INDEX IF NOT EXISTS idx_lb_symbol ON leaderboard_entries (symbol)
+  `;
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_lb_trader_type ON leaderboard_entries (trader_type)
   `;
   await sql`
     CREATE INDEX IF NOT EXISTS idx_lb_return_pct ON leaderboard_entries (return_pct DESC)
@@ -151,10 +169,16 @@ function normalizeLbSymbol(raw: unknown): LeaderboardSymbol {
   return 'BTCUSDT';
 }
 
+function normalizeTraderType(raw: unknown): LeaderboardTraderType {
+  return String(raw || '').toUpperCase() === 'AI' ? 'AI' : 'HUMAN';
+}
+
 function mapPgRow(r: Record<string, unknown>): LeaderboardEntry {
   return {
     id: String(r.id),
     username: String(r.username),
+    traderType: normalizeTraderType(r.trader_type),
+    aiModel: r.ai_model ? String(r.ai_model) : undefined,
     symbol: normalizeLbSymbol(r.symbol),
     mode: r.mode === 'SCENARIO' ? 'SCENARIO' : 'RANDOM',
     scenarioId: r.scenario_id ? String(r.scenario_id) : undefined,
@@ -210,6 +234,7 @@ async function queryEntries(params: {
   symbol: string;
   mode: string;
   scenarioId: string;
+  traderType: string;
   sortBy: string;
   limit: number;
   offset: number;
@@ -222,6 +247,8 @@ async function queryEntries(params: {
     params.symbol === 'CN50'
       ? params.symbol
       : null;
+  const traderTypeFilter =
+    params.traderType === 'HUMAN' || params.traderType === 'AI' ? params.traderType : null;
 
   const pgUrl = getPostgresUrl();
   if (pgUrl) {
@@ -238,13 +265,14 @@ async function queryEntries(params: {
       WHERE (${symFilter}::text IS NULL OR symbol = ${symFilter})
         AND (${modeFilter}::text IS NULL OR mode = ${modeFilter})
         AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
+        AND (${traderTypeFilter}::text IS NULL OR trader_type = ${traderTypeFilter})
     `) as Record<string, unknown>[];
 
     const rows = (
       params.sortBy === 'calmar'
         ? await sql`
             SELECT
-              id, username, symbol, mode, scenario_id, session_label, duration_days,
+              id, username, trader_type, ai_model, symbol, mode, scenario_id, session_label, duration_days,
               return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
               closed_trade_count, total_executions, calmar_score, submitted_at,
               (replay_tape IS NOT NULL) AS has_replay
@@ -252,13 +280,14 @@ async function queryEntries(params: {
             WHERE (${symFilter}::text IS NULL OR symbol = ${symFilter})
               AND (${modeFilter}::text IS NULL OR mode = ${modeFilter})
               AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
+              AND (${traderTypeFilter}::text IS NULL OR trader_type = ${traderTypeFilter})
             ORDER BY calmar_score DESC, return_pct DESC
             LIMIT ${params.limit}
             OFFSET ${params.offset}
           `
         : await sql`
             SELECT
-              id, username, symbol, mode, scenario_id, session_label, duration_days,
+              id, username, trader_type, ai_model, symbol, mode, scenario_id, session_label, duration_days,
               return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
               closed_trade_count, total_executions, calmar_score, submitted_at,
               (replay_tape IS NOT NULL) AS has_replay
@@ -266,6 +295,7 @@ async function queryEntries(params: {
             WHERE (${symFilter}::text IS NULL OR symbol = ${symFilter})
               AND (${modeFilter}::text IS NULL OR mode = ${modeFilter})
               AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
+              AND (${traderTypeFilter}::text IS NULL OR trader_type = ${traderTypeFilter})
             ORDER BY return_pct DESC, max_drawdown_pct ASC
             LIMIT ${params.limit}
             OFFSET ${params.offset}
@@ -292,6 +322,7 @@ async function queryEntries(params: {
           const parsed = JSON.parse(raw) as Partial<LeaderboardEntry>;
           all.push({
             ...(parsed as LeaderboardEntry),
+            traderType: normalizeTraderType(parsed.traderType),
             symbol: normalizeLbSymbol(parsed.symbol),
           });
         } catch {
@@ -306,6 +337,9 @@ async function queryEntries(params: {
   let filtered = all;
   if (symFilter) {
     filtered = filtered.filter((e) => normalizeLbSymbol(e.symbol) === symFilter);
+  }
+  if (traderTypeFilter) {
+    filtered = filtered.filter((e) => normalizeTraderType(e.traderType) === traderTypeFilter);
   }
   if (params.mode === 'RANDOM') {
     filtered = filtered.filter((e) => e.mode === 'RANDOM');
@@ -332,7 +366,7 @@ async function queryReplayTape(
     await ensurePgTable(sql);
     const rows = (await sql`
       SELECT
-        id, username, symbol, mode, scenario_id, session_label, duration_days,
+        id, username, trader_type, ai_model, symbol, mode, scenario_id, session_label, duration_days,
         return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
         closed_trade_count, total_executions, calmar_score, submitted_at,
         (replay_tape IS NOT NULL) AS has_replay,
@@ -358,10 +392,28 @@ async function queryReplayTape(
   return null;
 }
 
+export async function upsertLeaderboardEntryFromServer(
+  entry: LeaderboardEntry,
+  replayTape?: StoredReplayTape | null
+): Promise<{ rank: number; totalCount: number; storage: BackendStorageKind }> {
+  return upsertEntry(entry, replayTape);
+}
+
 async function upsertEntry(
   entry: LeaderboardEntry,
   replayTape?: StoredReplayTape | null
 ): Promise<{ rank: number; totalCount: number; storage: BackendStorageKind }> {
+  const normalizedTraderType = normalizeTraderType(entry.traderType);
+  const cleanAiModel =
+    normalizedTraderType === 'AI' && entry.aiModel
+      ? entry.aiModel.replace(/[<>&"'`]/g, '').trim().slice(0, 32)
+      : null;
+  const fullEntry: LeaderboardEntry = {
+    ...entry,
+    traderType: normalizedTraderType,
+    aiModel: cleanAiModel ?? undefined,
+  };
+
   const pgUrl = getPostgresUrl();
   if (pgUrl) {
     const sql = neon(pgUrl);
@@ -370,18 +422,20 @@ async function upsertEntry(
 
     await sql`
       INSERT INTO leaderboard_entries (
-        id, username, symbol, mode, scenario_id, session_label, duration_days,
+        id, username, trader_type, ai_model, symbol, mode, scenario_id, session_label, duration_days,
         return_pct, net_pnl, max_drawdown_pct, win_rate_pct, payoff_ratio,
         closed_trade_count, total_executions, calmar_score, submitted_at, replay_tape
       ) VALUES (
-        ${entry.id}, ${entry.username}, ${entry.symbol}, ${entry.mode}, ${entry.scenarioId ?? null},
-        ${entry.sessionLabel}, ${entry.durationDays}, ${entry.returnPct}, ${entry.netPnl},
-        ${entry.maxDrawdownPct}, ${entry.winRatePct}, ${entry.payoffRatio},
-        ${entry.closedTradeCount}, ${entry.totalExecutions}, ${entry.calmarScore},
-        ${entry.submittedAt}, ${tapeJson}::jsonb
+        ${fullEntry.id}, ${fullEntry.username}, ${normalizedTraderType}, ${cleanAiModel}, ${fullEntry.symbol}, ${fullEntry.mode}, ${fullEntry.scenarioId ?? null},
+        ${fullEntry.sessionLabel}, ${fullEntry.durationDays}, ${fullEntry.returnPct}, ${fullEntry.netPnl},
+        ${fullEntry.maxDrawdownPct}, ${fullEntry.winRatePct}, ${fullEntry.payoffRatio},
+        ${fullEntry.closedTradeCount}, ${fullEntry.totalExecutions}, ${fullEntry.calmarScore},
+        ${fullEntry.submittedAt}, ${tapeJson}::jsonb
       )
       ON CONFLICT (id) DO UPDATE SET
         username = EXCLUDED.username,
+        trader_type = EXCLUDED.trader_type,
+        ai_model = COALESCE(EXCLUDED.ai_model, leaderboard_entries.ai_model),
         symbol = EXCLUDED.symbol,
         session_label = EXCLUDED.session_label,
         return_pct = EXCLUDED.return_pct,
@@ -398,8 +452,8 @@ async function upsertEntry(
 
     const rankRows = (await sql`
       SELECT
-        (SELECT COUNT(*)::int FROM leaderboard_entries WHERE return_pct > ${entry.returnPct}) + 1 AS rank,
-        (SELECT COUNT(*)::int FROM leaderboard_entries) AS total
+        (SELECT COUNT(*)::int FROM leaderboard_entries WHERE trader_type = ${normalizedTraderType} AND return_pct > ${fullEntry.returnPct}) + 1 AS rank,
+        (SELECT COUNT(*)::int FROM leaderboard_entries WHERE trader_type = ${normalizedTraderType}) AS total
     `) as Record<string, unknown>[];
 
     // Prevent unbounded free-tier table growth if spammed: prune lowest-return tail above cap
@@ -424,7 +478,7 @@ async function upsertEntry(
 
   const redis = getRedisCreds();
   if (redis) {
-    await redisCommand(redis, ['HSET', HASH_KEY, entry.id, JSON.stringify(entry)]);
+    await redisCommand(redis, ['HSET', HASH_KEY, fullEntry.id, JSON.stringify(fullEntry)]);
     const count = await redisCommand<number>(redis, ['HLEN', HASH_KEY]);
     const rawList = await redisCommand<string[]>(redis, ['HVALS', HASH_KEY]);
     const all: LeaderboardEntry[] = [];
@@ -444,16 +498,22 @@ async function upsertEntry(
         await redisCommand(redis, ['HDEL', HASH_KEY, ...toRemove]);
       }
     }
-    const rank = sorted.findIndex((e) => e.id === entry.id) + 1;
+    const rank = sorted.findIndex((e) => e.id === fullEntry.id) + 1;
     return { rank: rank > 0 ? rank : sorted.length, totalCount: sorted.length, storage: 'redis' };
   }
 
-  memoryStore.set(entry.id, { ...entry, hasReplay: Boolean(replayTape || memoryReplayStore.has(entry.id)) });
+  memoryStore.set(fullEntry.id, {
+    ...fullEntry,
+    hasReplay: Boolean(replayTape || memoryReplayStore.has(fullEntry.id)),
+  });
   if (replayTape) {
-    memoryReplayStore.set(entry.id, replayTape);
+    memoryReplayStore.set(fullEntry.id, replayTape);
   }
-  const sorted = sortEntries(Array.from(memoryStore.values()), 'return');
-  const rank = sorted.findIndex((e) => e.id === entry.id) + 1;
+  const sameBucket = Array.from(memoryStore.values()).filter(
+    (e) => normalizeTraderType(e.traderType) === normalizedTraderType
+  );
+  const sorted = sortEntries(sameBucket, 'return');
+  const rank = sorted.findIndex((e) => e.id === fullEntry.id) + 1;
   return { rank: rank > 0 ? rank : sorted.length, totalCount: sorted.length, storage: 'memory' };
 }
 
@@ -745,12 +805,21 @@ export async function GET(request: Request): Promise<Response> {
     const symbol = (url.searchParams.get('symbol') || 'ALL').toUpperCase();
     const mode = url.searchParams.get('mode') || 'ALL';
     const scenarioId = url.searchParams.get('scenarioId') || '';
+    const traderType = (url.searchParams.get('traderType') || 'ALL').toUpperCase();
     const sortBy = url.searchParams.get('sort') || 'return';
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 50));
     const page = Math.max(1, Math.floor(Number(url.searchParams.get('page')) || 1));
     const offset = (page - 1) * limit;
 
-    const result = await queryEntries({ symbol, mode, scenarioId, sortBy, limit, offset });
+    const result = await queryEntries({
+      symbol,
+      mode,
+      scenarioId,
+      traderType,
+      sortBy,
+      limit,
+      offset,
+    });
     return jsonResponse({
       ok: true,
       storage: result.storage,
@@ -836,6 +905,7 @@ export async function POST(request: Request): Promise<Response> {
     const entry: LeaderboardEntry = {
       id,
       username,
+      traderType: 'HUMAN',
       symbol,
       mode,
       scenarioId,

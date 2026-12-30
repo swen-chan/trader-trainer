@@ -148,6 +148,95 @@ function normalizeArchiveInput(raw: unknown): StoredArchiveRow | null {
   };
 }
 
+export async function listCloudArchivesForUser(userId: string): Promise<ArchivePayload[]> {
+  const sql = getAuthPostgresSql();
+  if (sql) {
+    await ensureArchiveTable(sql);
+    const rows = (await sql`
+      SELECT payload_json
+      FROM cloud_archives
+      WHERE user_id = ${userId}
+      ORDER BY updated_at DESC
+      LIMIT ${MAX_ARCHIVES_PER_USER}
+    `) as { payload_json: ArchivePayload }[];
+    return rows.map((r) => r.payload_json);
+  }
+  const userMap = memArchives.get(userId);
+  return userMap
+    ? Array.from(userMap.values())
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .map((r) => r.payload)
+    : [];
+}
+
+export async function getCloudArchiveForUser(
+  userId: string,
+  sessionId: string
+): Promise<ArchivePayload | null> {
+  const sql = getAuthPostgresSql();
+  if (sql) {
+    await ensureArchiveTable(sql);
+    const rows = (await sql`
+      SELECT payload_json
+      FROM cloud_archives
+      WHERE user_id = ${userId} AND session_id = ${sessionId}
+      LIMIT 1
+    `) as { payload_json: ArchivePayload }[];
+    return rows.length > 0 ? rows[0].payload_json : null;
+  }
+  return memArchives.get(userId)?.get(sessionId)?.payload ?? null;
+}
+
+export async function saveCloudArchiveForUser(
+  userId: string,
+  rawSession: unknown
+): Promise<boolean> {
+  const row = normalizeArchiveInput(rawSession);
+  if (!row) return false;
+  row.userId = userId;
+  const sql = getAuthPostgresSql();
+  if (sql) {
+    await ensureArchiveTable(sql);
+    await sql`
+      INSERT INTO cloud_archives (
+        user_id, session_id, symbol, status, return_pct, net_pnl, payload_json, updated_at, created_at
+      )
+      VALUES (
+        ${userId},
+        ${row.sessionId},
+        ${row.symbol},
+        ${row.status},
+        ${row.returnPct},
+        ${row.netPnl},
+        ${JSON.stringify(row.payload)}::jsonb,
+        ${row.updatedAt},
+        ${row.createdAt}
+      )
+      ON CONFLICT (user_id, session_id) DO UPDATE SET
+        symbol = EXCLUDED.symbol,
+        status = EXCLUDED.status,
+        return_pct = EXCLUDED.return_pct,
+        net_pnl = EXCLUDED.net_pnl,
+        payload_json = CASE
+          WHEN EXCLUDED.updated_at >= cloud_archives.updated_at THEN EXCLUDED.payload_json
+          ELSE cloud_archives.payload_json
+        END,
+        updated_at = GREATEST(cloud_archives.updated_at, EXCLUDED.updated_at)
+    `;
+    return true;
+  }
+  let userMap = memArchives.get(userId);
+  if (!userMap) {
+    userMap = new Map();
+    memArchives.set(userId, userMap);
+  }
+  const existing = userMap.get(row.sessionId);
+  if (!existing || row.updatedAt >= existing.updatedAt) {
+    userMap.set(row.sessionId, row);
+  }
+  return true;
+}
+
 export async function GET(req: Request): Promise<Response> {
   try {
     const user = await resolveAuthenticatedUser(req);

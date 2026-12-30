@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   BarChart3,
+  Bot,
   Check,
   ChevronDown,
   Cloud,
@@ -78,6 +79,7 @@ interface SessionLauncherProps {
   onDeleteSession: (id: string) => void;
   onOpenLeaderboard: () => void;
   onOpenAnalytics: () => void;
+  onOpenMcp: () => void;
 }
 
 type LaunchMode = 'RANDOM' | 'SCENARIO';
@@ -160,6 +162,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   onDeleteSession,
   onOpenLeaderboard,
   onOpenAnalytics,
+  onOpenMcp,
 }) => {
   const { lang, setLang, tr } = useI18n();
   const {
@@ -401,6 +404,15 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
             <button
               type="button"
               className="swiss-nav-btn swiss-desktop-only"
+              onClick={onOpenMcp}
+              title={tr('接入 AI Agent (MCP) 进行盲测、复盘教练与量化回测', 'Connect AI agents via MCP for blind trading, coaching & backtesting')}
+            >
+              <Bot size={13} />
+              <span>MCP</span>
+            </button>
+            <button
+              type="button"
+              className="swiss-nav-btn swiss-desktop-only"
               onClick={onOpenAnalytics}
               title={tr('查看个人全历史收益曲线与策略归因面板', 'Open personal performance & edge analytics')}
             >
@@ -536,6 +548,18 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                       <span>{tr('个人交易数据面板', 'Trader Analytics')}</span>
                     </button>
 
+                    <button
+                      type="button"
+                      className="swiss-user-dd-item"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        onOpenMcp();
+                      }}
+                    >
+                      <Bot size={13} />
+                      <span>{tr('MCP / AI 密钥接入', 'MCP & AI Keys')}</span>
+                    </button>
+
                     <a
                       href="/pricing"
                       className="swiss-user-dd-item"
@@ -605,6 +629,17 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                   >
                     <BarChart3 size={14} />
                     <span>{tr('个人数据面板', 'Analytics Dashboard')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="swiss-user-dd-item"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenMcp();
+                    }}
+                  >
+                    <Bot size={14} />
+                    <span>{tr('MCP / AI 量化接入', 'MCP & AI Connect')}</span>
                   </button>
                   <button
                     type="button"
@@ -1325,6 +1360,14 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
             >
               <span>{tr('定价', 'Pricing')}</span>
             </a>
+            <button
+              type="button"
+              className="swiss-footer-btn-link"
+              onClick={onOpenMcp}
+              title={tr('云端 MCP 协议与 AI 量化接入', 'Cloud MCP Server & AI Connect')}
+            >
+              <span>MCP / AI</span>
+            </button>
             <a
               href="/terms"
               onClick={(e) => navigateAppPath('/terms', e)}
