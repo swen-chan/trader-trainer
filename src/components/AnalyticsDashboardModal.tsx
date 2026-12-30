@@ -2,26 +2,15 @@ import React, { useMemo, useState } from 'react';
 import {
   Activity,
   BarChart3,
-  Check,
   Cloud,
   Flame,
-  Plus,
   Sparkles,
-  Tag,
   TrendingDown,
   TrendingUp,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { ALL_SYMBOLS, ASSET_SPECS, normalizeSymbol } from '../data/assets';
-import {
-  PRESET_REVIEW_TAGS,
-  formatReviewTagLabel,
-  getPresetReviewTag,
-  normalizeReviewTags,
-  sanitizeCustomTag,
-} from '../data/reviewTags';
-import { computeArchiveAnalytics } from '../engine/analytics';
+import { ALL_SYMBOLS, ASSET_SPECS } from '../data/assets';
 import {
   HoldingBucketId,
   PortfolioStatusFilter,
@@ -37,8 +26,6 @@ import { localizeSessionName } from '../utils/sessionName';
 interface AnalyticsDashboardModalProps {
   sessions: ReplaySession[];
   onClose: () => void;
-  onUpdateSessionTags: (sessionId: string, nextTags: string[]) => Promise<void> | void;
-  onOpenSession?: (session: ReplaySession) => void;
 }
 
 const HOLD_LABELS: Record<HoldingBucketId, { zh: string; en: string }> = {
@@ -53,18 +40,9 @@ function fmtRatio(val: number): string {
   return val.toFixed(2);
 }
 
-function formatShortDate(ms: number): string {
-  const d = new Date(ms);
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${m}-${day}`;
-}
-
 export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = ({
   sessions,
   onClose,
-  onUpdateSessionTags,
-  onOpenSession,
 }) => {
   const { lang, tr } = useI18n();
   const { user, openAuthModal } = useAuth();
@@ -81,8 +59,6 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
   const [symbolFilter, setSymbolFilter] = useState<PortfolioSymbolFilter>('ALL');
   const [windowFilter, setWindowFilter] = useState<PortfolioWindowFilter>('ALL');
   const [hoveredCurveIdx, setHoveredCurveIdx] = useState<number | null>(null);
-  const [editingTagSessionId, setEditingTagSessionId] = useState<string | null>(null);
-  const [customTagInput, setCustomTagInput] = useState<string>('');
 
   const data = useMemo(
     () =>
@@ -93,14 +69,6 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
       }),
     [sessions, statusFilter, symbolFilter, windowFilter]
   );
-
-  const recentFilteredSessions = useMemo(() => {
-    const idOrder = new Map(data.curve.map((pt, idx) => [pt.sessionId, idx]));
-    return sessions
-      .filter((s) => idOrder.has(s.id))
-      .sort((a, b) => (idOrder.get(b.id) ?? 0) - (idOrder.get(a.id) ?? 0))
-      .slice(0, 12);
-  }, [sessions, data.curve]);
 
   // SVG Cumulative PnL Curve geometry
   const curveGeom = useMemo(() => {
@@ -144,23 +112,6 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
   const hoveredPoint =
     hoveredCurveIdx !== null && data.curve[hoveredCurveIdx] ? data.curve[hoveredCurveIdx] : null;
 
-  const toggleTagOnSession = (session: ReplaySession, tagId: string) => {
-    const current = normalizeReviewTags(session.reviewTags);
-    const exists = current.includes(tagId);
-    const next = exists ? current.filter((t) => t !== tagId) : normalizeReviewTags([...current, tagId]);
-    void onUpdateSessionTags(session.id, next);
-  };
-
-  const addCustomTagToSession = (session: ReplaySession, e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = sanitizeCustomTag(customTagInput);
-    if (!cleaned) return;
-    const current = normalizeReviewTags(session.reviewTags);
-    const next = normalizeReviewTags([...current, cleaned]);
-    void onUpdateSessionTags(session.id, next);
-    setCustomTagInput('');
-  };
-
   const totalDirTrades = data.directions.LONG.closedTrades + data.directions.SHORT.closedTrades;
   const longSharePct = totalDirTrades > 0 ? (data.directions.LONG.closedTrades / totalDirTrades) * 100 : 50;
   const maxHoldAbsPnl = Math.max(
@@ -185,7 +136,7 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
               {tr('PORTFOLIO ANALYTICS / 个人交易数据面板', 'PORTFOLIO ANALYTICS')}
             </span>
             <div className="analytics-title-row">
-              <h2>{tr('全历史复盘表现与策略归因', 'Performance & Edge Attribution')}</h2>
+              <h2>{tr('全历史复盘表现与交易归因', 'Performance & Edge Attribution')}</h2>
               {user ? (
                 <span className="analytics-cloud-badge">
                   <Cloud size={11} />
@@ -288,8 +239,8 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
               <p>
                 {sessions.length === 0
                   ? tr(
-                      '先完成一局模拟复盘并点击结算，系统会自动聚合你的累计收益曲线、多空胜率、持仓时长表现与策略标签归因。',
-                      'Complete and settle a replay session to unlock your cumulative PnL curve, Long/Short edge, holding duration stats, and strategy tag attribution.'
+                      '先完成一局模拟复盘并点击结算，系统会自动聚合你的累计收益曲线、多空胜率、持仓时长表现与分标的战绩。',
+                      'Complete and settle a replay session to unlock your cumulative PnL curve, Long/Short edge, holding duration stats, and per-market breakdown.'
                     )
                   : tr(
                       '可以切换为「全部存档」或放宽标的 / 时间范围筛选查看历史表现。',
@@ -661,192 +612,6 @@ export const AnalyticsDashboardModal: React.FC<AnalyticsDashboardModalProps> = (
                       ))}
                     </tbody>
                   </table>
-                </div>
-              </section>
-
-              {/* Strategy & Emotion Tag Attribution */}
-              <section className="analytics-panel">
-                <div className="analytics-panel-head">
-                  <div>
-                    <h3>
-                      <Tag size={14} style={{ verticalAlign: -2, marginRight: 6 }} />
-                      {tr('策略与情绪标签归因', 'Strategy & Discipline Tag Attribution')}
-                    </h3>
-                    <span className="analytics-panel-sub">
-                      {tr(
-                        `已标记 ${data.taggedSessionCount} / ${data.sessionCount} 局 · 在结算页或下方历史记录中随时一键补打标签`,
-                        `${data.taggedSessionCount} of ${data.sessionCount} session(s) tagged · Tag sessions below or on settlement`
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                {data.byTag.length > 0 ? (
-                  <div className="analytics-tag-grid">
-                    {data.byTag.map((row) => {
-                      const preset = getPresetReviewTag(row.tag);
-                      const toneClass = preset ? `is-${preset.tone}` : 'is-neutral';
-                      return (
-                        <div key={row.tag} className={`analytics-tag-card ${toneClass}`}>
-                          <div className="tag-card-top">
-                            <span className="tag-card-name">
-                              #{formatReviewTagLabel(row.tag, lang)}
-                            </span>
-                            <span className="tag-card-count">
-                              {row.sessionCount} {tr('局', 'runs')}
-                            </span>
-                          </div>
-                          <div className={`tag-card-pnl ${row.netPnl >= 0 ? 'text-up' : 'text-down'}`}>
-                            {formatUSDT(row.netPnl, true)} USDT
-                          </div>
-                          <div className="tag-card-meta">
-                            <span>
-                              {tr('均收益', 'Avg')} {formatPct(row.avgReturnPct)}
-                            </span>
-                            <span>
-                              {tr('胜率', 'WR')} {row.tradeWinRatePct.toFixed(0)}%
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="analytics-tag-empty">
-                    {tr(
-                      '暂无已打标签的场次。点击下方最近训练记录右侧的「打标签」，几秒钟就能把历史存档按策略和情绪归类分析。',
-                      'No tagged sessions yet. Click "Tag" on any recent session below to classify your setups and discipline.'
-                    )}
-                  </div>
-                )}
-
-                {/* Recent Sessions Quick-Tagging List */}
-                <div className="analytics-recent-list">
-                  <div className="analytics-recent-title">
-                    {tr('最近场次快速补打标签', 'Quick-Tag Recent Sessions')}
-                  </div>
-                  {recentFilteredSessions.map((s) => {
-                    const st = computeArchiveAnalytics(s);
-                    const tags = normalizeReviewTags(s.reviewTags);
-                    const isEditing = editingTagSessionId === s.id;
-                    const sym = normalizeSymbol(s.symbol);
-                    return (
-                      <div key={s.id} className="analytics-recent-row">
-                        <div className="recent-row-main">
-                          <div className="recent-row-left">
-                            <span className="arch-sym-badge">{sym}</span>
-                            <button
-                              type="button"
-                              className="recent-name-link"
-                              onClick={() => {
-                                if (onOpenSession) {
-                                  onClose();
-                                  onOpenSession(s);
-                                }
-                              }}
-                              title={tr('打开此存档复盘', 'Open session for review')}
-                            >
-                              {localizeSessionName(s.name, lang, s.scenarioId)}
-                            </button>
-                            <span className="recent-date">
-                              {formatShortDate(s.updatedAt || s.createdAt)}
-                            </span>
-                          </div>
-                          <div className="recent-row-right">
-                            <span className={`mono-cell ${st.netPnl >= 0 ? 'text-up' : 'text-down'}`}>
-                              {formatPct(st.returnPct)} ({formatUSDT(st.netPnl, true)})
-                            </span>
-                            <button
-                              type="button"
-                              className={`recent-tag-btn ${isEditing ? 'active' : ''}`}
-                              onClick={() => {
-                                setEditingTagSessionId(isEditing ? null : s.id);
-                                setCustomTagInput('');
-                              }}
-                            >
-                              <Tag size={11} />
-                              <span>
-                                {isEditing
-                                  ? tr('完成', 'Done')
-                                  : tags.length > 0
-                                    ? tr(`标签 (${tags.length})`, `Tags (${tags.length})`)
-                                    : tr('打标签', 'Tag')}
-                              </span>
-                            </button>
-                          </div>
-                        </div>
-
-                        {tags.length > 0 && !isEditing && (
-                          <div className="recent-tags-preview">
-                            {tags.map((t) => {
-                              const preset = getPresetReviewTag(t);
-                              return (
-                                <span
-                                  key={t}
-                                  className={`review-tag-pill is-readonly ${preset ? `is-${preset.tone}` : ''}`}
-                                >
-                                  {formatReviewTagLabel(t, lang)}
-                                </span>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {isEditing && (
-                          <div className="recent-tag-editor">
-                            <div className="review-tag-chips">
-                              {PRESET_REVIEW_TAGS.map((pt) => {
-                                const active = tags.includes(pt.id);
-                                return (
-                                  <button
-                                    key={pt.id}
-                                    type="button"
-                                    className={`review-tag-pill is-${pt.tone} ${active ? 'active' : ''}`}
-                                    onClick={() => toggleTagOnSession(s, pt.id)}
-                                  >
-                                    {active && <Check size={10} />}
-                                    <span>{lang === 'en' ? pt.en : pt.zh}</span>
-                                  </button>
-                                );
-                              })}
-                              {tags
-                                .filter((t) => !getPresetReviewTag(t))
-                                .map((ct) => (
-                                  <button
-                                    key={ct}
-                                    type="button"
-                                    className="review-tag-pill active"
-                                    onClick={() => toggleTagOnSession(s, ct)}
-                                  >
-                                    <Check size={10} />
-                                    <span>{ct}</span>
-                                  </button>
-                                ))}
-                            </div>
-                            <form
-                              className="review-custom-tag-form"
-                              onSubmit={(e) => addCustomTagToSession(s, e)}
-                            >
-                              <input
-                                type="text"
-                                value={customTagInput}
-                                maxLength={18}
-                                onChange={(e) => setCustomTagInput(e.target.value)}
-                                placeholder={tr(
-                                  '添加自定义标签（如 EMA25回踩）',
-                                  'Custom tag (e.g. EMA Pullback)'
-                                )}
-                              />
-                              <button type="submit">
-                                <Plus size={12} />
-                                <span>{tr('添加', 'Add')}</span>
-                              </button>
-                            </form>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
                 </div>
               </section>
             </>

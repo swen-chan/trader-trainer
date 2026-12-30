@@ -1,5 +1,4 @@
 import { normalizeSymbol } from '../data/assets';
-import { formatReviewTagLabel } from '../data/reviewTags';
 import { MarketSymbol, OrderSide, ReplaySession, TradeRecord } from '../types/trading';
 import { computeArchiveAnalytics } from './analytics';
 
@@ -62,17 +61,6 @@ export interface HoldingBucketBreakdown {
   avgDurationMin: number;
 }
 
-export interface TagBreakdown {
-  tag: string;
-  sessionCount: number;
-  profitableSessions: number;
-  sessionWinRatePct: number;
-  avgReturnPct: number;
-  netPnl: number;
-  closedTrades: number;
-  tradeWinRatePct: number;
-}
-
 export interface PortfolioInsight {
   tone: 'positive' | 'warn' | 'neutral';
   zh: string;
@@ -109,8 +97,6 @@ export interface PortfolioAnalytics {
   };
   bySymbol: SymbolBreakdown[];
   holdingBuckets: HoldingBucketBreakdown[];
-  byTag: TagBreakdown[];
-  taggedSessionCount: number;
   insights: PortfolioInsight[];
 }
 
@@ -219,19 +205,6 @@ export function computePortfolioAnalytics(
     POSITION_24H_PLUS: { closed: 0, wins: 0, netPnl: 0, sumDurMin: 0 },
   };
 
-  const tagAccum = new Map<
-    string,
-    {
-      sessions: number;
-      profitable: number;
-      sumRet: number;
-      netPnl: number;
-      closed: number;
-      wins: number;
-    }
-  >();
-
-  let taggedSessionCount = 0;
   let cumulativePnl = 0;
   let cumulativeReturnPct = 0;
   const curve: PortfolioCurvePoint[] = [];
@@ -345,24 +318,6 @@ export function computePortfolioAnalytics(
         }
       }
     }
-
-    const tags = Array.isArray(session.reviewTags) ? session.reviewTags : [];
-    if (tags.length > 0) {
-      taggedSessionCount++;
-      for (const tag of new Set(tags)) {
-        let te = tagAccum.get(tag);
-        if (!te) {
-          te = { sessions: 0, profitable: 0, sumRet: 0, netPnl: 0, closed: 0, wins: 0 };
-          tagAccum.set(tag, te);
-        }
-        te.sessions++;
-        if (st.netPnl > 0) te.profitable++;
-        te.sumRet += st.returnPct;
-        te.netPnl += st.netPnl;
-        te.closed += st.closedTradeCount;
-        te.wins += st.winCount;
-      }
-    }
   }
 
   // Compute current winning / losing session streak from newest backwards
@@ -449,19 +404,6 @@ export function computePortfolioAnalytics(
     };
   });
 
-  const byTag: TagBreakdown[] = Array.from(tagAccum.entries())
-    .map(([tag, v]) => ({
-      tag,
-      sessionCount: v.sessions,
-      profitableSessions: v.profitable,
-      sessionWinRatePct: v.sessions > 0 ? (v.profitable / v.sessions) * 100 : 0,
-      avgReturnPct: v.sessions > 0 ? v.sumRet / v.sessions : 0,
-      netPnl: Number(v.netPnl.toFixed(2)),
-      closedTrades: v.closed,
-      tradeWinRatePct: v.closed > 0 ? (v.wins / v.closed) * 100 : 0,
-    }))
-    .sort((a, b) => b.netPnl - a.netPnl);
-
   // Build concise, data-driven diagnostic insights
   const insights: PortfolioInsight[] = [];
   if (directions.LONG.closedTrades >= 3 && directions.SHORT.closedTrades >= 3) {
@@ -515,17 +457,6 @@ export function computePortfolioAnalytics(
     }
   }
 
-  if (byTag.length > 0) {
-    const worstTag = byTag[byTag.length - 1];
-    if (worstTag.netPnl < -100) {
-      insights.push({
-        tone: 'warn',
-        zh: `「${formatReviewTagLabel(worstTag.tag, 'zh')}」标签关联了 ${worstTag.sessionCount} 局，累计损耗 ${worstTag.netPnl.toFixed(0)} USDT，是当前最大止损漏斗。`,
-        en: `"${formatReviewTagLabel(worstTag.tag, 'en')}" appeared in ${worstTag.sessionCount} session(s) totaling ${worstTag.netPnl.toFixed(0)} USDT — top leak to fix.`,
-      });
-    }
-  }
-
   return {
     totalSessionsInVault: allSessions.length,
     sessionCount,
@@ -553,8 +484,6 @@ export function computePortfolioAnalytics(
     directions,
     bySymbol,
     holdingBuckets,
-    byTag,
-    taggedSessionCount,
     insights: insights.slice(0, 3),
   };
 }

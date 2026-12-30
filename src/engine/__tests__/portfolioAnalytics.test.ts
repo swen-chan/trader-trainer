@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { computePortfolioAnalytics } from '../portfolioAnalytics';
-import { normalizeReviewTags, sanitizeCustomTag } from '../../data/reviewTags';
 import { ReplaySession, TradeRecord } from '../../types/trading';
 
 function makeTrade(overrides: Partial<TradeRecord>): TradeRecord {
@@ -54,8 +53,8 @@ function makeSession(overrides: Partial<ReplaySession>): ReplaySession {
   };
 }
 
-describe('Multi-session Portfolio Analytics & Review Tags', () => {
-  it('aggregates KPIs, cumulative curve, Long/Short edge, holding buckets, symbols, and tags', () => {
+describe('Multi-session Portfolio Analytics', () => {
+  it('aggregates KPIs, cumulative curve, Long/Short edge, holding buckets, and symbols', () => {
     const now = 1710000000000;
 
     // Session 1: BTCUSDT +1200 USDT (2 winning LONG trades: 30m scalp + 3h intraday)
@@ -66,7 +65,6 @@ describe('Multi-session Portfolio Analytics & Review Tags', () => {
       maxDrawdownPct: 3.0,
       createdAt: now - 5 * 86400000,
       updatedAt: now - 5 * 86400000,
-      reviewTags: ['trend_follow', 'strict_sl'],
       trades: [
         makeTrade({ time: 1000, action: 'OPEN', side: 'LONG', positionSide: 'LONG', fee: 4 }),
         makeTrade({ time: 1000 + 1800, action: 'TP', side: 'LONG', positionSide: 'LONG', fee: 4, realizedPnl: 500 }),
@@ -83,7 +81,6 @@ describe('Multi-session Portfolio Analytics & Review Tags', () => {
       maxDrawdownPct: 7.0,
       createdAt: now - 2 * 86400000,
       updatedAt: now - 2 * 86400000,
-      reviewTags: ['fomo_chase', 'hold_loser'],
       trades: [
         makeTrade({ time: 2000, action: 'OPEN', side: 'SHORT', positionSide: 'SHORT', fee: 3, slippageCost: 2.5 }),
         makeTrade({ time: 2000 + 36000, action: 'SL', side: 'SHORT', positionSide: 'SHORT', fee: 3, realizedPnl: -400, slippageCost: 3.5 }),
@@ -151,13 +148,6 @@ describe('Multi-session Portfolio Analytics & Review Tags', () => {
     // Symbol breakdown sorted by Net PnL desc
     expect(settled.bySymbol.map((x) => x.symbol)).toEqual(['BTCUSDT', 'XAUUSD']);
 
-    // Tag attribution
-    expect(settled.taggedSessionCount).toBe(2);
-    const trendTag = settled.byTag.find((t) => t.tag === 'trend_follow')!;
-    const fomoTag = settled.byTag.find((t) => t.tag === 'fomo_chase')!;
-    expect(trendTag.netPnl).toBe(1200);
-    expect(fomoTag.netPnl).toBe(-400);
-
     // Status = ALL includes active session
     const allRes = computePortfolioAnalytics([s1, s2, s3Active], {
       status: 'ALL',
@@ -177,33 +167,5 @@ describe('Multi-session Portfolio Analytics & Review Tags', () => {
     });
     expect(onlyXau.sessionCount).toBe(1);
     expect(onlyXau.totalNetPnl).toBe(-400);
-  });
-
-  it('sanitizes and deduplicates preset and custom review tags', () => {
-    expect(sanitizeCustomTag('  EMA25<script>回踩  ')).toBe('EMA25script回踩');
-    expect(
-      normalizeReviewTags([
-        'trend_follow',
-        'trend_follow',
-        '  EMA25回踩 ',
-        '',
-        'strict_sl',
-        'breakout',
-        'pullback',
-        'mean_reversion',
-        'range_scalp',
-        'news_event',
-        'fomo_chase',
-      ])
-    ).toEqual([
-      'trend_follow',
-      'EMA25回踩',
-      'strict_sl',
-      'breakout',
-      'pullback',
-      'mean_reversion',
-      'range_scalp',
-      'news_event',
-    ]);
   });
 });
