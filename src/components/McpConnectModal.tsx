@@ -30,7 +30,7 @@ interface McpConnectModalProps {
   onClose: () => void;
 }
 
-type OAuthGuideTab = 'WEB_CONNECTOR' | 'AGENT_PROMPT';
+type OAuthGuideTab = 'CHATGPT' | 'CLAUDE' | 'AGENT_PROMPT';
 type DevFormat = 'GENERIC' | 'CODEX' | 'CLAUDE';
 
 export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => {
@@ -44,7 +44,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
   const [creating, setCreating] = useState<boolean>(false);
   const [freshKey, setFreshKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [oauthGuideTab, setOauthGuideTab] = useState<OAuthGuideTab>('WEB_CONNECTOR');
+  const [oauthGuideTab, setOauthGuideTab] = useState<OAuthGuideTab>('CHATGPT');
   const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
   const [devFormat, setDevFormat] = useState<DevFormat>('GENERIC');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -267,10 +267,17 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
               <div className="mcp-tab-group" role="tablist">
                 <button
                   type="button"
-                  className={oauthGuideTab === 'WEB_CONNECTOR' ? 'active' : ''}
-                  onClick={() => setOauthGuideTab('WEB_CONNECTOR')}
+                  className={oauthGuideTab === 'CHATGPT' ? 'active' : ''}
+                  onClick={() => setOauthGuideTab('CHATGPT')}
                 >
-                  ChatGPT / Claude
+                  ChatGPT
+                </button>
+                <button
+                  type="button"
+                  className={oauthGuideTab === 'CLAUDE' ? 'active' : ''}
+                  onClick={() => setOauthGuideTab('CLAUDE')}
+                >
+                  Claude
                 </button>
                 <button
                   type="button"
@@ -297,32 +304,57 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
               </button>
             </div>
 
-            {oauthGuideTab === 'WEB_CONNECTOR' ? (
-              <div className="mcp-app-guides">
-                <div className="mcp-app-guide-item">
-                  <strong>ChatGPT</strong>
-                  <p>
-                    {tr(
-                      '打开 Settings → Integrations → Plugins（或 Apps），点击右上角 + 添加自定义 MCP 服务（Add custom MCP server），填入上方网址，认证保持 OAuth，按提示跳转登录并同意授权即可。',
-                      'Open Settings → Integrations → Plugins (or Apps), click + → Add custom MCP server, paste the URL above with OAuth authentication, and approve in your browser.'
-                    )}
-                  </p>
-                </div>
-                <div className="mcp-app-guide-item">
-                  <strong>Claude</strong>
-                  <p>
-                    {tr(
-                      '打开 Settings / Customize → Connectors，点击 + Add custom connector，粘贴上方网址并点击连接，在弹出的 Trader Trainer 页面点「同意授权并连接」即可。',
-                      'Open Settings / Customize → Connectors, click + Add custom connector, paste the URL above, and click "Approve & Connect" on the Trader Trainer page.'
-                    )}
-                  </p>
-                </div>
-              </div>
-            ) : (
+            {oauthGuideTab === 'CHATGPT' && (
+              <ol className="mcp-steps-list">
+                <li>
+                  {tr(
+                    '打开 ChatGPT，点击头像进入「设置 → 集成 → 插件」（部分版本显示为「应用与连接器」）。',
+                    'Open ChatGPT and go to Settings → Integrations → Plugins (or Apps & Connectors).'
+                  )}
+                </li>
+                <li>
+                  {tr(
+                    '点击右上角「+」选择「添加自定义 MCP 服务器」，填入上方网址，认证方式保持 OAuth。',
+                    'Click "+" → "Add custom MCP server", paste the URL above, and keep authentication set to OAuth.'
+                  )}
+                </li>
+                <li>
+                  {tr(
+                    '确认后会自动跳转至 Trader Trainer 网页，登录并点击「同意授权并连接」即可开始使用。',
+                    'Confirm the prompt to open the Trader Trainer authorization page, sign in, and click "Approve & Connect".'
+                  )}
+                </li>
+              </ol>
+            )}
+
+            {oauthGuideTab === 'CLAUDE' && (
+              <ol className="mcp-steps-list">
+                <li>
+                  {tr(
+                    '打开 Claude（网页版或桌面端），进入「设置 → 连接器」（或在侧边栏「自定义 → 连接器」）。',
+                    'Open Claude (web or desktop) and go to Settings → Connectors (or Customize → Connectors).'
+                  )}
+                </li>
+                <li>
+                  {tr(
+                    '点击「添加自定义连接器」，输入名称（如 Trader Trainer）并粘贴上方网址。',
+                    'Click "+ Add custom connector", enter a name (e.g. Trader Trainer), and paste the URL above.'
+                  )}
+                </li>
+                <li>
+                  {tr(
+                    '点击连接后会自动打开 Trader Trainer 授权页，登录并点击「同意授权并连接」即可完成。',
+                    'Click Connect to open the Trader Trainer authorization page, sign in, and click "Approve & Connect".'
+                  )}
+                </li>
+              </ol>
+            )}
+
+            {oauthGuideTab === 'AGENT_PROMPT' && (
               <>
                 <p className="mcp-setup-guide">
                   {tr(
-                    '复制下面这段话直接发给 Antigravity、Cursor、Codex 或 Claude Code，AI 会自动添加并打开浏览器让你点「同意授权」。',
+                    '复制下面这段话直接发给 Antigravity、Cursor、Codex 或 Claude Code，AI 会自动添加并拉起浏览器让你点「同意授权」。',
                     'Copy and send this message to Antigravity, Cursor, Codex, or Claude Code — it will add the server and open your browser for 1-click approval.'
                   )}
                 </p>
