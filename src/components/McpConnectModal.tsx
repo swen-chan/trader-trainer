@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  ExternalLink,
   KeyRound,
   LogIn,
   Plus,
@@ -197,6 +198,17 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
       ),
     },
   ];
+
+  const openInWebAi = (target: 'chatgpt' | 'claude', promptId: string, text: string) => {
+    copyText(`${promptId}:${target}`, text);
+    const url =
+      target === 'chatgpt'
+        ? `https://chatgpt.com/?q=${encodeURIComponent(text)}`
+        : `https://claude.ai/new?q=${encodeURIComponent(text)}`;
+    if (typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
 
   return (
     <div
@@ -437,23 +449,47 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
           {/* Ready-to-Use Prompts */}
           <section className="mcp-section">
             <div className="mcp-section-head">
-              <h3>{tr('接好后直接发给 AI 的玩法指令', 'Ready-to-Use Prompts')}</h3>
+              <h3>{tr('接好后一键开聊（直接填入对话框）', 'Start Immediately (1-Click Launch)')}</h3>
               <span className="mcp-section-sub">
-                {tr('授权完成后复制任意一条发给 AI', 'Paste any prompt into your AI after connecting')}
+                {tr(
+                  '点击按钮直接打开对应 AI 并填好提示词，回车发送即可',
+                  'Opens your AI with the prompt pre-filled — just press Send'
+                )}
               </span>
             </div>
             <div className="mcp-prompts-list">
               {starterPrompts.map((p) => (
-                <div key={p.id} className="mcp-prompt-row">
-                  <span className="mcp-prompt-tag">{p.tag}</span>
-                  <p>{p.text}</p>
-                  <button
-                    type="button"
-                    className="mcp-copy-mini"
-                    onClick={() => copyText(p.id, p.text)}
-                  >
-                    {copiedId === p.id ? <Check size={12} /> : <Copy size={12} />}
-                  </button>
+                <div key={p.id} className="mcp-prompt-card">
+                  <div className="mcp-prompt-top">
+                    <span className="mcp-prompt-tag">{p.tag}</span>
+                    <p>{p.text}</p>
+                  </div>
+                  <div className="mcp-prompt-actions">
+                    <button
+                      type="button"
+                      className={`mcp-launch-btn${oauthGuideTab === 'CHATGPT' ? ' is-primary' : ''}`}
+                      onClick={() => openInWebAi('chatgpt', p.id, p.text)}
+                    >
+                      <span>{tr('在 ChatGPT 中打开', 'Open in ChatGPT')}</span>
+                      <ExternalLink size={11} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`mcp-launch-btn${oauthGuideTab === 'CLAUDE' ? ' is-primary' : ''}`}
+                      onClick={() => openInWebAi('claude', p.id, p.text)}
+                    >
+                      <span>{tr('在 Claude 中打开', 'Open in Claude')}</span>
+                      <ExternalLink size={11} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`mcp-launch-btn${oauthGuideTab === 'AGENT_PROMPT' ? ' is-primary' : ''}`}
+                      onClick={() => copyText(p.id, p.text)}
+                    >
+                      {copiedId === p.id ? <Check size={11} /> : <Copy size={11} />}
+                      <span>{copiedId === p.id ? tr('已复制', 'Copied') : tr('复制', 'Copy')}</span>
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

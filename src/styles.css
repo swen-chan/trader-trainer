@@ -14134,7 +14134,72 @@ input {
 .mcp-prompts-list {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
+}
+
+.mcp-prompt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #090b0f;
+  border: 1px solid var(--border-subtle);
+  border-radius: 2px;
+}
+
+.mcp-prompt-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.mcp-prompt-top p {
+  margin: 0;
+  flex: 1;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.mcp-prompt-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.mcp-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 2px;
+  border: 1px solid var(--border-strong);
+  background: #141822;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.mcp-launch-btn:hover {
+  border-color: #f2f4f7;
+}
+
+.mcp-launch-btn.is-primary {
+  background: rgba(0, 230, 118, 0.14);
+  border-color: rgba(0, 230, 118, 0.55);
+  color: #00e676;
+}
+
+.mcp-launch-btn.is-primary:hover {
+  background: #00e676;
+  border-color: #00e676;
+  color: #090a0c;
 }
 
 .mcp-prompt-row {
