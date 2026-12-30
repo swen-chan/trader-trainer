@@ -10599,6 +10599,13 @@ input {
 }
 
 /* OrderPanel: Stacked Partial TP/SL Controls */
+.tpsl-inputs-box {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  padding: 9px;
+}
+
 .tpsl-stack {
   display: flex;
   flex-direction: column;
@@ -10609,6 +10616,41 @@ input {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.tpsl-leg-row label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.tpsl-leg-row input[type='number'] {
+  width: 100%;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  padding: 7px 9px;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  color-scheme: dark;
+  -moz-appearance: textfield;
+  transition: border-color 0.14s ease;
+}
+
+.tpsl-leg-row input[type='number']::-webkit-inner-spin-button,
+.tpsl-leg-row input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.tpsl-leg-row input[type='number']::placeholder {
+  color: var(--text-muted);
+}
+
+.tpsl-leg-row input[type='number']:focus {
+  border-color: var(--accent-gold);
 }
 
 .tpsl-pct-hint {
