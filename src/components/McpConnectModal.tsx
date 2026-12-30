@@ -444,8 +444,8 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
               <h3>{tr('接好后一键开聊（直接填入对话框）', 'Start Immediately (1-Click Launch)')}</h3>
               <span className="mcp-section-sub">
                 {tr(
-                  '点击按钮直接打开对应 AI 并填好提示词，回车发送即可',
-                  'Opens your AI with the prompt pre-filled — just press Send'
+                  '点击直接打开并预填指令（已同步复制；若输入框留有旧草稿，清空直接粘贴即可）',
+                  'Opens your AI with the prompt pre-filled (also copied — clear & paste if an old draft is in the box)'
                 )}
               </span>
             </div>
@@ -464,8 +464,17 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
                       rel="noopener noreferrer"
                       onClick={() => copyText(`${p.id}:chatgpt`, p.text)}
                     >
-                      <span>{tr('在 ChatGPT 中打开', 'Open in ChatGPT')}</span>
-                      <ExternalLink size={11} />
+                      {copiedId === `${p.id}:chatgpt` ? (
+                        <>
+                          <Check size={11} />
+                          <span>{tr('已打开并复制', 'Opened & Copied')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>{tr('在 ChatGPT 中打开', 'Open in ChatGPT')}</span>
+                          <ExternalLink size={11} />
+                        </>
+                      )}
                     </a>
                     <a
                       className={`mcp-launch-btn${oauthGuideTab === 'CLAUDE' ? ' is-primary' : ''}`}
@@ -474,8 +483,17 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
                       rel="noopener noreferrer"
                       onClick={() => copyText(`${p.id}:claude`, p.text)}
                     >
-                      <span>{tr('在 Claude 中打开', 'Open in Claude')}</span>
-                      <ExternalLink size={11} />
+                      {copiedId === `${p.id}:claude` ? (
+                        <>
+                          <Check size={11} />
+                          <span>{tr('已打开并复制', 'Opened & Copied')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>{tr('在 Claude 中打开', 'Open in Claude')}</span>
+                          <ExternalLink size={11} />
+                        </>
+                      )}
                     </a>
                     <button
                       type="button"
