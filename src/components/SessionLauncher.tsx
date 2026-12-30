@@ -838,7 +838,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
           </p>
         </section>
 
-        {/* Standalone Daily Challenge Strip (Independent Hairline Frame Above Instrument Deck) */}
+        {/* Standalone Daily Challenge Strip (Architectural 8px Seam Above Instrument Deck) */}
         <section className="swiss-daily-strip" data-snow-ledge="deck">
           <div className="daily-strip-main">
             <div className="daily-strip-headline">
@@ -847,10 +847,10 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 {tr(`每日挑战 #${dailyInfo.issueNumber}`, `DAILY #${dailyInfo.issueNumber}`)}
               </span>
               <span className="daily-strip-date">{dailyInfo.dateKey}</span>
-              <span className="daily-strip-asset-chip">
-                {dailyInfo.symbol} · {tr(`${dailyInfo.durationDays}D 盲测`, `${dailyInfo.durationDays}D BLIND`)}
+              <span className="daily-strip-slash" aria-hidden="true">/</span>
+              <span className="daily-strip-spec">
+                <strong>{dailyInfo.symbol}</strong> · {tr(`${dailyInfo.durationDays}D 盲测 · 免费`, `${dailyInfo.durationDays}D BLIND · FREE`)}
               </span>
-              <span className="daily-strip-free-tag">{tr('免费开放', 'FREE')}</span>
             </div>
             <div className="daily-strip-meta">
               {dailyGlobalStats && dailyGlobalStats.attemptsCount > 0 && (

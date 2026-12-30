@@ -14894,33 +14894,47 @@ input {
   line-height: 1.5;
 }
 
-/* ================= DAILY CHALLENGE (INDEPENDENT HAIRLINE STRIP ABOVE DECK) ================= */
+/* ================= DAILY CHALLENGE (ARCHITECTURAL SEAM STRIP ABOVE DECK) ================= */
 .swiss-daily-strip {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 20px 26px;
-  margin-bottom: 16px;
-  border: 1px solid rgba(245, 158, 11, 0.34);
-  border-left: 3px solid #f59e0b;
+  padding: 19px 26px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border-subtle);
   border-radius: 2px;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(245, 158, 11, 0.09) 0%,
+      rgba(245, 158, 11, 0.025) 36%,
+      rgba(13, 16, 22, 0.96) 100%
+    );
+}
+
+.swiss-daily-strip::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 0;
+  right: 0;
+  height: 1px;
   background: linear-gradient(
     90deg,
-    rgba(245, 158, 11, 0.11) 0%,
-    rgba(16, 185, 129, 0.03) 48%,
-    rgba(13, 16, 22, 0.98) 100%
+    rgba(245, 158, 11, 0.72) 0%,
+    rgba(251, 191, 36, 0.35) 32%,
+    rgba(245, 158, 11, 0.06) 72%,
+    transparent 100%
   );
-  box-shadow:
-    0 10px 28px rgba(0, 0, 0, 0.34),
-    inset 0 1px 0 rgba(251, 191, 36, 0.14);
+  pointer-events: none;
 }
 
 .xmas-ledge-snow-canvas {
   position: absolute;
-  left: -3px;
-  width: calc(100% + 4px);
+  left: -1px;
+  width: calc(100% + 2px);
   bottom: 100%;
   height: 78px;
   margin-bottom: -1px;
@@ -14931,7 +14945,7 @@ input {
 .daily-strip-main {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -14939,17 +14953,17 @@ input {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 9px;
 }
 
 .daily-strip-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
+  padding: 2px 8px;
   border-radius: 2px;
-  background: rgba(245, 158, 11, 0.16);
-  border: 1px solid rgba(245, 158, 11, 0.42);
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.38);
   color: #fbbf24;
   font-family: var(--font-mono);
   font-size: 11px;
@@ -14960,31 +14974,27 @@ input {
 .daily-strip-date {
   font-family: var(--font-mono);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-secondary);
 }
 
-.daily-strip-asset-chip {
-  padding: 2px 9px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid #2e3645;
+.daily-strip-slash {
+  color: #364152;
   font-family: var(--font-mono);
   font-size: 12px;
-  font-weight: 600;
-  color: #e6edf3;
+  user-select: none;
 }
 
-.daily-strip-free-tag {
-  padding: 2px 7px;
-  border-radius: 2px;
-  background: rgba(16, 185, 129, 0.14);
-  border: 1px solid rgba(16, 185, 129, 0.35);
-  color: #34d399;
+.daily-strip-spec {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  letter-spacing: 0.02em;
+}
+
+.daily-strip-spec strong {
+  color: #edf2f7;
   font-weight: 700;
-  letter-spacing: 0.04em;
 }
 
 .daily-strip-meta {
