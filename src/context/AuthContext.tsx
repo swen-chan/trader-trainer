@@ -6,7 +6,9 @@ import {
   logoutAuth,
   updateProfileDisplayName,
 } from '../data/authService';
-import { loadSavedUsername, saveUsername } from '../data/leaderboardService';
+import { saveUsername } from '../data/leaderboardService';
+
+const HANDLE_SYNC_EVENT = 'tt:trader-handle-changed';
 
 export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
 
@@ -60,9 +62,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const syncTraderNickname = useCallback((u: AuthUser | null) => {
     if (!u || !u.displayName) return;
-    const saved = loadSavedUsername();
-    if (!saved) {
-      saveUsername(u.displayName);
+    saveUsername(u.displayName);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent<string>(HANDLE_SYNC_EVENT, { detail: u.displayName }));
     }
   }, []);
 
@@ -141,6 +143,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     setUser(res.user);
     saveUsername(res.user.displayName);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent<string>(HANDLE_SYNC_EVENT, { detail: res.user.displayName })
+      );
+    }
     return undefined;
   }, []);
 

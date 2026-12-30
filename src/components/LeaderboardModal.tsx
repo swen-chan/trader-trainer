@@ -73,31 +73,6 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           ? tr('云端临时榜', 'Cloud Ephemeral Board')
           : tr('本地预览榜', 'Local Preview Board');
 
-  const handleRenameOnBoard = async (nextHandle: string) => {
-    if (!highlightSessionId) return;
-    const mine = entries.find((e) => e.id === highlightSessionId);
-    if (!mine) return;
-    const res = await submitLeaderboardScore({
-      id: mine.id,
-      username: nextHandle,
-      symbol: mine.symbol ?? 'BTCUSDT',
-      mode: mine.mode,
-      scenarioId: mine.scenarioId,
-      sessionLabel: mine.sessionLabel,
-      durationDays: mine.durationDays,
-      returnPct: mine.returnPct,
-      netPnl: mine.netPnl,
-      maxDrawdownPct: mine.maxDrawdownPct,
-      winRatePct: mine.winRatePct,
-      payoffRatio: mine.payoffRatio,
-      closedTradeCount: mine.closedTradeCount,
-      totalExecutions: mine.totalExecutions,
-    });
-    if (res.ok) {
-      void loadBoard();
-    }
-  };
-
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="leaderboard-modal" onClick={(e) => e.stopPropagation()}>
@@ -113,12 +88,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </div>
           </div>
           <div className="lb-header-right">
-            <TraderHandlePill
-              onSave={(nextHandle) => {
-                void handleRenameOnBoard(nextHandle);
-              }}
-              variant="modal"
-            />
+            <TraderHandlePill variant="modal" />
             <button
               type="button"
               className="lb-refresh-btn"

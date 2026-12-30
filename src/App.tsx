@@ -1583,7 +1583,7 @@ export const App: React.FC = () => {
     );
     const localEntry: LeaderboardEntry = {
       id: targetSession.id,
-      username: getOrCreateDefaultUsername(),
+      username: user?.displayName || getOrCreateDefaultUsername(),
       symbol: sym,
       mode: targetSession.scenarioId ? 'SCENARIO' : 'RANDOM',
       scenarioId: targetSession.scenarioId,

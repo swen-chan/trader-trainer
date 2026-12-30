@@ -45,7 +45,6 @@ import { BrandLogo } from './BrandLogo';
 import { navigateAppPath } from './LegalLayout';
 import { ExportStatementButton } from './ExportStatementButton';
 import { ShareResultButton } from './ShareResultButton';
-import { TraderHandlePill } from './TraderHandlePill';
 import {
   buildMultiSessionCsv,
   buildStatementFilename,
@@ -435,15 +434,6 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 EN
               </button>
             </div>
-            {!user && (
-              <div className="swiss-desktop-only">
-                <TraderHandlePill
-                  value={savedUsername || undefined}
-                  onSave={(nextHandle) => setSavedUsername(nextHandle)}
-                  variant="header"
-                />
-              </div>
-            )}
             <button
               type="button"
               className="swiss-nav-btn swiss-desktop-only"
@@ -674,15 +664,6 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                     <Sparkles size={14} />
                     <span>{tr('Pro 会员与定价', 'Pricing & Pro Plan')}</span>
                   </a>
-                  {!user && (
-                    <div className="swiss-mobile-handle-row">
-                      <TraderHandlePill
-                        value={savedUsername || undefined}
-                        onSave={(nextHandle) => setSavedUsername(nextHandle)}
-                        variant="header"
-                      />
-                    </div>
-                  )}
                   <div className="swiss-mobile-dd-footer">
                     <div className="swiss-lang-switch" role="group" aria-label="Language">
                       <button
@@ -1330,7 +1311,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                             session={s}
                             stats={archiveStats}
                             sessionTitle={displaySessionName}
-                            username={savedUsername || undefined}
+                            username={user?.displayName || savedUsername || undefined}
                             variant="table"
                             title={tr('分享此存档战绩', 'Share session result')}
                           />

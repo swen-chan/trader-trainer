@@ -56,6 +56,7 @@ import {
 } from '../utils/tradeExport';
 import { localizeSessionName } from '../utils/sessionName';
 import { buildReplayTape } from '../utils/replayTape';
+import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../i18n/I18nContext';
 
 interface SettlementModalProps {
@@ -90,6 +91,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   onJumpToTrade,
 }) => {
   const { lang, tr } = useI18n();
+  const { user } = useAuth();
   const localizedDefaultName = useMemo(
     () => localizeSessionName(session.name, lang, session.scenarioId),
     [session.name, lang, session.scenarioId]
@@ -124,10 +126,11 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     onSaveReviewTags?.(next);
   };
 
-  // Auto-assigned trader handle & automatic leaderboard sync state
-  const [username, setUsername] = useState<string>(() => getOrCreateDefaultUsername());
+  // Unified trader identity: cloud account displayName takes priority over guest handle
+  const [guestUsername] = useState<string>(() => getOrCreateDefaultUsername());
+  const username = user?.displayName || guestUsername;
   const [lbResult, setLbResult] = useState<{ rank: number; totalCount: number } | null>(null);
-  const autoSubmittedSessionRef = useRef<string | null>(null);
+  const lastSubmittedKeyRef = useRef<string | null>(null);
 
   // Auto-generated Battle Card state
   const [generatingCard, setGeneratingCard] = useState<boolean>(true);
@@ -277,10 +280,13 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   );
 
   // Automatically upload settled session with >=1 trade to the global leaderboard
+  // Re-syncs automatically if the user signs in on the settlement card to claim their cloud displayName
   useEffect(() => {
     if (stats.totalExecutions < 1) return;
-    if (autoSubmittedSessionRef.current === session.id) return;
-    autoSubmittedSessionRef.current = session.id;
+    const submitKey = `${session.id}::${username}`;
+    if (lastSubmittedKeyRef.current === submitKey) return;
+    const isInitialSubmit = !lastSubmittedKeyRef.current?.startsWith(`${session.id}::`);
+    lastSubmittedKeyRef.current = submitKey;
     let cancelled = false;
 
     void submitLeaderboardScore({
@@ -298,22 +304,25 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
       payoffRatio: Number.isFinite(stats.payoffRatio) ? stats.payoffRatio : 0,
       closedTradeCount: stats.closedTradeCount,
       totalExecutions: stats.totalExecutions,
-      replayTape: buildReplayTape(session),
+      replayTape: isInitialSubmit ? buildReplayTape(session) : undefined,
     }).then((res) => {
       if (cancelled || !res.ok) return;
       setLbResult({ rank: res.rank ?? 1, totalCount: res.totalCount ?? 1 });
-      trackEvent({
-        eventType: 'leaderboard_submit',
-        symbol: session.symbol,
-        sessionId: session.id,
-        metaFlag: 'auto',
-      });
+      if (isInitialSubmit) {
+        trackEvent({
+          eventType: 'leaderboard_submit',
+          symbol: session.symbol,
+          sessionId: session.id,
+          metaFlag: 'auto',
+        });
+      }
     });
 
     return () => {
       cancelled = true;
     };
   }, [
+    session,
     session.id,
     session.symbol,
     session.scenarioId,
@@ -322,33 +331,6 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     durationDays,
     stats,
   ]);
-
-  const handleUpdateTraderHandle = (nextHandle: string) => {
-    setUsername(nextHandle);
-    // Silently sync updated handle to the global leaderboard entry for this session
-    if (stats.totalExecutions >= 1) {
-      void submitLeaderboardScore({
-        id: session.id,
-        username: nextHandle,
-        symbol: getAssetSpec(session.symbol).symbol,
-        mode: session.scenarioId ? 'SCENARIO' : 'RANDOM',
-        scenarioId: session.scenarioId,
-        sessionLabel: nameInput.trim() || localizedDefaultName,
-        durationDays,
-        returnPct: stats.returnPct,
-        netPnl: stats.netPnl,
-        maxDrawdownPct: stats.maxDrawdownPct,
-        winRatePct: stats.winRatePct,
-        payoffRatio: Number.isFinite(stats.payoffRatio) ? stats.payoffRatio : 0,
-        closedTradeCount: stats.closedTradeCount,
-        totalExecutions: stats.totalExecutions,
-      }).then((res) => {
-        if (res.ok) {
-          setLbResult({ rank: res.rank ?? 1, totalCount: res.totalCount ?? 1 });
-        }
-      });
-    }
-  };
 
   const handleSaveName = (e: React.FormEvent) => {
     e.preventDefault();
@@ -476,11 +458,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
               )}
             </div>
             <div className="settlement-card-topbar-right">
-              <TraderHandlePill
-                value={username}
-                onSave={handleUpdateTraderHandle}
-                variant="modal"
-              />
+              <TraderHandlePill value={username} variant="modal" />
               <button
                 type="button"
                 className="icon-close-btn"

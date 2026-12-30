@@ -13737,3 +13737,46 @@ input {
     max-width: 78px;
   }
 }
+
+/* Unified Read-Only Cloud Account / Guest Identity Pill */
+.trader-handle-pill.is-account {
+  cursor: default;
+  border-color: rgba(14, 203, 129, 0.35);
+  background: rgba(14, 203, 129, 0.08);
+  color: var(--text-primary);
+}
+
+.trader-handle-pill.is-account:hover {
+  border-color: rgba(14, 203, 129, 0.45);
+  background: rgba(14, 203, 129, 0.08);
+}
+
+.trader-handle-pill .th-avatar {
+  width: 16px;
+  height: 16px;
+  border-radius: 2px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.trader-handle-pill .th-cloud-icon {
+  color: var(--up-green);
+  flex-shrink: 0;
+}
+
+.trader-handle-pill.is-guest-cta {
+  gap: 6px;
+}
+
+.trader-handle-pill .th-signin-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: rgba(240, 185, 11, 0.14);
+  border: 1px solid rgba(240, 185, 11, 0.4);
+  color: var(--accent-gold);
+  font-size: 10px;
+  font-weight: 600;
+}
