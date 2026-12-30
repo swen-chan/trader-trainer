@@ -2,6 +2,20 @@
 
 All notable changes to **Trader Trainer** will be documented in this file.
 
+## [0.8.2] - 2026-12-30
+
+**Risk-Based Position Sizing (`Risk%`) & 1-Click Move SL to Breakeven (`BE`)** — Adds FX Replay-inspired risk-first execution workflows directly into the order panel and open-position controls, fully bilingual (`zh`/`en`) and compatible with Indexed Price (Base 100), Hedge Mode, and One-Way Mode.
+
+### Added
+- **Risk-Based Position Sizing (`按风险 / Risk%`)**:
+  - Added a dedicated **`Risk%`** unit mode alongside quote (`USDT`/`USD`) and base (`BTC`/`oz`/`U`) sizing in Open mode, with quick presets (`0.5%` / `1%` / `2%` / `3%` / `5%`) plus custom `%` of live account equity or fixed quote risk amount.
+  - Accurately accounts for round-trip open + stop-loss close fees (Maker open for Limit/Stop-Limit, Taker open for Market/Stop-Market, Taker close for SL): `unitRisk = |entry - SL| + entry * openFee + SL * closeFee`.
+  - Auto-clamps oversized tight-stop positions to the current leverage margin cap with a clear inline actual-risk notice, blocks missing or wrong-side stop losses inline, and links seamlessly with on-chart `RR_LONG` / `RR_SHORT` 1-click order prefill to display live estimated SL, net TP, and R:R.
+- **1-Click Move SL to Breakeven (`保本 / BE`)**:
+  - Added a per-position **`BE` (`保本`)** button next to TP/SL controls in `BottomAccountPanel` (supporting independent Long/Short legs in Hedge Mode).
+  - Calculates the exact fee-covering breakeven stop price rounded away from loss to asset tick precision (`ceil` for Long, `floor` for Short) so triggering SL guarantees net realized PnL ≥ 0.
+  - Enabled only when floating profit clears round-trip fees (disabled with clear bilingual tooltips while losing, inside the fee zone, or already at breakeven); clicking immediately updates `stopLoss` and syncs the chart SL line without modal interruption.
+
 ## [0.8.1] - 2026-12-30
 
 **Static CDN Historical Bundles for All 16 Gold / Nasdaq / S&P 500 Campaigns, Zero-5xx Market-Data Resilience & Smooth Progressive Loading** — Eliminates upstream Dukascopy `502`/`504` error storms, cuts featured TradFi campaign loads to ultra-compact ~71–126 KB edge-cached bundles with full 7-timeframe parity (`5y 1w` through `1m`), and upgrades loading feedback across all 5 assets.
