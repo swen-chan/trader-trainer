@@ -3607,7 +3607,7 @@ input {
   background: rgba(9, 10, 12, 0.9);
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 40;
   backdrop-filter: blur(8px);
 }
 
@@ -10352,7 +10352,11 @@ input {
     radial-gradient(ellipse 46% 240px at 82% 40px, rgba(0, 208, 132, 0.05), transparent 70%);
 }
 
-.swiss-launcher.xmas-edition > .swiss-header,
+.swiss-launcher.xmas-edition > .swiss-header {
+  position: sticky;
+  z-index: 40;
+}
+
 .swiss-launcher.xmas-edition > .swiss-main,
 .swiss-launcher.xmas-edition > .swiss-footer {
   position: relative;
