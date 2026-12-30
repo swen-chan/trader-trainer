@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Bot, Calendar, ChevronLeft, ChevronRight, Cloud, Play, RefreshCw, ShieldCheck, Swords, Trophy, User, Users, X, Zap } from 'lucide-react';
+import { ArrowRight, Bot, Calendar, ChevronLeft, ChevronRight, Cloud, Lock, Play, RefreshCw, ShieldCheck, Swords, Trophy, User, Users, X, Zap } from 'lucide-react';
 import {
   LeaderboardEntry,
   LeaderboardModeFilter,
@@ -66,6 +66,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     () => getDailyAttemptSnapshot(todayKey, savedSessions),
     [todayKey, savedSessions]
   );
+  const ownSessionIds = useMemo(
+    () => new Set(savedSessions.map((s) => s.id)),
+    [savedSessions]
+  );
+  const allDailyAttemptsExhausted =
+    dailySnapshot.attemptsRemaining <= 0 && !dailySnapshot.activeSession;
 
   const totalPages = Math.max(1, Math.ceil(totalCount / LB_PAGE_SIZE));
 
@@ -371,15 +377,20 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </div>
           ) : (
             <div className="lb-daily-spoiler-note">
-              {dailySnapshot.hasCompletedToday
+              {allDailyAttemptsExhausted
                 ? tr(
-                    '你已完成今日挑战，已解锁剧本标题与高手录像观摩。',
-                    'Daily run completed — event title & replay spectating unlocked.'
+                    `你已用完今日 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次机会，已解锁全部高手录像观摩。`,
+                    `All ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} daily attempts finished — all replays unlocked.`
                   )
-                : tr(
-                    '防剧透保护：完成至少 1 次今日挑战后，解锁事件标题与高手回放观摩。',
-                    'Anti-spoiler active: finish 1 Daily attempt to unlock event title & replays.'
-                  )}
+                : dailySnapshot.hasCompletedToday
+                  ? tr(
+                      `公平护栏：用完今日 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次机会后解锁他人回放（本人的已完成记录可随时回放）。`,
+                      `Fair-play lock: others’ replays unlock after all ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} attempts (your own runs stay watchable).`
+                    )
+                  : tr(
+                      `防剧透保护：完成第 1 次挑战揭晓事件名，用完今日 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次机会后解锁他人回放观摩。`,
+                      `Anti-spoiler: finish Attempt 1 to reveal event title; finish all ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} attempts to watch others’ replays.`
+                    )}
             </div>
           )}
 
@@ -452,20 +463,27 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
               <tbody>
                 {entries.map((item, idx) => {
                   const rank = (page - 1) * LB_PAGE_SIZE + idx + 1;
-                  const isMine = highlightSessionId && item.id === highlightSessionId;
+                  const isMine = Boolean(
+                    (highlightSessionId && item.id === highlightSessionId) ||
+                      ownSessionIds.has(item.id)
+                  );
                   const isTodaysDailyEntry =
                     boardScope === 'DAILY' || item.dailyDate === todayKey;
-                  const hideDailySpoiler =
+                  const hideDailyTitle =
                     isTodaysDailyEntry && !dailySnapshot.hasCompletedToday;
-                  const canWatch = Boolean(onSpectateEntry && item.hasReplay && !hideDailySpoiler);
+                  const lockOthersDailyReplay =
+                    isTodaysDailyEntry && !isMine && !allDailyAttemptsExhausted;
+                  const canWatch = Boolean(
+                    onSpectateEntry && item.hasReplay && !lockOthersDailyReplay
+                  );
                   const canChallenge = Boolean(
                     onChallengeEntry &&
-                      !hideDailySpoiler &&
+                      !hideDailyTitle &&
                       boardScope !== 'DAILY' &&
                       !isTodaysDailyEntry &&
                       (item.hasReplay || (item.mode === 'SCENARIO' && item.scenarioId))
                   );
-                  const displaySessionLabel = hideDailySpoiler
+                  const displaySessionLabel = hideDailyTitle
                     ? tr(
                         `今日盲测挑战 · ${item.symbol ?? dailyInfo.symbol}`,
                         `Today’s Blind Challenge · ${item.symbol ?? dailyInfo.symbol}`
@@ -533,11 +551,29 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                               type="button"
                               className="lb-watch-btn"
                               onClick={() => onSpectateEntry?.(item)}
-                              title={tr('观看此高手的完整视频式交易回放', 'Watch animated replay of this trader')}
+                              title={
+                                isMine
+                                  ? tr('回放你本局的完整视频式交易录像', 'Watch animated replay of your own run')
+                                  : tr('观看此高手的完整视频式交易回放', 'Watch animated replay of this trader')
+                              }
                             >
                               <Play size={11} />
-                              <span>{tr('观摩', 'Watch')}</span>
+                              <span>{isMine ? tr('我的回放', 'My Replay') : tr('观摩', 'Watch')}</span>
                             </button>
+                          )}
+                          {lockOthersDailyReplay && item.hasReplay && (
+                            <span
+                              className="lb-replay-locked-pill"
+                              title={tr(
+                                `用完今日 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次每日挑战机会后解锁观摩他人回放`,
+                                `Finish all ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} daily attempts to unlock others’ replays`
+                              )}
+                            >
+                              <Lock size={10} />
+                              <span>
+                                {tr(`${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 解锁`, `${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} to watch`)}
+                              </span>
+                            </span>
                           )}
                           {canChallenge && (
                             <button
@@ -550,7 +586,9 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                               <span>{tr('挑战', 'Duel')}</span>
                             </button>
                           )}
-                          {!canWatch && !canChallenge && <span className="text-muted">—</span>}
+                          {!canWatch && !canChallenge && !(lockOthersDailyReplay && item.hasReplay) && (
+                            <span className="text-muted">—</span>
+                          )}
                         </td>
                       )}
                     </tr>

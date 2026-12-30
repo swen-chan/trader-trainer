@@ -1629,6 +1629,23 @@ export const App: React.FC = () => {
   }, [activeSession, spectatorState]);
 
   const handleSpectateLeaderboardEntry = async (entry: LeaderboardEntry) => {
+    const todayKey = getTodayDailyKey();
+    if (entry.dailyDate === todayKey) {
+      const isOwn =
+        activeSession?.id === entry.id || savedSessions.some((s) => s.id === entry.id);
+      const snap = getDailyAttemptSnapshot(todayKey, savedSessions);
+      const allDone = snap.attemptsRemaining <= 0 && !snap.activeSession;
+      if (!isOwn && !allDone) {
+        pushToast(
+          tr(
+            `公平护栏：请先用完今日 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次挑战机会再观摩他人回放（本人的记录可随时回放）`,
+            `Fair-play lock: finish all ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} daily attempts before watching others’ replays (your own runs can be replayed anytime)`
+          ),
+          'warn'
+        );
+        return;
+      }
+    }
     setShowLeaderboard(false);
     setIsPlaying(false);
     beginLoadingProgress(

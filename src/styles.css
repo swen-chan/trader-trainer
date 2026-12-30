@@ -15475,6 +15475,20 @@ input {
   border-color: rgba(245, 158, 11, 0.35);
 }
 
+.lb-replay-locked-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 2px;
+  border: 1px dashed rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
 @media (max-width: 780px) {
   .swiss-daily-strip {
     flex-direction: column;
