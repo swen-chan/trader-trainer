@@ -3622,6 +3622,14 @@ input {
   gap: 16px;
 }
 
+.swiss-header-inner .brand-logo-lockup {
+  flex-shrink: 0;
+}
+
+.swiss-header-inner .brand-wordmark-text {
+  white-space: nowrap;
+}
+
 .swiss-header-meta {
   display: flex;
   align-items: center;

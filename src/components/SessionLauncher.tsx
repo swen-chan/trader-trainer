@@ -388,17 +388,6 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
       <header className="swiss-header">
         <div className="swiss-header-inner">
           <BrandLogo size={26} />
-          <div className="swiss-header-meta">
-            <span className="mono-spec">
-              {ALL_SYMBOLS.length <= 6
-                ? ALL_SYMBOLS.map((s) => ASSET_SPECS[s].shortLabel).join(' · ')
-                : `${ALL_SYMBOLS.slice(0, 5)
-                    .map((s) => ASSET_SPECS[s].shortLabel)
-                    .join(' · ')} +${ALL_SYMBOLS.length - 5}`}
-            </span>
-            <span className="meta-dot" />
-            <span className="mono-spec">1M ENGINE</span>
-          </div>
           <div className="swiss-header-actions">
             <a
               href="https://t.me/+XWix2AWuj2E3YzE1"
