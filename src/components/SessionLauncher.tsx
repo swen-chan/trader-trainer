@@ -9,11 +9,13 @@ import {
   Download,
   LogIn,
   LogOut,
+  Menu,
   Pencil,
   Play,
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { CHRISTMAS_EDITION } from '../config/seasonalTheme';
@@ -178,11 +180,13 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
     logout,
   } = useAuth();
   const [userMenuOpen, setUserMenuOpen] = useState<boolean>(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [editingName, setEditingName] = useState<boolean>(false);
   const [draftName, setDraftName] = useState<string>('');
   const [nameSaving, setNameSaving] = useState<boolean>(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
+  const mobileMenuRef = useRef<HTMLDivElement | null>(null);
   const [selectedSymbol, setSelectedSymbol] = useState<MarketSymbol>('BTCUSDT');
   const [showCustomPanel, setShowCustomPanel] = useState<boolean>(false);
   const [launchMode, setLaunchMode] = useState<LaunchMode>('SCENARIO');
@@ -212,17 +216,20 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   }, [user?.displayName]);
 
   useEffect(() => {
-    if (!userMenuOpen) return;
+    if (!userMenuOpen && !mobileMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
-      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+      if (userMenuOpen && userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setUserMenuOpen(false);
         setEditingName(false);
         setNameError(null);
       }
+      if (mobileMenuOpen && mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+        setMobileMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
-  }, [userMenuOpen]);
+  }, [userMenuOpen, mobileMenuOpen]);
 
   const handleSaveCloudName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -398,7 +405,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
               href="https://t.me/+XWix2AWuj2E3YzE1"
               target="_blank"
               rel="noopener noreferrer"
-              className="swiss-tg-btn"
+              className="swiss-tg-btn swiss-desktop-only"
               title={tr('加入 Telegram 交易员交流群', 'Join Telegram Community')}
               aria-label={tr('加入 Telegram 交易员交流群', 'Join Telegram Community')}
             >
@@ -412,7 +419,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 <path d="M21.944 4.21a1.2 1.2 0 0 0-1.26-.21L2.78 11.15a1.2 1.2 0 0 0 .08 2.26l4.46 1.46 1.72 5.41a1.1 1.1 0 0 0 1.84.45l2.58-2.55 4.49 3.31a1.25 1.25 0 0 0 1.97-.74l2.43-15.27a1.2 1.2 0 0 0-.406-1.27ZM9.74 14.37l-.38 3.63-1.15-3.61 9.57-6.37-8.04 6.35Z" />
               </svg>
             </a>
-            <div className="swiss-lang-switch" role="group" aria-label="Language">
+            <div className="swiss-lang-switch swiss-desktop-only" role="group" aria-label="Language">
               <button
                 type="button"
                 className={lang === 'zh' ? 'active' : ''}
@@ -429,15 +436,17 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
               </button>
             </div>
             {!user && (
-              <TraderHandlePill
-                value={savedUsername || undefined}
-                onSave={(nextHandle) => setSavedUsername(nextHandle)}
-                variant="header"
-              />
+              <div className="swiss-desktop-only">
+                <TraderHandlePill
+                  value={savedUsername || undefined}
+                  onSave={(nextHandle) => setSavedUsername(nextHandle)}
+                  variant="header"
+                />
+              </div>
             )}
             <button
               type="button"
-              className="swiss-nav-btn"
+              className="swiss-nav-btn swiss-desktop-only"
               onClick={onOpenAnalytics}
               title={tr('查看个人全历史收益曲线与策略归因面板', 'Open personal performance & edge analytics')}
             >
@@ -446,7 +455,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
             </button>
             <button
               type="button"
-              className="swiss-nav-btn"
+              className="swiss-nav-btn swiss-desktop-only"
               onClick={onOpenLeaderboard}
             >
               <span>{tr('全网排行榜', 'Leaderboard')}</span>
@@ -458,6 +467,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                   type="button"
                   className={`swiss-user-pill ${userMenuOpen ? 'open' : ''}`}
                   onClick={() => {
+                    setMobileMenuOpen(false);
                     setUserMenuOpen((prev) => !prev);
                     setEditingName(false);
                     setNameError(null);
@@ -614,6 +624,98 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 <span>{tr('登录', 'Sign In')}</span>
               </button>
             )}
+
+            {/* Mobile Aggregated Menu Button & Dropdown */}
+            <div className="swiss-mobile-menu-wrap" ref={mobileMenuRef}>
+              <button
+                type="button"
+                className={`swiss-mobile-menu-btn ${mobileMenuOpen ? 'open' : ''}`}
+                onClick={() => {
+                  setUserMenuOpen(false);
+                  setMobileMenuOpen((prev) => !prev);
+                }}
+                aria-label={tr('展开导航菜单', 'Open navigation menu')}
+                aria-expanded={mobileMenuOpen}
+              >
+                {mobileMenuOpen ? <X size={16} /> : <Menu size={16} />}
+              </button>
+              {mobileMenuOpen && (
+                <div className="swiss-mobile-dropdown">
+                  <button
+                    type="button"
+                    className="swiss-user-dd-item"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenAnalytics();
+                    }}
+                  >
+                    <BarChart3 size={14} />
+                    <span>{tr('个人数据面板', 'Analytics Dashboard')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="swiss-user-dd-item"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenLeaderboard();
+                    }}
+                  >
+                    <ArrowUpRight size={14} />
+                    <span>{tr('全网排行榜', 'Global Leaderboard')}</span>
+                  </button>
+                  <a
+                    href="/pricing"
+                    className="swiss-user-dd-item"
+                    onClick={(e) => {
+                      setMobileMenuOpen(false);
+                      navigateAppPath('/pricing', e);
+                    }}
+                  >
+                    <Sparkles size={14} />
+                    <span>{tr('Pro 会员与定价', 'Pricing & Pro Plan')}</span>
+                  </a>
+                  {!user && (
+                    <div className="swiss-mobile-handle-row">
+                      <TraderHandlePill
+                        value={savedUsername || undefined}
+                        onSave={(nextHandle) => setSavedUsername(nextHandle)}
+                        variant="header"
+                      />
+                    </div>
+                  )}
+                  <div className="swiss-mobile-dd-footer">
+                    <div className="swiss-lang-switch" role="group" aria-label="Language">
+                      <button
+                        type="button"
+                        className={lang === 'zh' ? 'active' : ''}
+                        onClick={() => setLang('zh')}
+                      >
+                        中文
+                      </button>
+                      <button
+                        type="button"
+                        className={lang === 'en' ? 'active' : ''}
+                        onClick={() => setLang('en')}
+                      >
+                        EN
+                      </button>
+                    </div>
+                    <a
+                      href="https://t.me/+XWix2AWuj2E3YzE1"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="swiss-mobile-tg-link"
+                      onClick={() => setMobileMenuOpen(false)}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M21.944 4.21a1.2 1.2 0 0 0-1.26-.21L2.78 11.15a1.2 1.2 0 0 0 .08 2.26l4.46 1.46 1.72 5.41a1.1 1.1 0 0 0 1.84.45l2.58-2.55 4.49 3.31a1.25 1.25 0 0 0 1.97-.74l2.43-15.27a1.2 1.2 0 0 0-.406-1.27ZM9.74 14.37l-.38 3.63-1.15-3.61 9.57-6.37-8.04 6.35Z" />
+                      </svg>
+                      <span>{tr('Telegram 群', 'Telegram')}</span>
+                    </a>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
