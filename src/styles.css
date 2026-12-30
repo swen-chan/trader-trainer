@@ -10371,6 +10371,13 @@ input {
   z-index: 1;
 }
 
+.xmas-snow-canvas {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+}
+
 .xmas-snow-layer {
   position: fixed;
   inset: 0;
@@ -10404,6 +10411,7 @@ input {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .xmas-snow-canvas,
   .xmas-snow-layer {
     display: none;
   }

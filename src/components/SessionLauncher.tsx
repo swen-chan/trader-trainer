@@ -45,6 +45,7 @@ import { BrandLogo } from './BrandLogo';
 import { navigateAppPath } from './LegalLayout';
 import { ExportStatementButton } from './ExportStatementButton';
 import { ShareResultButton } from './ShareResultButton';
+import { SnowOverlay } from './SnowOverlay';
 import {
   buildMultiSessionCsv,
   buildStatementFilename,
@@ -103,15 +104,6 @@ const DURATION_OPTIONS = [
 
 const DEFAULT_CAPITAL = 10000;
 const DEFAULT_PINNED_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d'];
-
-const XMAS_SNOWFLAKES = Array.from({ length: 28 }, (_, i) => ({
-  id: i,
-  left: `${(i * 3.6 + 1.8) % 98}%`,
-  size: 4.5 + (i % 4) * 1.6,
-  duration: `${12 + (i % 7) * 2.2}s`,
-  delay: `-${(i * 1.6) % 18}s`,
-  opacity: 0.24 + (i % 4) * 0.09,
-}));
 
 function formatDateYMD(ms: number): string {
   const d = new Date(ms);
@@ -366,24 +358,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
 
   return (
     <div className={`swiss-launcher${CHRISTMAS_EDITION ? ' xmas-edition' : ''}`}>
-      {CHRISTMAS_EDITION && (
-        <div className="xmas-snow-layer" aria-hidden="true">
-          {XMAS_SNOWFLAKES.map((f) => (
-            <span
-              key={f.id}
-              className="xmas-snowflake"
-              style={{
-                left: f.left,
-                width: `${f.size}px`,
-                height: `${f.size}px`,
-                opacity: f.opacity,
-                animationDuration: f.duration,
-                animationDelay: f.delay,
-              }}
-            />
-          ))}
-        </div>
-      )}
+      {CHRISTMAS_EDITION && <SnowOverlay />}
       {/* Minimal Architectural Header */}
       <header className="swiss-header">
         <div className="swiss-header-inner">
@@ -714,7 +689,12 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
         {/* Precision Instrument Deck (Hairline Border, Zero Nested Card Clutter) */}
         <section className="swiss-deck">
           {/* Multi-Asset Selector Bar */}
-          <div className="swiss-asset-bar" role="radiogroup" aria-label={tr('选择训练标的', 'Select trading instrument')}>
+          <div
+            className="swiss-asset-bar"
+            data-snow-ledge="deck"
+            role="radiogroup"
+            aria-label={tr('选择训练标的', 'Select trading instrument')}
+          >
             {ALL_SYMBOLS.map((sym) => {
               const spec = ASSET_SPECS[sym];
               const isAct = selectedSymbol === sym;
@@ -824,6 +804,7 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 <button
                   type="button"
                   className="swiss-quickplay-cta"
+                  data-snow-ledge="cta"
                   onClick={handleQuickPlay}
                 >
                   <span>{tr('立即快速开局', 'Start Quick Play')}</span>
