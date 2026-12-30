@@ -2,6 +2,27 @@
 
 All notable changes to **Trader Trainer** will be documented in this file.
 
+## [0.9.0] - 2026-12-30
+
+**Cloud Accounts (Google OAuth + Email OTP), Cross-Device Cloud Archive Sync & Personal Trader Analytics Dashboard** — Major milestone introducing persistent cloud trader accounts, automatic bidirectional IndexedDB ↔ Neon Postgres archive sync, and a multi-session performance & strategy attribution dashboard while keeping guest local mode 100% free and frictionless.
+
+### Added
+- **Cloud Accounts (`api/auth.ts`, `AuthContext.tsx`, `AuthModal.tsx`)**:
+  - **Google OAuth 2.0 Sign-In** with HttpOnly `SameSite=Lax` 30-day SHA-256 session cookies and CSRF `state` verification (`/api/auth/google/callback` rewrite via `vercel.json`).
+  - **Passwordless Email 6-Digit OTP Sign-In** via Resend (`noreply@tradertrainer.app`) with 10-minute TTL, single-use invalidation, 45s cooldown, IP rate-limiting, and 5-attempt lockout protection.
+  - Auto-bootstrapped Neon Postgres schema (`users`, `auth_sessions`, `auth_otps`) with `tier` (`FREE` / `PRO`) and `pro_expires_at` fields ready for upcoming Pro subscriptions, plus inline display name editing and clean logout.
+- **Cross-Device Cloud Archive Sync (`api/archives.ts`, `App.tsx`)**:
+  - Automatically merges local browser IndexedDB archives with Neon Postgres `cloud_archives` upon sign-in (resolving conflicts by newest `updatedAt`) and silently syncs session creation, settlement, renames, review notes, review tags, and deletions across devices.
+- **Personal Trader Analytics Dashboard (`AnalyticsDashboardModal.tsx`, `portfolioAnalytics.ts`)**:
+  - Accessible from the homepage header, account dropdown, and saved archives bar, with live filters for status (`Settled` / `All`), instrument (`All` / `BTC` / `XAUUSD` / `US100` / `US500` / `CN50`), and time window (`All` / `7D` / `30D` / `90D`).
+  - 6-card portfolio KPI strip (Cumulative Net PnL & Avg Return, Trade Win Rate, Profit Factor & Payoff Ratio, Expectancy per Trade, Session Win Rate & Active Streak, Total Fees & Slippage), automated diagnostic insights, interactive cumulative Net PnL SVG curve, Long vs Short edge attribution, Holding Duration breakdown (`<1h`, `1-4h`, `4-24h`, `>24h`), and clickable per-market breakdown table.
+- **Strategy & Discipline Tag Attribution (`reviewTags.ts`, `SettlementModal.tsx`)**:
+  - Added 12 bilingual preset strategy & psychology tags (`Trend Follow`, `Breakout`, `Pullback`, `Strict SL`, `Let Winners Run`, `FOMO Chase`, `Held Loser`, etc.) plus custom tags on the settlement review tab and inline quick-tagging for historical sessions inside the Analytics Dashboard.
+
+### Fixed
+- **Mobile Homepage Header Aggregation**: Collapsed secondary header controls into a compact `☰` navigation menu below `820px` so mobile viewports stay strictly single-screen with zero horizontal overflow.
+- **Header Stacking Context & Page Title Reset**: Raised `.swiss-header` stacking order cleanly above `.swiss-main` when seasonal effects are active, and restored the homepage `document.title` when navigating back from `/pricing`, `/terms`, or `/privacy`.
+
 ## [0.8.3] - 2026-12-30
 
 **Public Pricing, Terms of Service & Privacy Policy Pages (`/pricing`, `/terms`, `/privacy`) & Global Footer Navigation** — Adds standalone bilingual compliance and pricing pages aligned with Waffo Merchant-of-Record review requirements, cleans payment-risk meta wording, and unifies dark terminal TP/SL input styling.

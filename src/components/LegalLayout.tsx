@@ -48,6 +48,20 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
   useEffect(() => {
     if (typeof document === 'undefined') return;
     document.title = `${tr(titleZh, titleEn)} — Trader Trainer`;
+    return () => {
+      const curPath =
+        typeof window !== 'undefined' ? window.location.pathname.toLowerCase() : '/';
+      if (
+        !curPath.startsWith('/terms') &&
+        !curPath.startsWith('/privacy') &&
+        !curPath.startsWith('/pricing')
+      ) {
+        document.title =
+          lang === 'en'
+            ? 'Trader Trainer — Historical Market Replay & Simulated Paper Trading'
+            : 'Trader Trainer — 历史行情回放与模拟复盘训练终端';
+      }
+    };
   }, [lang, titleZh, titleEn, tr]);
 
   return (
