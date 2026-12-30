@@ -4,6 +4,13 @@ export type Lang = 'zh' | 'en';
 
 const STORAGE_KEY = 'trader_trainer_lang';
 
+export const STATIC_APP_ROUTES = ['/admin', '/terms', '/privacy', '/pricing'] as const;
+
+export function isStaticAppRoute(pathname: string): boolean {
+  const lower = pathname.toLowerCase();
+  return STATIC_APP_ROUTES.some((prefix) => lower === prefix || lower.startsWith(`${prefix}/`));
+}
+
 export function detectLangFromHost(hostname: string): Lang | null {
   const host = hostname.toLowerCase();
   if (/^(en|us|global)[.-]|-(en|us)\./.test(host)) return 'en';
@@ -83,7 +90,7 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (typeof window !== 'undefined') {
       const hostLang = detectLangFromHost(window.location.hostname);
       const curPath = window.location.pathname.toLowerCase();
-      if (curPath === '/admin' || curPath.startsWith('/admin/')) {
+      if (isStaticAppRoute(curPath)) {
         return;
       }
       // Sync URL path (/zh or /en) so copying the address bar preserves the exact language
@@ -125,10 +132,29 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     if (typeof document === 'undefined') return;
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
-    document.title =
-      lang === 'en'
-        ? 'Trader Trainer — Historical Market Replay & Trading Terminal'
-        : 'Trader Trainer — 历史行情回放与实盘训练终端';
+    const curPath =
+      typeof window !== 'undefined' ? window.location.pathname.toLowerCase() : '/';
+    if (curPath === '/terms' || curPath.startsWith('/terms/')) {
+      document.title =
+        lang === 'en'
+          ? 'Terms of Service — Trader Trainer'
+          : '服务条款 — Trader Trainer';
+    } else if (curPath === '/privacy' || curPath.startsWith('/privacy/')) {
+      document.title =
+        lang === 'en'
+          ? 'Privacy Policy — Trader Trainer'
+          : '隐私政策 — Trader Trainer';
+    } else if (curPath === '/pricing' || curPath.startsWith('/pricing/')) {
+      document.title =
+        lang === 'en'
+          ? 'Pricing — Trader Trainer'
+          : '定价方案 — Trader Trainer';
+    } else {
+      document.title =
+        lang === 'en'
+          ? 'Trader Trainer — Historical Market Replay & Simulated Paper Trading'
+          : 'Trader Trainer — 历史行情回放与模拟复盘训练终端';
+    }
   }, [lang]);
 
   return (

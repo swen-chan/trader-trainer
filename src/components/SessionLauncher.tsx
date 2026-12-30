@@ -34,6 +34,7 @@ import {
 import { formatPct, formatUSDT, formatUTC } from '../utils/format';
 import { localizeSessionName } from '../utils/sessionName';
 import { BrandLogo } from './BrandLogo';
+import { navigateAppPath } from './LegalLayout';
 import { ExportStatementButton } from './ExportStatementButton';
 import { ShareResultButton } from './ShareResultButton';
 import { TraderHandlePill } from './TraderHandlePill';
@@ -996,6 +997,28 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
             by Swen · Trader Trainer v{__APP_VERSION__}
           </span>
           <div className="swiss-footer-links">
+            <a
+              href="/pricing"
+              onClick={(e) => navigateAppPath('/pricing', e)}
+              title={tr('查看 Free / Pro 定价方案', 'View Free & Pro pricing plans')}
+            >
+              <span>{tr('定价', 'Pricing')}</span>
+            </a>
+            <a
+              href="/terms"
+              onClick={(e) => navigateAppPath('/terms', e)}
+              title={tr('服务条款与退款政策', 'Terms of Service & Refund Policy')}
+            >
+              <span>{tr('服务条款', 'Terms')}</span>
+            </a>
+            <a
+              href="/privacy"
+              onClick={(e) => navigateAppPath('/privacy', e)}
+              title={tr('隐私政策', 'Privacy Policy')}
+            >
+              <span>{tr('隐私政策', 'Privacy')}</span>
+            </a>
+            <span className="swiss-footer-divider" aria-hidden="true">|</span>
             <a
               href="https://x.com/SwenChan"
               target="_blank"
