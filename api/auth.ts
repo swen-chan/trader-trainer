@@ -436,10 +436,23 @@ export async function GET(req: Request): Promise<Response> {
   try {
     if (action === 'me') {
       const user = await resolveAuthenticatedUser(req);
+      const wantDiag = url.searchParams.get('diag') === '1';
       return jsonResponse({
         authenticated: Boolean(user),
         user,
         providers: getProvidersStatus(),
+        ...(wantDiag
+          ? {
+              diag: {
+                hasGoogleClientId: Boolean(getEnv('GOOGLE_CLIENT_ID')),
+                hasGoogleClientSecret: Boolean(getEnv('GOOGLE_CLIENT_SECRET')),
+                hasResendApiKey: Boolean(getEnv('RESEND_API_KEY')),
+                hasDatabaseUrl: Boolean(getAuthPostgresUrl()),
+                vercelEnv: getEnv('VERCEL_ENV') || null,
+                gitBranch: getEnv('VERCEL_GIT_COMMIT_REF') || null,
+              },
+            }
+          : {}),
       });
     }
 

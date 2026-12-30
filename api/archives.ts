@@ -3,7 +3,7 @@ import {
   ensureAuthTables,
   getAuthPostgresSql,
   resolveAuthenticatedUser,
-} from './auth';
+} from './auth.js';
 
 interface ArchivePayload {
   id: string;
