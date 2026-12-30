@@ -8,8 +8,8 @@ export const PricingPage: React.FC = () => {
 
   const freeFeatures = [
     tr(
-      '每日挑战全网同题盲测：每人每日免费 3 次机会（统一公平规则 + 今日挑战榜，免登录即练）',
-      'Global Daily Challenge: 3 free blind attempts per day (locked fair rules + Daily Leaderboard, no signup)'
+      '每日挑战全网同题盲测：每人每日免费 1 局（统一公平规则 + 今日挑战榜，免登录即练）',
+      'Global Daily Challenge: 1 free blind run per day (locked fair rules + Daily Leaderboard, no signup)'
     ),
     tr('1 分钟级多周期零未来函数图表、专业画线工作室与风险算仓/一键保本', '1m multi-timeframe zero-lookahead charts, drawing studio, risk sizing & breakeven SL'),
     tr('单局复盘结算战绩卡、X 一键分享与单局 CSV 交割单导出', 'Session battle card, 1-click X sharing & single-session CSV statement export'),

@@ -1207,7 +1207,7 @@ export async function POST(request: Request): Promise<Response> {
       const priorDailyAttempts = await countDistinctDailyAttempts(username, 'HUMAN', dailyDate, id);
       if (priorDailyAttempts >= SERVER_DAILY_MAX_ATTEMPTS) {
         return jsonResponse(
-          { ok: false, error: `今日挑战每日最多提交 ${SERVER_DAILY_MAX_ATTEMPTS} 次成绩` },
+          { ok: false, error: '今日挑战每人每日仅限 1 局，明日 00:00 UTC 刷新' },
           400
         );
       }

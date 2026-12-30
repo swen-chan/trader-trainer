@@ -91,7 +91,6 @@ import {
 } from './data/scenarios';
 import {
   DAILY_CHALLENGE_RULES,
-  DAILY_MAX_ATTEMPTS,
   getDailyAttemptSnapshot,
   getDailyChallengeForDate,
   getTodayDailyKey,
@@ -776,8 +775,8 @@ export const App: React.FC = () => {
       if (snap.attemptsRemaining <= 0) {
         pushToast(
           tr(
-            `今日挑战已达上限（${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次），明日 00:00 UTC 刷新`,
-            `Daily Challenge limit reached (${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS}). Resets at 00:00 UTC.`
+            '今日挑战已完成（每日限 1 局），明日 00:00 UTC 刷新',
+            'Today’s Daily Challenge is already completed (1 run/day). Resets at 00:00 UTC.'
           ),
           'warn'
         );
@@ -936,8 +935,8 @@ export const App: React.FC = () => {
       if (snap.attemptsRemaining <= 0) {
         pushToast(
           tr(
-            `今日挑战 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次机会已用完，明日 00:00 UTC 刷新`,
-            `All ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} Daily Challenge attempts used today. Resets at 00:00 UTC.`
+            '今日挑战已完成（每日限 1 局），明日 00:00 UTC 刷新',
+            'Today’s Daily Challenge is already completed (1 run/day). Resets at 00:00 UTC.'
           ),
           'warn'
         );
@@ -1640,8 +1639,8 @@ export const App: React.FC = () => {
       if (!isOwn && !allDone) {
         pushToast(
           tr(
-            `公平护栏：请先用完今日 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次挑战机会再观摩他人回放（本人的记录可随时回放）`,
-            `Fair-play lock: finish all ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} daily attempts before watching others’ replays (your own runs can be replayed anytime)`
+            '防剧透护栏：请先完成今日挑战，再观摩他人回放',
+            'Anti-spoiler lock: finish today’s Daily Challenge first before watching others’ replays.'
           ),
           'warn'
         );
@@ -2380,12 +2379,7 @@ export const App: React.FC = () => {
                   title={tr('点击查看每日挑战统一公平规则', 'Click to view Daily Challenge locked fair rules')}
                 >
                   <Zap size={10} />
-                  <span>
-                    {tr(
-                      `每日挑战 ${activeSession.dailyAttemptNumber ?? 1}/${DAILY_MAX_ATTEMPTS}`,
-                      `DAILY ${activeSession.dailyAttemptNumber ?? 1}/${DAILY_MAX_ATTEMPTS}`
-                    )}
-                  </span>
+                  <span>{tr('每日挑战', 'DAILY')}</span>
                 </button>
               ) : maskBlindDates ? (
                 <span className="source-tag blind-reveal-tag">

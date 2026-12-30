@@ -83,11 +83,11 @@ describe('Daily Challenge rotation, rules & attempt cap', () => {
     expect(DAILY_CHALLENGE_RULES.volatilitySlippageEnabled).toBe(true);
     expect(DAILY_CHALLENGE_RULES.indexedPriceEnabled).toBe(true);
     expect(DAILY_CHALLENGE_RULES.isBlindReveal).toBe(true);
-    expect(DAILY_MAX_ATTEMPTS).toBe(3);
+    expect(DAILY_MAX_ATTEMPTS).toBe(1);
     expect(formatDailyCountdown((2 * 3600 + 5 * 60 + 9) * 1000)).toBe('02:05:09');
   });
 
-  it('tracks up to 3 attempts/day across savedSessions + localStorage and picks best score', () => {
+  it('tracks the 1-run/day Daily Challenge across savedSessions + localStorage', () => {
     const dateKey = '2026-12-31';
     const makeSession = (id: string, status: 'ACTIVE' | 'COMPLETED', finalEquity: number): ReplaySession =>
       ({
@@ -121,31 +121,28 @@ describe('Daily Challenge rotation, rules & attempt cap', () => {
         updatedAt: 2000,
       }) as ReplaySession;
 
-    // 1 active attempt + 1 completed attempt -> 2 used, 1 remaining
-    const s1 = makeSession('ses_d1', 'COMPLETED', 10850); // +8.5%
-    const s2 = makeSession('ses_d2', 'ACTIVE', 10100);
-    const snap1 = getDailyAttemptSnapshot(dateKey, [s1, s2]);
-    expect(snap1.attemptsUsed).toBe(2);
-    expect(snap1.attemptsRemaining).toBe(1);
-    expect(snap1.hasCompletedToday).toBe(true);
-    expect(snap1.activeSession?.id).toBe('ses_d2');
-    expect(snap1.bestReturnPct).toBe(8.5);
+    // 1 active run -> 1 used, 0 remaining, resumable until completed
+    const s1Active = makeSession('ses_d1', 'ACTIVE', 10100);
+    recordDailyAttemptStart(dateKey, 'ses_d1');
+    const snap1 = getDailyAttemptSnapshot(dateKey, [s1Active]);
+    expect(snap1.attemptsUsed).toBe(1);
+    expect(snap1.attemptsRemaining).toBe(0);
+    expect(snap1.hasCompletedToday).toBe(false);
+    expect(snap1.activeSession?.id).toBe('ses_d1');
 
-    // Finish s2 at +19.2% and start s3 -> capped at 3/3 used, 0 remaining
-    recordDailyAttemptCompletion(dateKey, 'ses_d2', 19.2);
-    recordDailyAttemptStart(dateKey, 'ses_d3');
+    // Finish s1 at +19.2% -> completed, 0 remaining, no active session
+    recordDailyAttemptCompletion(dateKey, 'ses_d1', 19.2);
     const snap2 = getDailyAttemptSnapshot(dateKey, [
-      s1,
-      { ...s2, status: 'COMPLETED', updatedAt: 3000 },
-      makeSession('ses_d3', 'COMPLETED', 9700),
+      { ...s1Active, status: 'COMPLETED', walletBalance: 11920, updatedAt: 3000 },
     ]);
-    expect(snap2.attemptsUsed).toBe(3);
+    expect(snap2.attemptsUsed).toBe(1);
     expect(snap2.attemptsRemaining).toBe(0);
+    expect(snap2.hasCompletedToday).toBe(true);
     expect(snap2.activeSession).toBeNull();
     expect(snap2.bestReturnPct).toBe(19.2);
   });
 
-  it('deduplicates best score per trader on Daily Leaderboard while counting total daily runs and enforcing server validation + 3-attempt cap', async () => {
+  it('enforces server validation and strict 1-run/day cap on Daily Leaderboard', async () => {
     const todayKey = getTodayDailyKey();
     const expectedDaily = getDailyChallengeForDate(todayKey);
 
@@ -188,26 +185,24 @@ describe('Daily Challenge rotation, rules & attempt cap', () => {
     const spoofResp = await submitRaw('daily_spoof', 'Cheater', 99, todayKey, 'BTCUSDT', 'wrong_scenario');
     expect(spoofResp.status).toBe(400);
 
-    // Alice plays 3 attempts (+6%, +22%, +11%), Bob plays once (+14%), Carol plays a normal non-daily run (+50%)
-    expect((await submitRaw('daily_a1', 'Alice', 6, todayKey)).status).toBe(200);
-    const aliceBestResp = await submitRaw('daily_a2', 'Alice', 22, todayKey);
-    expect(aliceBestResp.status).toBe(200);
-    const aliceBest = (await aliceBestResp.json()) as { dailyRank?: number; dailyTotalCount?: number };
-    expect((await submitRaw('daily_a3', 'Alice', 11, todayKey)).status).toBe(200);
+    // Alice plays her 1 daily run (+22%), Bob plays his 1 daily run (+14%), Carol plays a normal non-daily run (+50%)
+    const aliceResp = await submitRaw('daily_a1', 'Alice', 22, todayKey);
+    expect(aliceResp.status).toBe(200);
+    const aliceRes = (await aliceResp.json()) as { dailyRank?: number; dailyTotalCount?: number };
 
-    // 4th distinct session on the same day must be rejected by server cap
-    const fourthResp = await submitRaw('daily_a4', 'Alice', 88, todayKey);
-    expect(fourthResp.status).toBe(400);
+    // 2nd distinct session on the same day must be rejected by server 1-run/day cap
+    const secondResp = await submitRaw('daily_a2', 'Alice', 88, todayKey);
+    expect(secondResp.status).toBe(400);
 
-    // Re-upserting an existing attempt ID (e.g. archive rename) remains allowed
-    expect((await submitRaw('daily_a2', 'Alice', 22, todayKey)).status).toBe(200);
+    // Re-upserting the existing attempt ID (e.g. archive rename) remains allowed
+    expect((await submitRaw('daily_a1', 'Alice', 22, todayKey)).status).toBe(200);
 
     const bobResp = await submitRaw('daily_b1', 'Bob', 14, todayKey);
     expect(bobResp.status).toBe(200);
     const bobRes = (await bobResp.json()) as { dailyRank?: number; dailyTotalCount?: number };
     expect((await submitRaw('normal_c1', 'Carol', 50, undefined)).status).toBe(200);
 
-    expect(aliceBest.dailyRank).toBe(1);
+    expect(aliceRes.dailyRank).toBe(1);
     expect(bobRes.dailyRank).toBe(2);
     expect(bobRes.dailyTotalCount).toBe(2);
 
@@ -222,8 +217,8 @@ describe('Daily Challenge rotation, rules & attempt cap', () => {
       entries: { id: string; username: string; returnPct: number }[];
     };
 
-    // Total runs today = 4 (Alice x3 + Bob x1), deduplicated ranked players = 2 (Alice +22%, Bob +14%)
-    expect(data.dailyAttemptsCount).toBe(4);
+    // Total runs today = 2 (Alice +22%, Bob +14%)
+    expect(data.dailyAttemptsCount).toBe(2);
     expect(data.totalCount).toBe(2);
     expect(data.entries.map((e) => `${e.username}:${e.returnPct}`)).toEqual([
       'Alice:22',

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Activity, ArrowRight, EyeOff, Layers, Scale, ShieldCheck, Zap } from 'lucide-react';
-import { DAILY_MAX_ATTEMPTS, getDailyChallengeForDate } from '../data/dailyChallenge';
+import { getDailyChallengeForDate } from '../data/dailyChallenge';
 import { getAssetSpec } from '../data/assets';
 import { useI18n } from '../i18n/I18nContext';
 import { ReplaySession } from '../types/trading';
@@ -18,7 +18,6 @@ export const DailyChallengeBriefingModal: React.FC<DailyChallengeBriefingModalPr
   const dateKey = session.dailyChallengeDate ?? '';
   const info = getDailyChallengeForDate(dateKey || undefined);
   const spec = getAssetSpec(session.symbol);
-  const attemptNo = Math.min(DAILY_MAX_ATTEMPTS, Math.max(1, session.dailyAttemptNumber ?? 1));
 
   return (
     <div className="modal-backdrop">
@@ -33,7 +32,7 @@ export const DailyChallengeBriefingModal: React.FC<DailyChallengeBriefingModalPr
               )}
             </span>
             <span className="daily-attempt-pill">
-              {tr(`第 ${attemptNo} / ${DAILY_MAX_ATTEMPTS} 次机会`, `ATTEMPT ${attemptNo} / ${DAILY_MAX_ATTEMPTS}`)}
+              {tr('每日 1 局 · 一局定胜负', '1 RUN / DAY · ONE SHOT')}
             </span>
           </div>
           <h3>
@@ -117,17 +116,14 @@ export const DailyChallengeBriefingModal: React.FC<DailyChallengeBriefingModalPr
             <ShieldCheck size={14} />
             <span>
               {tr(
-                `每人每日最多 ${DAILY_MAX_ATTEMPTS} 次机会（不限会员），今日榜自动保留你的当日最佳成绩。`,
-                `Max ${DAILY_MAX_ATTEMPTS} attempts per day for everyone; Today’s Board automatically keeps your best score.`
+                '每人每日仅 1 次免费机会（全网公平同题），完赛即上今日榜并解锁观摩全部高手录像。',
+                'One free shot per day for everyone — finish to rank on Today’s Board and unlock all replays.'
               )}
             </span>
           </div>
           <button type="button" className="daily-briefing-cta" onClick={onStart}>
             <span>
-              {tr(
-                `知晓公平规则，开始第 ${attemptNo}/${DAILY_MAX_ATTEMPTS} 次挑战`,
-                `Got It — Start Attempt ${attemptNo}/${DAILY_MAX_ATTEMPTS}`
-              )}
+              {tr('知晓公平规则，开始今日挑战', 'Got It — Start Today’s Challenge')}
             </span>
             <ArrowRight size={15} />
           </button>

@@ -1,7 +1,7 @@
 import { MarketSymbol, ReplaySession, ScenarioPreset } from '../types/trading';
 import { SCENARIO_PRESETS } from './scenarios';
 
-export const DAILY_MAX_ATTEMPTS = 3;
+export const DAILY_MAX_ATTEMPTS = 1;
 
 const DAILY_STORAGE_KEY = 'trader_trainer_daily_attempts_v1';
 

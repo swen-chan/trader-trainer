@@ -619,7 +619,7 @@ export function getMarkPriceAtClock(ds: ServerMarketDataset, clock: number): num
   return bars[ans].close;
 }
 
-export const SERVER_DAILY_MAX_ATTEMPTS = 3;
+export const SERVER_DAILY_MAX_ATTEMPTS = 1;
 
 export function getServerTodayDailyKey(nowMs: number = Date.now()): string {
   const d = new Date(nowMs);

@@ -11,7 +11,6 @@ import {
   fetchLeaderboard,
 } from '../data/leaderboardService';
 import {
-  DAILY_MAX_ATTEMPTS,
   getDailyAttemptSnapshot,
   getDailyChallengeForDate,
   getTodayDailyKey,
@@ -251,15 +250,15 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                 </span>
                 <span className="lb-daily-count">
                   {tr(
-                    `今日已完赛 ${dailyAttemptsCount} 场 · ${totalCount} 位上榜`,
-                    `${dailyAttemptsCount} runs completed · ${totalCount} ranked`
+                    `今日已完赛 ${Math.max(dailyAttemptsCount, totalCount)} 场`,
+                    `${Math.max(dailyAttemptsCount, totalCount)} runs completed today`
                   )}
                 </span>
               </div>
               <div className="lb-daily-banner-sub">
                 {tr(
-                  `统一规则（双向 · 滑点 · 等比 100）· 每人每日限 ${DAILY_MAX_ATTEMPTS} 次，榜单自动保留当日最佳成绩`,
-                  `Locked fair rules (Hedge · Slippage · Base 100) · Max ${DAILY_MAX_ATTEMPTS} attempts/day · Best run ranked`
+                  '统一规则（双向 · 滑点 · 等比 100）· 每日 1 局，全网公平一局定胜负',
+                  'Locked fair rules (Hedge · Slippage · Base 100) · 1 run/day, one shot for all'
                 )}
               </div>
             </div>
@@ -276,13 +275,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                   {dailySnapshot.activeSession
                     ? tr('继续今日挑战', 'Resume Daily')
                     : dailySnapshot.attemptsRemaining <= 0
-                      ? tr(`今日 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 已完赛`, `${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} Used`)
-                      : dailySnapshot.attemptsUsed > 0
-                        ? tr(
-                            `再战第 ${dailySnapshot.attemptsUsed + 1}/${DAILY_MAX_ATTEMPTS} 次`,
-                            `Retry ${dailySnapshot.attemptsUsed + 1}/${DAILY_MAX_ATTEMPTS}`
-                          )
-                        : tr('立即参战', 'Play Today')}
+                      ? tr('今日已完赛', 'Completed')
+                      : tr('立即参战', 'Play Today')}
                 </span>
                 {(dailySnapshot.activeSession || dailySnapshot.attemptsRemaining > 0) && (
                   <ArrowRight size={12} />
@@ -379,18 +373,13 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             <div className="lb-daily-spoiler-note">
               {allDailyAttemptsExhausted
                 ? tr(
-                    `你已用完今日 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次机会，已解锁全部高手录像观摩。`,
-                    `All ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} daily attempts finished — all replays unlocked.`
+                    '你已完成今日挑战，剧本与全部高手录像已解锁。',
+                    'Today’s Daily Challenge completed — event title & all replays unlocked.'
                   )
-                : dailySnapshot.hasCompletedToday
-                  ? tr(
-                      `公平护栏：用完今日 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次机会后解锁他人回放（本人的已完成记录可随时回放）。`,
-                      `Fair-play lock: others’ replays unlock after all ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} attempts (your own runs stay watchable).`
-                    )
-                  : tr(
-                      `防剧透保护：完成第 1 次挑战揭晓事件名，用完今日 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次机会后解锁他人回放观摩。`,
-                      `Anti-spoiler: finish Attempt 1 to reveal event title; finish all ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} attempts to watch others’ replays.`
-                    )}
+                : tr(
+                    '防剧透保护：完成今日挑战后揭晓历史剧本，并解锁观摩今日榜全部高手回放。',
+                    'Anti-spoiler: finish today’s Daily Challenge to reveal the event and unlock all replays.'
+                  )}
             </div>
           )}
 
@@ -565,14 +554,12 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                             <span
                               className="lb-replay-locked-pill"
                               title={tr(
-                                `用完今日 ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 次每日挑战机会后解锁观摩他人回放`,
-                                `Finish all ${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} daily attempts to unlock others’ replays`
+                                '完成今日挑战后解锁观摩他人回放',
+                                'Finish today’s Daily Challenge to unlock others’ replays'
                               )}
                             >
                               <Lock size={10} />
-                              <span>
-                                {tr(`${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} 解锁`, `${DAILY_MAX_ATTEMPTS}/${DAILY_MAX_ATTEMPTS} to watch`)}
-                              </span>
+                              <span>{tr('完赛解锁', 'Finish to watch')}</span>
                             </span>
                           )}
                           {canChallenge && (

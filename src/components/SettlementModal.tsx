@@ -24,11 +24,6 @@ import {
   getOrCreateDefaultUsername,
   submitLeaderboardScore,
 } from '../data/leaderboardService';
-import {
-  DAILY_MAX_ATTEMPTS,
-  getDailyAttemptSnapshot,
-  getTodayDailyKey,
-} from '../data/dailyChallenge';
 import { TraderHandlePill } from './TraderHandlePill';
 import { formatAssetPrice, getAssetSpec } from '../data/assets';
 import { AFFILIATE_PARTNERS, getAffiliateUrl } from '../data/affiliates';
@@ -76,7 +71,6 @@ type SettlementViewMode = 'CARD' | 'REVIEW';
 
 export const SettlementModal: React.FC<SettlementModalProps> = ({
   session,
-  savedSessions = [],
   markPrice,
   onCloseModal,
   onBackToLauncher,
@@ -121,13 +115,6 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
     dailyRank?: number;
     dailyTotalCount?: number;
   } | null>(null);
-  const dailySnapshot = useMemo(
-    () =>
-      session.dailyChallengeDate
-        ? getDailyAttemptSnapshot(getTodayDailyKey(), savedSessions)
-        : null,
-    [session.dailyChallengeDate, savedSessions]
-  );
   const lastSubmittedKeyRef = useRef<string | null>(null);
 
   // Auto-generated Battle Card state
@@ -458,8 +445,8 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
               <span>
                 {session.dailyChallengeDate
                   ? tr(
-                      `每日挑战 ${session.dailyChallengeDate} · 第 ${session.dailyAttemptNumber ?? 1}/${DAILY_MAX_ATTEMPTS} 次`,
-                      `DAILY CHALLENGE ${session.dailyChallengeDate} · ATTEMPT ${session.dailyAttemptNumber ?? 1}/${DAILY_MAX_ATTEMPTS}`
+                      `每日挑战 ${session.dailyChallengeDate} · 实战已结算`,
+                      `DAILY CHALLENGE ${session.dailyChallengeDate} · SETTLED`
                     )
                   : session.isBlindReveal
                     ? tr('实战已结算 · 历史剧本揭晓', 'SETTLED · HISTORICAL SCENARIO REVEALED')
@@ -667,32 +654,14 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             </div>
 
             {session.dailyChallengeDate ? (
-              dailySnapshot && dailySnapshot.attemptsRemaining > 0 && onReplaySame ? (
-                <button
-                  type="button"
-                  className="settlement-cta-again"
-                  onClick={onReplaySame}
-                >
-                  <Zap size={15} />
-                  <span>
-                    {tr(
-                      `再战今日挑战（剩 ${dailySnapshot.attemptsRemaining}/${DAILY_MAX_ATTEMPTS} 次）`,
-                      `Retry Daily (${dailySnapshot.attemptsRemaining}/${DAILY_MAX_ATTEMPTS} left)`
-                    )}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="settlement-cta-again"
-                  onClick={() => onOpenLeaderboard('DAILY')}
-                >
-                  <Trophy size={15} />
-                  <span>
-                    {tr('查看今日挑战榜', 'View Daily Board')}
-                  </span>
-                </button>
-              )
+              <button
+                type="button"
+                className="settlement-cta-again"
+                onClick={() => onOpenLeaderboard('DAILY')}
+              >
+                <Trophy size={15} />
+                <span>{tr('查看今日挑战榜', 'View Daily Board')}</span>
+              </button>
             ) : (
               <button
                 type="button"

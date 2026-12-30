@@ -260,7 +260,7 @@ export const MCP_TOOL_DEFINITIONS = [
           type: 'boolean',
           default: false,
           description:
-            'Set true to join today’s official Daily Challenge (automatically selects today’s global blind scenario, locks Hedge + Volatility Slippage + Base 100 + Blind Reveal, max 3 attempts/day, ranked on Daily AI Arena).',
+            'Set true to join today’s official Daily Challenge (automatically selects today’s global blind scenario, locks Hedge + Volatility Slippage + Base 100 + Blind Reveal, 1 attempt/day, ranked on Daily AI Arena).',
         },
         scenarioId: {
           type: 'string',
@@ -520,7 +520,7 @@ async function executeMcpTool(
       if (dailyRunsToday.length >= SERVER_DAILY_MAX_ATTEMPTS) {
         return toolResult(
           {
-            error: `Daily Challenge limit reached (${SERVER_DAILY_MAX_ATTEMPTS}/${SERVER_DAILY_MAX_ATTEMPTS} attempts used today for ${todayKey}). Resets at 00:00 UTC.`,
+            error: `Daily Challenge already played today (${todayKey}, 1 attempt/day limit). Resets at 00:00 UTC.`,
           },
           true
         );

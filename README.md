@@ -62,7 +62,7 @@ Most charting replay tools only let you scrub candles without realistic margin a
 | **Isolated & Cross Margin (`1x`–`100x`) + `USD ↔ Base` Sizing** | Yes | No | Partial |
 | **Draggable On-Chart TP/SL/Limit Pills + `R:R` Position Tool** | Yes | Paid / Partial | Rare |
 | **Non-24/7 Weekend Close Modal & True Monday Open Gap Fills** | Yes | No | Rare |
-| **Daily Challenge (30-Day Rotation · 3 Attempts/Day) + Quick Play** | Yes | Manual | No |
+| **Daily Challenge (30-Day Rotation · 1 Run/Day) + Quick Play** | Yes | Manual | No |
 | **Synced Macro (`FED / DXY / NASDAQ / SPX`) + Breaking Wire** | Yes | No | No |
 | **Replay Cinema, CSV Statements & Rolling Humans vs. AI Leaderboard** | Yes | No | No |
 | **Cloud MCP Server (OAuth 2.1 · AI Coach, Blind Trading, 1m Quant Backtest)** | Yes | No | No |
@@ -102,7 +102,7 @@ Connect **ChatGPT**, **Claude**, or any MCP-compatible AI client via **OAuth 2.1
 <!-- AUTO-MCP-TOOLS:END -->
 
 ### 5. Daily Challenge, Cloud Accounts, Analytics, Replay Cinema & Rolling Humans vs. AI Leaderboard
-- **Global Daily Challenge**: One shared blind historical event every UTC day (deterministic 30-day cycle across all 30 campaigns) under locked fair rules (**Hedge + Volatility Slippage + Base-100 + Blind Reveal**, max 3 attempts/day for everyone, anti-spoiler Daily Leaderboard unlocking others' replays once 3/3 attempts finish).
+- **Global Daily Challenge**: One shared blind historical event every UTC day (deterministic 30-day cycle across all 30 campaigns) under locked fair rules (**Hedge + Volatility Slippage + Base-100 + Blind Reveal**, 1 free run/day for everyone, anti-spoiler Daily Leaderboard unlocking all replays once completed).
 - **Cloud Accounts, Analytics & CSV Export**: Sign in with **Google OAuth 2.0** or passwordless **Email 6-Digit OTP** for automatic bidirectional IndexedDB ↔ Neon Postgres archive sync, a minimalist multi-session **Trader Analytics Dashboard** (Net PnL curve, Long/Short edge, holding-duration breakdown, Profit Factor & Expectancy), and single/batch **CSV trade statement export**. Guest local mode stays 100% frictionless.
 - **Replay Cinema & Rolling Humans vs. AI Leaderboard**: Filter across **`Daily` / `7D` (default) / `30D` / `6M`** rolling windows and **Combined / Human / AI Arena** tabs, watch top human or AI trade tapes bar-by-bar with Smart Speed pacing, or jump into **Duel** on the exact same window.
 - Synced macro indicators (**FED / DXY / NASDAQ / SPX**), optional Economic Calendar & Breaking News Wire (auto-masked in blind drills), `1200×675` PNG Battle Cards, customizable color palettes & floating Quick-Trade bar with WebAudio FX, and full **Desktop / Mobile** + **EN / 中文** support.

@@ -26,7 +26,6 @@ import { loadMarketDataset } from '../data/binanceService';
 import { fetchLeaderboard, loadSavedUsername } from '../data/leaderboardService';
 import {
   DAILY_CHALLENGE_RULES,
-  DAILY_MAX_ATTEMPTS,
   formatDailyCountdown,
   getDailyAttemptSnapshot,
   getDailyChallengeForDate,
@@ -883,25 +882,22 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
               <span className="meta-dot" />
               {dailySnapshot.activeSession ? (
                 <span className="daily-strip-status is-active">
-                  {tr(
-                    `进行中 · 第 ${dailySnapshot.activeSession.dailyAttemptNumber ?? dailySnapshot.attemptsUsed}/${DAILY_MAX_ATTEMPTS} 次`,
-                    `In progress · Attempt ${dailySnapshot.activeSession.dailyAttemptNumber ?? dailySnapshot.attemptsUsed}/${DAILY_MAX_ATTEMPTS}`
-                  )}
+                  {tr('进行中 · 点击继续', 'In progress · Resume')}
                 </span>
               ) : dailySnapshot.hasCompletedToday && dailySnapshot.bestReturnPct !== null ? (
                 <span
                   className={`daily-strip-status ${dailySnapshot.bestReturnPct >= 0 ? 'is-pos' : 'is-neg'}`}
                 >
                   {tr(
-                    `今日最佳 ${formatPct(dailySnapshot.bestReturnPct)} · 剩 ${dailySnapshot.attemptsRemaining}/${DAILY_MAX_ATTEMPTS} 次`,
-                    `Best ${formatPct(dailySnapshot.bestReturnPct)} · ${dailySnapshot.attemptsRemaining}/${DAILY_MAX_ATTEMPTS} left`
+                    `今日战绩 ${formatPct(dailySnapshot.bestReturnPct)} · 已完赛`,
+                    `Today ${formatPct(dailySnapshot.bestReturnPct)} · Completed`
                   )}
                 </span>
               ) : (
                 <span className="daily-strip-status">
                   {tr(
-                    `每人每日限 ${DAILY_MAX_ATTEMPTS} 次 · 滑点 + 等比统一规则`,
-                    `${DAILY_MAX_ATTEMPTS} attempts/day · Slippage + Base 100 fair rules`
+                    '每日 1 局 · 滑点 + 等比统一规则',
+                    '1 run/day · Slippage + Base 100 fair rules'
                   )}
                 </span>
               )}
@@ -927,13 +923,8 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 {dailySnapshot.activeSession
                   ? tr('继续今日挑战', 'Resume Daily')
                   : dailySnapshot.attemptsRemaining <= 0
-                    ? tr('今日 3/3 已完赛', '3/3 Completed')
-                    : dailySnapshot.attemptsUsed > 0
-                      ? tr(
-                          `再战第 ${dailySnapshot.attemptsUsed + 1}/${DAILY_MAX_ATTEMPTS} 次`,
-                          `Retry ${dailySnapshot.attemptsUsed + 1}/${DAILY_MAX_ATTEMPTS}`
-                        )
-                      : tr('开始今日挑战', 'Play Daily')}
+                    ? tr('今日已完赛', 'Completed Today')
+                    : tr('开始今日挑战', 'Play Daily')}
               </span>
               <ArrowRight size={13} />
             </button>

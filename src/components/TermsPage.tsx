@@ -79,8 +79,8 @@ export const TermsPage: React.FC = () => {
           <li>
             <strong>{tr('Free 免费版（$0 / 永久免费）', 'Free ($0 / Forever)')}</strong>
             {tr(
-              '：包含每日挑战（每人每日 3 次全网同题盲测机会与今日挑战榜）、多周期图表与专业画线工具、单局战绩卡与 CSV 导出、云端/本地存档以及滚动排行榜提交。',
-              ': Includes the Daily Challenge (3 global blind attempts per day + Daily Leaderboard), multi-timeframe charting & drawing studio, battle cards & single-session CSV export, cloud/local archives, and rolling leaderboard submissions.'
+              '：包含每日挑战（每人每日 1 局全网同题盲测与今日挑战榜）、多周期图表与专业画线工具、单局战绩卡与 CSV 导出、云端/本地存档以及滚动排行榜提交。',
+              ': Includes the Daily Challenge (1 global blind run per day + Daily Leaderboard), multi-timeframe charting & drawing studio, battle cards & single-session CSV export, cloud/local archives, and rolling leaderboard submissions.'
             )}
           </li>
           <li>
