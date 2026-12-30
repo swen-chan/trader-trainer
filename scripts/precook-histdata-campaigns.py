@@ -250,7 +250,100 @@ def write_manifest() -> None:
     MANIFEST_PATH.write_text(content, encoding="utf-8")
 
 
+def encode_delta_series(
+    rows: List[Tuple[int, float, float, float, float, float]] | List[List[float]],
+    step_sec: int,
+    scale: int,
+) -> List[int]:
+    if not rows:
+        return []
+    t0 = int(rows[0][0])
+    p0 = int(round(rows[0][1] * scale))
+    out: List[int] = [t0, p0]
+    prev_t = t0
+    prev_c = p0
+    for r in rows:
+        ts = int(r[0])
+        dt = (ts - prev_t) // step_sec
+        oi = int(round(r[1] * scale))
+        hi = int(round(r[2] * scale))
+        li = int(round(r[3] * scale))
+        ci = int(round(r[4] * scale))
+        if hi < max(oi, ci):
+            hi = max(oi, ci)
+        if li > min(oi, ci):
+            li = min(oi, ci)
+        do = oi - prev_c
+        dc = ci - oi
+        dh = hi - max(oi, ci)
+        dl = min(oi, ci) - li
+        out.extend([dt, do, dh, dl, dc])
+        prev_t = ts
+        prev_c = ci
+    return out
+
+
+def convert_existing_v1_to_v2() -> None:
+    """Fast offline upgrade of existing v1 JSON files in public/data/campaigns/ -> ultra-compact v2."""
+    total_raw = 0
+    total_gz = 0
+    count = 0
+    for p in sorted(OUT_DIR.glob("*.json")):
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if data.get("v") == 2:
+            raw = p.read_bytes()
+            gz = gzip.compress(raw, compresslevel=9)
+            total_raw += len(raw)
+            total_gz += len(gz)
+            count += 1
+            print(f"  [SKIP v2] {p.stem}: {len(raw)/1024:.0f} KB raw / {len(gz)/1024:.0f} KB gz")
+            continue
+        sym = data["symbol"]
+        decimals = PRICE_DECIMALS[sym]
+        scale = 10 ** decimals
+        start_sec = date_to_utc_sec(data["startDate"], end_of_day=False)
+        m_all = data["m"]
+        # Keep 1m from startDate - 8d (covers worst-case Monday weekFloor -6d + 1m pre-warm)
+        m_cut = start_sec - 8 * 86400
+        m_keep = [r for r in m_all if r[0] >= m_cut]
+        m_pre_older = [r for r in m_all if r[0] < m_cut]
+        m5_pre = rollup([(int(r[0]), r[1], r[2], r[3], r[4], r[5]) for r in m_pre_older if r[0] >= start_sec - 13 * 86400], 300, decimals)
+        m15_pre = rollup([(int(r[0]), r[1], r[2], r[3], r[4], r[5]) for r in m_pre_older], 900, decimals)
+
+        payload = {
+            "v": 2,
+            "id": data["id"],
+            "symbol": sym,
+            "scale": scale,
+            "startDate": data["startDate"],
+            "endDate": data["endDate"],
+            "d": encode_delta_series(data["d"], 86400, scale),
+            "h": encode_delta_series(data["h"], 3600, scale),
+            "m15": encode_delta_series(m15_pre, 900, scale),
+            "m5": encode_delta_series(m5_pre, 300, scale),
+            "m": encode_delta_series(m_keep, 60, scale),
+        }
+        raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        gz = gzip.compress(raw, compresslevel=9)
+        p.write_bytes(raw)
+        total_raw += len(raw)
+        total_gz += len(gz)
+        count += 1
+        print(
+            f"  [V2] {p.stem}: {len(raw)/1024:.0f} KB raw / {len(gz)/1024:.0f} KB gz",
+            flush=True,
+        )
+    write_manifest()
+    print(
+        f"\nUpgraded {count} campaigns to v2! Total: {total_raw/1024/1024:.2f} MB raw / {total_gz/1024/1024:.2f} MB gzipped.",
+        flush=True,
+    )
+
+
 def main() -> None:
+    if "--convert-v2" in sys.argv:
+        convert_existing_v1_to_v2()
+        return
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     scenarios = parse_scenarios()
     print(f"Found {len(scenarios)} featured XAUUSD/US100/US500 campaigns.", flush=True)
@@ -320,16 +413,25 @@ def main() -> None:
             lo_px = min(b[3] for b in replay_bars)
             hi_px = max(b[2] for b in replay_bars)
 
+            scale = 10 ** decimals
+            m_cut = start_sec - 8 * 86400
+            m_keep = [r for r in m_slice if r[0] >= m_cut]
+            m_older = [(int(r[0]), r[1], r[2], r[3], r[4], r[5]) for r in m_slice if r[0] < m_cut]
+            m5_pre = rollup([r for r in m_older if r[0] >= start_sec - 13 * 86400], 300, decimals)
+            m15_pre = rollup(m_older, 900, decimals)
+
             payload = {
-                "v": 1,
+                "v": 2,
                 "id": sc["id"],
                 "symbol": symbol,
-                "source": "HISTDATA",
+                "scale": scale,
                 "startDate": sc["startDate"],
                 "endDate": sc["endDate"],
-                "d": d_slice,
-                "h": h_slice,
-                "m": m_slice,
+                "d": encode_delta_series(d_slice, 86400, scale),
+                "h": encode_delta_series(h_slice, 3600, scale),
+                "m15": encode_delta_series(m15_pre, 900, scale),
+                "m5": encode_delta_series(m5_pre, 300, scale),
+                "m": encode_delta_series(m_keep, 60, scale),
             }
             raw_bytes = json.dumps(payload, separators=(",", ":")).encode("utf-8")
             gz_bytes = gzip.compress(raw_bytes, compresslevel=9)

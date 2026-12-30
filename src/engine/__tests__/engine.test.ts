@@ -29,6 +29,7 @@ import {
   resolveDukascopyDivisor,
 } from '../../../api/market-data';
 import {
+  decodeDeltaSeries,
   isDukascopyCircuitOpen,
   loadMarketDataset,
   matchStaticTradFiScenarioId,
@@ -1441,7 +1442,7 @@ describe('Perpetual futures matching engine', () => {
     }
   });
 
-  it('verifies all 16 precooked TradFi static CDN campaign bundles on disk match scenarios with valid OHLCV', async () => {
+  it('verifies all 16 precooked TradFi v2 static CDN campaign bundles on disk decode cleanly with valid OHLCV', async () => {
     const expectedIds = SCENARIO_PRESETS.filter(
       (s) => s.symbol === 'XAUUSD' || s.symbol === 'US100' || s.symbol === 'US500'
     ).map((s) => s.id);
@@ -1460,25 +1461,32 @@ describe('Perpetual futures matching engine', () => {
         v: number;
         id: string;
         symbol: string;
-        d: number[][];
-        h: number[][];
-        m: number[][];
+        scale: number;
+        d: number[];
+        h: number[];
+        m15?: number[];
+        m5?: number[];
+        m: number[];
       };
-      expect(data.v).toBe(1);
+      expect(data.v).toBe(2);
       expect(data.id).toBe(id);
       expect(data.symbol).toBe(sc.symbol);
-      expect(data.d.length).toBeGreaterThanOrEqual(500);
-      expect(data.h.length).toBeGreaterThanOrEqual(2000);
-      expect(data.m.length).toBeGreaterThanOrEqual(15000);
-      // Sample monotonicity & OHLC invariants
-      for (const series of [data.d, data.h, data.m]) {
-        expect(series[0][0]).toBeLessThan(series[series.length - 1][0]);
+      expect(data.scale).toBeGreaterThanOrEqual(10);
+
+      const dBars = decodeDeltaSeries(data.d, 86400, data.scale);
+      const hBars = decodeDeltaSeries(data.h, 3600, data.scale);
+      const mBars = decodeDeltaSeries(data.m, 60, data.scale);
+      expect(dBars.length).toBeGreaterThanOrEqual(500);
+      expect(hBars.length).toBeGreaterThanOrEqual(2000);
+      expect(mBars.length).toBeGreaterThanOrEqual(10000);
+
+      for (const series of [dBars, hBars, mBars]) {
+        expect(series[0].time).toBeLessThan(series[series.length - 1].time);
         for (const bar of [series[0], series[Math.floor(series.length / 2)], series[series.length - 1]]) {
-          const [, o, h, l, c, v] = bar;
-          expect(l).toBeGreaterThan(0);
-          expect(h).toBeGreaterThanOrEqual(Math.max(o, c));
-          expect(l).toBeLessThanOrEqual(Math.min(o, c));
-          expect(v).toBeGreaterThan(0);
+          expect(bar.low).toBeGreaterThan(0);
+          expect(bar.high).toBeGreaterThanOrEqual(Math.max(bar.open, bar.close));
+          expect(bar.low).toBeLessThanOrEqual(Math.min(bar.open, bar.close));
+          expect(bar.volume).toBeGreaterThan(0);
         }
       }
     }
