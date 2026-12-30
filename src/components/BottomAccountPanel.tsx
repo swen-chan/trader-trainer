@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeftRight, Bell, ChevronDown, ChevronUp, Crosshair, Edit3, Lock, Tag, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Bell, ChevronDown, ChevronUp, Crosshair, Edit3, Lock, ShieldCheck, Tag, Trash2 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import {
   MAKER_FEE_RATE,
@@ -12,6 +12,7 @@ import {
   getPendingReduceOnlySize,
   getPositionBySide,
 } from '../engine/matchingEngine';
+import { computeBreakevenStopLoss } from '../engine/riskTools';
 import {
   DrawingItem,
   LimitOrder,
@@ -512,6 +513,27 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                     const unrealizedPnl = computeUnrealizedPnl(pos, markPrice);
                     const roePct = pos.margin > 0 ? (unrealizedPnl / pos.margin) * 100 : 0;
                     const pendingCloseSize = getPendingReduceOnlySize(session, pos.side);
+                    const beInfo = computeBreakevenStopLoss({
+                      symbol: session.symbol,
+                      side: pos.side,
+                      entryPrice: pos.entryPrice,
+                      markPrice,
+                      currentStopLoss: pos.stopLoss,
+                    });
+                    const beTooltip = beInfo.canMove
+                      ? tr(
+                          `一键移至保本止损 @ ${fmtPrice(beInfo.breakevenPrice)}（已覆盖开平仓双边手续费）`,
+                          `Move SL to fee-covered breakeven @ ${fmtPrice(beInfo.breakevenPrice)}`
+                        )
+                      : beInfo.reason === 'ALREADY_AT_BE'
+                        ? tr(
+                            `止损已位于保本价 @ ${fmtPrice(beInfo.breakevenPrice)}`,
+                            `Stop Loss is already at breakeven @ ${fmtPrice(beInfo.breakevenPrice)}`
+                          )
+                        : tr(
+                            `需浮盈并超过保本价 ${fmtPrice(beInfo.breakevenPrice)}（含双边手续费）后方可移至保本`,
+                            `Requires profit beyond fee-adjusted breakeven (${fmtPrice(beInfo.breakevenPrice)})`
+                          );
                     return (
                       <tr key={pos.side}>
                         <td>
@@ -576,11 +598,36 @@ export const BottomAccountPanel: React.FC<BottomAccountPanelProps> = ({
                               : '--'}
                           </span>
                           <button
+                            type="button"
                             className="table-inline-btn"
                             title={tr('修改触发式止盈止损（支持分仓百分比）', 'Edit TP / SL (supports partial %)')}
                             onClick={() => openEditModal(pos.side)}
                           >
                             <Edit3 size={12} /> {tr('修改', 'Edit')}
+                          </button>
+                          <button
+                            type="button"
+                            className={`table-inline-btn be-sl-btn ${
+                              beInfo.canMove
+                                ? 'is-ready'
+                                : beInfo.reason === 'ALREADY_AT_BE'
+                                  ? 'is-locked'
+                                  : 'is-disabled'
+                            }`}
+                            disabled={!beInfo.canMove}
+                            title={beTooltip}
+                            onClick={() => {
+                              if (!beInfo.canMove) return;
+                              onUpdateTpSl(
+                                pos.takeProfit,
+                                beInfo.breakevenPrice,
+                                pos.side,
+                                pos.takeProfitPct,
+                                pos.stopLossPct ?? 100
+                              );
+                            }}
+                          >
+                            <ShieldCheck size={11} /> {tr('保本', 'BE')}
                           </button>
                         </td>
                         <td>

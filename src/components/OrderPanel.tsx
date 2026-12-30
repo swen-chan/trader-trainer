@@ -7,6 +7,7 @@ import {
   MAKER_FEE_RATE,
   TAKER_FEE_RATE,
   VolatilityExecutionQuote,
+  computeAccountEquity,
   computeAvailableBalance,
   computeLiquidationPrice,
   getActivePositions,
@@ -14,6 +15,7 @@ import {
   getPositionBySide,
   getPositionMode,
 } from '../engine/matchingEngine';
+import { RiskInputMode, computeRiskBasedOrderSize } from '../engine/riskTools';
 import { MarginMode, OrderSide, OrderType, ReplaySession, TriggerExecType } from '../types/trading';
 import { floorAssetQty, getAssetSpec } from '../data/assets';
 import { formatUSDT } from '../utils/format';
@@ -36,7 +38,9 @@ export interface OrderPrefillRequest {
   stopLoss?: number;
 }
 
-type OrderSizeUnit = 'USDT' | 'BASE';
+type OrderSizeUnit = 'USDT' | 'BASE' | 'RISK';
+
+const RISK_PCT_PRESETS = [0.5, 1, 2, 3, 5];
 
 interface OrderPanelProps {
   session: ReplaySession;
@@ -155,15 +159,39 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
   const [sizeUnit, setSizeUnit] = useState<OrderSizeUnit>(() => {
     try {
       const saved = localStorage.getItem('trader_trainer_size_unit');
-      if (saved === 'USDT' || saved === 'BASE') return saved;
+      if (saved === 'USDT' || saved === 'BASE' || saved === 'RISK') return saved;
     } catch {
       // ignore
     }
     return 'USDT';
   });
+  const [riskMode, setRiskMode] = useState<RiskInputMode>(() => {
+    try {
+      const saved = localStorage.getItem('trader_trainer_risk_mode');
+      if (saved === 'PCT' || saved === 'FIXED') return saved;
+    } catch {
+      // ignore
+    }
+    return 'PCT';
+  });
+  const [riskInputStr, setRiskInputStr] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('trader_trainer_risk_val');
+      if (saved && parseFloat(saved) > 0) return saved;
+    } catch {
+      // ignore
+    }
+    return '1';
+  });
   const [sizeInputStr, setSizeInputStr] = useState<string>('');
   const [activePct, setActivePct] = useState<number | null>(null);
-  const [withTpSl, setWithTpSl] = useState<boolean>(false);
+  const [withTpSl, setWithTpSl] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('trader_trainer_size_unit') === 'RISK';
+    } catch {
+      return false;
+    }
+  });
   const [tpStr, setTpStr] = useState<string>('');
   const [tpPct, setTpPct] = useState<number>(100);
   const [slStr, setSlStr] = useState<string>('');
@@ -225,11 +253,18 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       setWithTpSl(true);
       setTpStr(prefillOrder.takeProfit ? fmtPriceRaw(prefillOrder.takeProfit) : '');
       setSlStr(prefillOrder.stopLoss ? fmtPriceRaw(prefillOrder.stopLoss) : '');
+      setSlPct(100);
     }
   }, [prefillOrder?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const marginMode: MarginMode = session.marginMode ?? 'ISOLATED';
   const availableBalance = useMemo(() => computeAvailableBalance(session), [session]);
+  const accountEquity = useMemo(
+    () => computeAccountEquity(session, markPrice),
+    [session, markPrice]
+  );
+  const equityBase = Math.max(availableBalance, accountEquity);
+  const effectiveSizeUnit: OrderSizeUnit = reduceOnly && sizeUnit === 'RISK' ? 'USDT' : sizeUnit;
   const parsedLimitDisplay = parseFloat(limitPriceStr) > 0 ? parseFloat(limitPriceStr) : 0;
   const realLimitPrice =
     parsedLimitDisplay > 0 ? toRealPrice(parsedLimitDisplay, priceScale, session.symbol) : 0;
@@ -246,6 +281,50 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
             ? realTriggerPrice
             : markPrice
         : markPrice;
+
+  const tpVal =
+    withTpSl && parseFloat(tpStr) > 0
+      ? toRealPrice(parseFloat(tpStr), priceScale, session.symbol)
+      : undefined;
+  const slVal =
+    withTpSl && parseFloat(slStr) > 0
+      ? toRealPrice(parseFloat(slStr), priceScale, session.symbol)
+      : undefined;
+
+  const feeRate =
+    orderType === 'LIMIT' || (orderType === 'TRIGGER' && triggerExecType === 'LIMIT')
+      ? MAKER_FEE_RATE
+      : TAKER_FEE_RATE;
+
+  const riskValueNum = parseFloat(riskInputStr) > 0 ? parseFloat(riskInputStr) : 0;
+  const riskCalc = useMemo(
+    () =>
+      computeRiskBasedOrderSize({
+        symbol: session.symbol,
+        entryPrice: execPrice,
+        stopLoss: slVal,
+        takeProfit: tpVal,
+        riskMode,
+        riskValue: riskValueNum,
+        equityBase,
+        availableBalance,
+        leverage,
+        openFeeRate: feeRate,
+        closeFeeRate: TAKER_FEE_RATE,
+      }),
+    [
+      session.symbol,
+      execPrice,
+      slVal,
+      tpVal,
+      riskMode,
+      riskValueNum,
+      equityBase,
+      availableBalance,
+      leverage,
+      feeRate,
+    ]
+  );
 
   const rawInputNum = parseFloat(sizeInputStr) > 0 ? parseFloat(sizeInputStr) : 0;
   const maxClosableLong = useMemo(() => {
@@ -264,18 +343,23 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     effectiveCloseTarget === 'LONG' ? maxClosableLong : maxClosableShort;
 
   const sizeBtc = useMemo(() => {
+    if (effectiveSizeUnit === 'RISK') {
+      return riskCalc.valid ? riskCalc.targetSize : 0;
+    }
     if (rawInputNum <= 0) return 0;
     if (reduceOnly && activePct === 100 && maxReduceOnlyBtc > 0) {
       return maxReduceOnlyBtc;
     }
-    if (sizeUnit === 'BASE') {
+    if (effectiveSizeUnit === 'BASE') {
       return toRealQty(rawInputNum, priceScale, session.symbol);
     }
     if (execPrice <= 0) return 0;
     return floorAssetQty(rawInputNum / execPrice, session.symbol);
   }, [
+    effectiveSizeUnit,
+    riskCalc.valid,
+    riskCalc.targetSize,
     rawInputNum,
-    sizeUnit,
     execPrice,
     reduceOnly,
     activePct,
@@ -284,27 +368,76 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     session.symbol,
   ]);
 
-  const notionalUsdt = sizeUnit === 'USDT' ? rawInputNum : sizeBtc * execPrice;
+  const notionalUsdt = effectiveSizeUnit === 'USDT' ? rawInputNum : sizeBtc * execPrice;
   const estMargin = leverage > 0 ? (sizeBtc * execPrice) / leverage : 0;
-  const feeRate =
-    orderType === 'LIMIT' || (orderType === 'TRIGGER' && triggerExecType === 'LIMIT')
-      ? MAKER_FEE_RATE
-      : TAKER_FEE_RATE;
   const estFee = sizeBtc * execPrice * feeRate;
 
   const handleToggleSizeUnit = (nextUnit: OrderSizeUnit) => {
-    if (nextUnit === sizeUnit) return;
+    if (nextUnit === effectiveSizeUnit) return;
     setErrorMsg(null);
-    if (rawInputNum > 0 && execPrice > 0) {
+    if (nextUnit === 'RISK') {
+      setWithTpSl(true);
+      setSlPct(100);
+      setActivePct(null);
+    } else if (sizeBtc > 0 && execPrice > 0) {
       if (nextUnit === 'USDT') {
         setSizeInputStr((sizeBtc * execPrice).toFixed(2));
       } else {
-        setSizeInputStr(sizeBtc > 0 ? fmtQty(sizeBtc) : '');
+        setSizeInputStr(fmtQty(sizeBtc));
       }
     }
     setSizeUnit(nextUnit);
     try {
       localStorage.setItem('trader_trainer_size_unit', nextUnit);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSwitchRiskMode = (nextMode: RiskInputMode) => {
+    if (nextMode === riskMode) return;
+    setErrorMsg(null);
+    setRiskMode(nextMode);
+    if (nextMode === 'FIXED') {
+      const estUsd =
+        riskValueNum > 0 && equityBase > 0 ? (equityBase * riskValueNum) / 100 : 100;
+      const nextStr = String(Math.max(1, Math.round(estUsd)));
+      setRiskInputStr(nextStr);
+      try {
+        localStorage.setItem('trader_trainer_risk_mode', nextMode);
+        localStorage.setItem('trader_trainer_risk_val', nextStr);
+      } catch {
+        // ignore
+      }
+    } else {
+      const estPct =
+        riskValueNum > 0 && equityBase > 0
+          ? Number(((riskValueNum / equityBase) * 100).toFixed(2))
+          : 1;
+      const nextStr = String(estPct > 0 ? estPct : 1);
+      setRiskInputStr(nextStr);
+      try {
+        localStorage.setItem('trader_trainer_risk_mode', nextMode);
+        localStorage.setItem('trader_trainer_risk_val', nextStr);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleUpdateRiskInput = (val: string, forceMode?: RiskInputMode) => {
+    if (forceMode && forceMode !== riskMode) {
+      setRiskMode(forceMode);
+      try {
+        localStorage.setItem('trader_trainer_risk_mode', forceMode);
+      } catch {
+        // ignore
+      }
+    }
+    setRiskInputStr(val);
+    setErrorMsg(null);
+    try {
+      localStorage.setItem('trader_trainer_risk_val', val);
     } catch {
       // ignore
     }
@@ -360,17 +493,48 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
     return Math.max(0, Math.min(100, Math.round((estM / usableForMargin) * 100)));
   }, [activePct, sizeBtc, reduceOnly, maxReduceOnlyBtc, execPrice, availableBalance, leverage]);
 
-  const tpVal =
-    withTpSl && parseFloat(tpStr) > 0
-      ? toRealPrice(parseFloat(tpStr), priceScale, session.symbol)
-      : undefined;
-  const slVal =
-    withTpSl && parseFloat(slStr) > 0
-      ? toRealPrice(parseFloat(slStr), priceScale, session.symbol)
-      : undefined;
-
   const handlePlace = (side: OrderSide) => {
     setErrorMsg(null);
+    if (effectiveSizeUnit === 'RISK') {
+      const checked = computeRiskBasedOrderSize({
+        symbol: session.symbol,
+        entryPrice: execPrice,
+        stopLoss: slVal,
+        takeProfit: tpVal,
+        side,
+        riskMode,
+        riskValue: riskValueNum,
+        equityBase,
+        availableBalance,
+        leverage,
+        openFeeRate: feeRate,
+        closeFeeRate: TAKER_FEE_RATE,
+      });
+      if (!checked.valid) {
+        if (checked.invalidReason === 'SL_WRONG_SIDE') {
+          setErrorMsg(
+            side === 'LONG'
+              ? tr('做多止损价必须低于开仓价，请调整止损或改开空单', 'Long Stop Loss must be below entry price')
+              : tr('做空止损价必须高于开仓价，请调整止损或改开多单', 'Short Stop Loss must be above entry price')
+          );
+        } else if (checked.invalidReason === 'MISSING_SL' || checked.invalidReason === 'SL_EQUALS_ENTRY') {
+          setErrorMsg(
+            tr('按风险算仓需在下方填写有效的止损价 (SL)', 'Enter a valid Stop Loss (SL) below to size by risk')
+          );
+        } else if (checked.invalidReason === 'MISSING_RISK') {
+          setErrorMsg(
+            tr('请输入大于 0 的单笔风险比例或金额', 'Enter a risk percentage or amount greater than 0')
+          );
+        } else if (checked.invalidReason === 'NO_MARGIN') {
+          setErrorMsg(tr('当前可用保证金不足', 'Insufficient available margin'));
+        } else {
+          setErrorMsg(
+            tr('按当前风险与止损距离算出的仓位小于最小下单精度', 'Calculated size is below minimum order precision')
+          );
+        }
+        return;
+      }
+    }
     if (sizeBtc <= 0) {
       setErrorMsg(tr('请输入下单数量或拖动仓位比例滑轴', 'Enter order size or drag the size slider'));
       return;
@@ -943,58 +1107,178 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
         </div>
       )}
 
-      {/* Quantity Input + Quote/Base Unit Switcher + Percentage Buttons */}
+      {/* Quantity Input + Quote/Base/Risk Unit Switcher + Percentage Buttons */}
       <div className="order-field">
         <div className="field-top">
           <div className="size-label-group">
-            <label>{sizeUnit === 'USDT' ? tr('仓位价值', 'Value') : tr('数量', 'Size')}</label>
+            <label>
+              {effectiveSizeUnit === 'RISK'
+                ? tr('单笔风险', 'Risk')
+                : effectiveSizeUnit === 'USDT'
+                  ? tr('仓位价值', 'Value')
+                  : tr('数量', 'Size')}
+            </label>
             <div className="size-unit-toggle" role="group" aria-label={tr('切换下单计价单位', 'Order size unit')}>
               <button
                 type="button"
-                className={sizeUnit === 'USDT' ? 'active' : ''}
+                className={effectiveSizeUnit === 'USDT' ? 'active' : ''}
                 onClick={() => handleToggleSizeUnit('USDT')}
               >
                 {assetSpec.quoteUnit}
               </button>
               <button
                 type="button"
-                className={sizeUnit === 'BASE' ? 'active' : ''}
+                className={effectiveSizeUnit === 'BASE' ? 'active' : ''}
                 onClick={() => handleToggleSizeUnit('BASE')}
               >
                 {displayBaseUnit}
               </button>
+              {!reduceOnly && (
+                <button
+                  type="button"
+                  className={effectiveSizeUnit === 'RISK' ? 'active' : ''}
+                  onClick={() => handleToggleSizeUnit('RISK')}
+                  title={tr(
+                    '按单笔最大可承受亏损额（含开平仓双边手续费）结合止损位自动反推仓位',
+                    'Auto-size position from max loss budget (incl. open & SL close fees) and Stop Loss distance'
+                  )}
+                >
+                  {tr('按风险', 'Risk%')}
+                </button>
+              )}
             </div>
           </div>
           <span className="notional-hint">
-            {sizeUnit === 'USDT'
-              ? `≈ ${sizeBtc > 0 ? fmtQty(sizeBtc) : (0).toFixed(isIndexed ? 2 : assetSpec.qtyDecimals)} ${displayBaseUnit}`
-              : `≈ ${formatUSDT(notionalUsdt)} ${assetSpec.quoteUnit}`}
+            {effectiveSizeUnit === 'RISK'
+              ? tr(`净值 ${formatUSDT(equityBase)}`, `Eq ${formatUSDT(equityBase)}`)
+              : effectiveSizeUnit === 'USDT'
+                ? `≈ ${sizeBtc > 0 ? fmtQty(sizeBtc) : (0).toFixed(isIndexed ? 2 : assetSpec.qtyDecimals)} ${displayBaseUnit}`
+                : `≈ ${formatUSDT(notionalUsdt)} ${assetSpec.quoteUnit}`}
           </span>
         </div>
-        <div className="size-input-wrap">
-          <input
-            type="number"
-            step="any"
-            min="0"
-            value={sizeInputStr}
-            onChange={(e) => {
-              setSizeInputStr(e.target.value);
-              setActivePct(null);
-              setErrorMsg(null);
-            }}
-            placeholder={sizeUnit === 'USDT' ? '1000.00' : (0).toFixed(isIndexed ? 2 : assetSpec.qtyDecimals)}
-          />
-          <span className="size-input-suffix">
-            {sizeUnit === 'USDT' ? assetSpec.quoteUnit : displayBaseUnit}
-          </span>
-        </div>
-        <PercentSlider
-          value={sliderDisplayPct}
-          min={0}
-          disabled={reduceOnly ? maxReduceOnlyBtc <= 0 : availableBalance <= 0}
-          ariaLabel={tr('拖动选择下单仓位比例', 'Drag to adjust order size percentage')}
-          onChange={handleSelectPct}
-        />
+
+        {effectiveSizeUnit === 'RISK' ? (
+          <div className="risk-sizing-box">
+            <div className="risk-input-row">
+              <div className="size-input-wrap">
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={riskInputStr}
+                  onChange={(e) => handleUpdateRiskInput(e.target.value)}
+                  placeholder={riskMode === 'PCT' ? '1' : '100'}
+                />
+                <div className="risk-mode-subtoggle" role="group" aria-label={tr('风险输入单位', 'Risk input unit')}>
+                  <button
+                    type="button"
+                    className={riskMode === 'PCT' ? 'active' : ''}
+                    onClick={() => handleSwitchRiskMode('PCT')}
+                  >
+                    %
+                  </button>
+                  <button
+                    type="button"
+                    className={riskMode === 'FIXED' ? 'active' : ''}
+                    onClick={() => handleSwitchRiskMode('FIXED')}
+                  >
+                    {assetSpec.quoteUnit}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="risk-preset-chips">
+              {RISK_PCT_PRESETS.map((pct) => {
+                const isActive = riskMode === 'PCT' && Math.abs(riskValueNum - pct) < 1e-6;
+                return (
+                  <button
+                    key={pct}
+                    type="button"
+                    className={isActive ? 'active' : ''}
+                    onClick={() => handleUpdateRiskInput(String(pct), 'PCT')}
+                  >
+                    {pct}%
+                  </button>
+                );
+              })}
+            </div>
+
+            {riskCalc.valid ? (
+              <div className="risk-result-summary">
+                <div className="risk-result-row">
+                  <span>
+                    {riskCalc.inferredSide === 'LONG'
+                      ? tr('建议多仓', 'Long Size')
+                      : tr('建议空仓', 'Short Size')}
+                  </span>
+                  <strong>
+                    {fmtQty(riskCalc.targetSize)} {displayBaseUnit}{' '}
+                    <small>(≈ {formatUSDT(notionalUsdt)} {assetSpec.quoteUnit})</small>
+                  </strong>
+                </div>
+                <div className="risk-result-metrics">
+                  <span className="text-down">
+                    {tr('含费止损', 'Est. SL')} -{formatUSDT(riskCalc.actualRiskUsd)} ({riskCalc.actualRiskPct.toFixed(2)}%)
+                  </span>
+                  {riskCalc.estTpNetUsd !== null && (
+                    <span className="text-up">
+                      {tr('净止盈', 'Est. TP')} +{formatUSDT(riskCalc.estTpNetUsd)}
+                      {riskCalc.rrRatio !== null ? ` · ${riskCalc.rrRatio.toFixed(2)}R` : ''}
+                    </span>
+                  )}
+                </div>
+                {riskCalc.clampedByLeverage && (
+                  <div className="risk-clamp-warn">
+                    {tr(
+                      `已受当前 ${leverage}x 杠杆上限截断（当前实际最大风险约 $${riskCalc.actualRiskUsd.toFixed(2)} / ${riskCalc.actualRiskPct.toFixed(2)}%）`,
+                      `Clamped by ${leverage}x leverage cap (actual max risk ≈ $${riskCalc.actualRiskUsd.toFixed(2)} / ${riskCalc.actualRiskPct.toFixed(2)}%)`
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="risk-invalid-hint">
+                {riskCalc.invalidReason === 'MISSING_SL'
+                  ? tr('请在下方填写止损价 (SL)，即可按当前净值与双边手续费自动算仓', 'Enter a Stop Loss (SL) below to auto-size from equity & fees')
+                  : riskCalc.invalidReason === 'SL_EQUALS_ENTRY'
+                    ? tr('止损价不能等于开仓参考价', 'Stop Loss cannot equal entry price')
+                    : riskCalc.invalidReason === 'MISSING_RISK'
+                      ? tr('请输入大于 0 的风险比例或金额', 'Enter a risk % or amount greater than 0')
+                      : riskCalc.invalidReason === 'NO_MARGIN'
+                        ? tr('当前可用保证金不足，无法按风险算仓', 'Insufficient available margin')
+                        : tr('按当前风险与止损距离算出的仓位小于最小下单精度', 'Calculated size is below minimum order precision')}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="size-input-wrap">
+              <input
+                type="number"
+                step="any"
+                min="0"
+                value={sizeInputStr}
+                onChange={(e) => {
+                  setSizeInputStr(e.target.value);
+                  setActivePct(null);
+                  setErrorMsg(null);
+                }}
+                placeholder={effectiveSizeUnit === 'USDT' ? '1000.00' : (0).toFixed(isIndexed ? 2 : assetSpec.qtyDecimals)}
+              />
+              <span className="size-input-suffix">
+                {effectiveSizeUnit === 'USDT' ? assetSpec.quoteUnit : displayBaseUnit}
+              </span>
+            </div>
+            <PercentSlider
+              value={sliderDisplayPct}
+              min={0}
+              disabled={reduceOnly ? maxReduceOnlyBtc <= 0 : availableBalance <= 0}
+              ariaLabel={tr('拖动选择下单仓位比例', 'Drag to adjust order size percentage')}
+              onChange={handleSelectPct}
+            />
+          </>
+        )}
       </div>
 
       {/* TP / SL Toggle (Open mode only) */}
@@ -1097,7 +1381,9 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
       <div className="order-submit-btns">
         <button
           type="button"
-          className="btn-buy-long"
+          className={`btn-buy-long ${
+            effectiveSizeUnit === 'RISK' && riskCalc.inferredSide === 'SHORT' ? 'is-risk-mismatch' : ''
+          }`}
           disabled={disabled || (reduceOnly && maxClosableShort <= 0)}
           onClick={() => handlePlace('LONG')}
         >
@@ -1113,20 +1399,24 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
               ? shortPos
                 ? `${tr('可平', 'Avail')} ${fmtQty(maxClosableShort)}`
                 : tr('无空仓', 'No Short')
-              : positionMode === 'ONE_WAY' && shortPos
-                ? tr('单向需先平空', 'Close Short first')
-                : `${tr('强平', 'Liq.')} ${
-                    marginMode === 'CROSS' && sizeBtc <= 0
-                      ? tr('输数量预估', 'Enter size')
-                      : longLiq > 0
-                        ? fmtPrice(longLiq)
-                        : tr('无强平', 'None')
-                  }`}
+              : effectiveSizeUnit === 'RISK' && riskCalc.inferredSide === 'SHORT'
+                ? tr('当前止损为空单方向', 'SL set for Short')
+                : positionMode === 'ONE_WAY' && shortPos
+                  ? tr('单向需先平空', 'Close Short first')
+                  : `${tr('强平', 'Liq.')} ${
+                      marginMode === 'CROSS' && sizeBtc <= 0
+                        ? tr('输数量预估', 'Enter size')
+                        : longLiq > 0
+                          ? fmtPrice(longLiq)
+                          : tr('无强平', 'None')
+                    }`}
           </small>
         </button>
         <button
           type="button"
-          className="btn-sell-short"
+          className={`btn-sell-short ${
+            effectiveSizeUnit === 'RISK' && riskCalc.inferredSide === 'LONG' ? 'is-risk-mismatch' : ''
+          }`}
           disabled={disabled || (reduceOnly && maxClosableLong <= 0)}
           onClick={() => handlePlace('SHORT')}
         >
@@ -1142,15 +1432,17 @@ export const OrderPanel: React.FC<OrderPanelProps> = ({
               ? longPos
                 ? `${tr('可平', 'Avail')} ${fmtQty(maxClosableLong)}`
                 : tr('无多仓', 'No Long')
-              : positionMode === 'ONE_WAY' && longPos
-                ? tr('单向需先平多', 'Close Long first')
-                : `${tr('强平', 'Liq.')} ${
-                    marginMode === 'CROSS' && sizeBtc <= 0
-                      ? tr('输数量预估', 'Enter size')
-                      : shortLiq > 0
-                        ? fmtPrice(shortLiq)
-                        : '--'
-                  }`}
+              : effectiveSizeUnit === 'RISK' && riskCalc.inferredSide === 'LONG'
+                ? tr('当前止损为多单方向', 'SL set for Long')
+                : positionMode === 'ONE_WAY' && longPos
+                  ? tr('单向需先平多', 'Close Long first')
+                  : `${tr('强平', 'Liq.')} ${
+                      marginMode === 'CROSS' && sizeBtc <= 0
+                        ? tr('输数量预估', 'Enter size')
+                        : shortLiq > 0
+                          ? fmtPrice(shortLiq)
+                          : '--'
+                    }`}
           </small>
         </button>
       </div>

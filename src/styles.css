@@ -11327,3 +11327,170 @@ input {
     transform: translate(-50%, -18px) scale(0.98);
   }
 }
+
+/* ==================== v0.8.2: Risk-Based Position Sizing & Move SL to Breakeven ==================== */
+
+.risk-sizing-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.risk-input-row .size-input-wrap {
+  position: relative;
+}
+
+.risk-input-row .size-input-wrap input {
+  padding-right: 78px;
+}
+
+.risk-mode-subtoggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.risk-mode-subtoggle button {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 3px 6px;
+  cursor: pointer;
+  line-height: 1.1;
+}
+
+.risk-mode-subtoggle button.active {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.risk-preset-chips {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.risk-preset-chips button {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  border-radius: 3px;
+  padding: 3px 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.risk-preset-chips button:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.risk-preset-chips button.active {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+  background: rgba(240, 185, 11, 0.1);
+}
+
+.risk-result-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.risk-result-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.risk-result-row strong {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.risk-result-row small {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.risk-result-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.risk-clamp-warn {
+  margin-top: 2px;
+  padding: 4px 6px;
+  border-radius: 3px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.risk-invalid-hint {
+  color: #f87171;
+  font-size: 11px;
+  line-height: 1.35;
+  padding: 2px 1px;
+}
+
+.order-submit-btns button.is-risk-mismatch {
+  opacity: 0.48;
+}
+
+.order-submit-btns button.is-risk-mismatch:hover {
+  opacity: 0.72;
+}
+
+.table-inline-btn.be-sl-btn.is-ready {
+  border-color: rgba(16, 185, 129, 0.45);
+  color: var(--up-green);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.table-inline-btn.be-sl-btn.is-ready:hover {
+  border-color: var(--up-green);
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--up-green);
+}
+
+.table-inline-btn.be-sl-btn.is-locked {
+  border-color: rgba(16, 185, 129, 0.25);
+  color: rgba(16, 185, 129, 0.65);
+  background: rgba(16, 185, 129, 0.04);
+  cursor: default;
+}
+
+.table-inline-btn.be-sl-btn.is-disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.table-inline-btn.be-sl-btn.is-disabled:hover {
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
