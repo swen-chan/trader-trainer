@@ -26,15 +26,21 @@ interface SlideParticle {
 interface LedgeState {
   id: string;
   el: HTMLElement;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D | null;
   maxDepth: number;
   cellPx: number;
   heights: Float32Array;
   width: number;
+  canvasPixelWidth: number;
+  canvasDpr: number;
   leftLimit: number;
   rightLimit: number;
   leftCooldown: number;
   rightCooldown: number;
 }
+
+const LEDGE_CANVAS_HEIGHT = 22;
 
 function randRange(min: number, max: number): number {
   return min + Math.random() * (max - min);
@@ -145,7 +151,36 @@ function triggerEdgeSlide(
   }
 }
 
-function drawLedgeSnow(ctx: CanvasRenderingContext2D, ledge: LedgeState, rect: DOMRect): void {
+function attachLedgeCanvas(el: HTMLElement): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D | null;
+} {
+  // Reuse if already attached, otherwise create a lightweight child canvas glued to the ledge's top border
+  let canvas = el.querySelector<HTMLCanvasElement>(':scope > canvas.xmas-ledge-snow-canvas');
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.className = 'xmas-ledge-snow-canvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    el.appendChild(canvas);
+  }
+  return { canvas, ctx: canvas.getContext('2d') };
+}
+
+function drawLedgeSnowLocal(ledge: LedgeState, width: number, dpr: number): void {
+  const ctx = ledge.ctx;
+  if (!ctx || width < 24) return;
+
+  const pixelW = Math.max(1, Math.round(width * dpr));
+  const pixelH = Math.round(LEDGE_CANVAS_HEIGHT * dpr);
+  if (ledge.canvasPixelWidth !== pixelW || ledge.canvasDpr !== dpr) {
+    ledge.canvas.width = pixelW;
+    ledge.canvas.height = pixelH;
+    ledge.canvasPixelWidth = pixelW;
+    ledge.canvasDpr = dpr;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, LEDGE_CANVAS_HEIGHT);
+
   const h = ledge.heights;
   const n = h.length;
   if (n < 3) return;
@@ -157,29 +192,29 @@ function drawLedgeSnow(ctx: CanvasRenderingContext2D, ledge: LedgeState, rect: D
   }
   if (peak < 0.35) return;
 
-  const baseY = rect.top + 1.2; // nestle 1px onto the top border for seamless contact
-  const cell = rect.width / Math.max(1, n - 1);
+  const baseY = LEDGE_CANVAS_HEIGHT - 0.5;
+  const cell = width / Math.max(1, n - 1);
 
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(rect.left + 1, baseY);
+  ctx.moveTo(1, baseY);
 
   // Smooth quadratic spline across the snow crest
   for (let i = 0; i < n; i++) {
-    const x = rect.left + i * cell;
+    const x = i * cell;
     const y = baseY - h[i];
     if (i === 0) {
       ctx.lineTo(x, y);
     } else {
-      const prevX = rect.left + (i - 1) * cell;
+      const prevX = (i - 1) * cell;
       const prevY = baseY - h[i - 1];
       const midX = (prevX + x) * 0.5;
       const midY = (prevY + y) * 0.5;
       ctx.quadraticCurveTo(prevX, prevY, midX, midY);
     }
   }
-  ctx.lineTo(rect.right - 1, baseY - h[n - 1]);
-  ctx.lineTo(rect.right - 1, baseY);
+  ctx.lineTo(width - 1, baseY - h[n - 1]);
+  ctx.lineTo(width - 1, baseY);
   ctx.closePath();
 
   const grad = ctx.createLinearGradient(0, baseY - peak - 1, 0, baseY + 1);
@@ -192,11 +227,11 @@ function drawLedgeSnow(ctx: CanvasRenderingContext2D, ledge: LedgeState, rect: D
   // Delicate frost highlight along top crest
   ctx.beginPath();
   for (let i = 0; i < n; i++) {
-    const x = rect.left + i * cell;
+    const x = i * cell;
     const y = baseY - h[i];
     if (i === 0) ctx.moveTo(x, y);
     else {
-      const prevX = rect.left + (i - 1) * cell;
+      const prevX = (i - 1) * cell;
       const prevY = baseY - h[i - 1];
       ctx.quadraticCurveTo(prevX, prevY, (prevX + x) * 0.5, (prevY + y) * 0.5);
     }
@@ -254,20 +289,32 @@ export const SnowOverlay: React.FC = () => {
         const targetCols = Math.max(14, Math.round(rect.width / cellPx));
         const existing = ledgeMap.get(id);
         if (!existing) {
+          const { canvas: ledgeCanvas, ctx: ledgeCtx } = attachLedgeCanvas(el);
           ledgeMap.set(id, {
             id,
             el,
+            canvas: ledgeCanvas,
+            ctx: ledgeCtx,
             maxDepth,
             cellPx,
             heights: new Float32Array(targetCols),
             width: rect.width,
+            canvasPixelWidth: 0,
+            canvasDpr: 0,
             leftLimit: randRange(4.8, maxDepth * 0.92),
             rightLimit: randRange(4.8, maxDepth * 0.92),
             leftCooldown: randRange(1.5, 4.5),
             rightCooldown: randRange(2.5, 6.0),
           });
         } else {
-          existing.el = el;
+          if (existing.el !== el) {
+            existing.canvas.remove();
+            const { canvas: ledgeCanvas, ctx: ledgeCtx } = attachLedgeCanvas(el);
+            existing.el = el;
+            existing.canvas = ledgeCanvas;
+            existing.ctx = ledgeCtx;
+            existing.canvasPixelWidth = 0;
+          }
           if (Math.abs(existing.width - rect.width) > 12) {
             // Resample existing snow smoothly when viewport/language resizes the ledge
             const nextH = new Float32Array(targetCols);
@@ -281,8 +328,11 @@ export const SnowOverlay: React.FC = () => {
           }
         }
       });
-      for (const k of Array.from(ledgeMap.keys())) {
-        if (!activeIds.has(k)) ledgeMap.delete(k);
+      for (const [k, ledge] of Array.from(ledgeMap.entries())) {
+        if (!activeIds.has(k)) {
+          ledge.canvas.remove();
+          ledgeMap.delete(k);
+        }
       }
     };
 
@@ -454,15 +504,18 @@ export const SnowOverlay: React.FC = () => {
         ctx.fill();
       }
 
-      // 2. Accumulated ledge snow & sliding edge clumps (clipped below sticky header)
+      // 2. Render each ledge's accumulated snow directly on its DOM-anchored canvas
+      //    so it stays 100% locked during macOS rubber-band overscroll & 120Hz scrolling.
+      for (const ledge of ledgeMap.values()) {
+        if (!ledge.el.isConnected) continue;
+        drawLedgeSnowLocal(ledge, ledge.el.offsetWidth || ledge.width, dpr);
+      }
+
+      // 3. Sliding edge clumps on viewport canvas (clipped below sticky header)
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, clipTop, vw, Math.max(0, vh - clipTop));
       ctx.clip();
-
-      for (let j = 0; j < visibleLedges.length; j++) {
-        drawLedgeSnow(ctx, visibleLedges[j].ledge, visibleLedges[j].rect);
-      }
 
       for (let i = 0; i < slideParticles.length; i++) {
         const p = slideParticles[i];
@@ -485,6 +538,10 @@ export const SnowOverlay: React.FC = () => {
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resizeCanvas);
+      for (const ledge of ledgeMap.values()) {
+        ledge.canvas.remove();
+      }
+      ledgeMap.clear();
     };
   }, []);
 
