@@ -246,29 +246,49 @@ export function resampleCandles(bars: McpCandle[], tf: McpTimeframe): McpCandle[
   return out;
 }
 
-function decodeDeltaSeries(rows: number[][], stepSec: number, scale: number): McpCandle[] {
-  if (!Array.isArray(rows) || rows.length === 0) return [];
-  const out: McpCandle[] = new Array(rows.length);
-  let prevTime = 0;
-  let prevClose = 0;
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i];
-    const time = i === 0 ? r[0] : prevTime + r[0] * stepSec;
-    const oInt = i === 0 ? r[1] : prevClose + r[1];
-    const hInt = oInt + r[2];
-    const lInt = oInt - r[3];
-    const cInt = oInt + r[4];
-    const vol = (r[5] || 0) / 10;
-    out[i] = {
-      time,
-      open: oInt / scale,
-      high: hInt / scale,
-      low: lInt / scale,
-      close: cInt / scale,
-      volume: vol,
-    };
-    prevTime = time;
-    prevClose = cInt;
+export function decodeDeltaSeries(arr: number[], stepSec: number, scale: number): McpCandle[] {
+  if (!Array.isArray(arr) || arr.length < 7 || scale <= 0) return [];
+  const tfMult =
+    stepSec <= 60
+      ? 1
+      : stepSec <= 300
+        ? 4
+        : stepSec <= 900
+          ? 11
+          : stepSec <= 3600
+            ? 40
+            : stepSec <= 86400
+              ? 320
+              : 1600;
+  const out: McpCandle[] = [];
+  let prevT = Number(arr[0]);
+  let prevC = Number(arr[1]);
+  if (!Number.isFinite(prevT) || !Number.isFinite(prevC)) return [];
+  for (let i = 2; i + 4 < arr.length; i += 5) {
+    const time = prevT + Number(arr[i]) * stepSec;
+    const oi = prevC + Number(arr[i + 1]);
+    const ci = oi + Number(arr[i + 4]);
+    const hi = Math.max(oi, ci) + Number(arr[i + 2]);
+    const li = Math.min(oi, ci) - Number(arr[i + 3]);
+    const open = oi / scale;
+    const high = hi / scale;
+    const low = li / scale;
+    const close = ci / scale;
+    if (
+      !Number.isFinite(open) ||
+      !Number.isFinite(high) ||
+      !Number.isFinite(low) ||
+      !Number.isFinite(close) ||
+      close <= 0
+    ) {
+      continue;
+    }
+    const rangeBps = ((high - low) / close) * 10000;
+    const bodyBps = (Math.abs(close - open) / close) * 10000;
+    const volume = Math.round((12 + rangeBps * 18 + bodyBps * 9) * tfMult * 10) / 10;
+    out.push({ time, open, high, low, close, volume });
+    prevT = time;
+    prevC = ci;
   }
   return out;
 }
@@ -450,38 +470,44 @@ export async function loadServerMarketDataset(params: {
           v?: number;
           scale?: number;
           symbol?: string;
-          d?: number[][];
-          h?: number[][];
-          m?: number[][];
-          m5?: number[][];
-          m15?: number[][];
+          d?: number[];
+          h?: number[];
+          m?: number[];
+          m5?: number[];
+          m15?: number[];
         };
         if (payload && payload.v === 2 && Array.isArray(payload.m) && payload.m.length >= 30) {
           const scale = payload.scale || 100;
           const allMin = decodeDeltaSeries(payload.m, 60, scale);
-          const daily = decodeDeltaSeries(payload.d ?? [], 86400, scale);
-          const hourly = decodeDeltaSeries(payload.h ?? [], 3600, scale);
-          const m5 = payload.m5 ? decodeDeltaSeries(payload.m5, 300, scale) : resampleCandles(allMin, '5m');
-          const m15 = payload.m15 ? decodeDeltaSeries(payload.m15, 900, scale) : resampleCandles(allMin, '15m');
-          const h4 = resampleCandles(hourly, '4h');
-          const preMin = allMin.filter((b) => b.time < startTimeSec);
-          const ds: ServerMarketDataset = {
-            symbol,
-            source: 'DUKASCOPY',
-            minuteBars: allMin,
-            preWarm: {
-              '1m': preMin,
-              '5m': m5.filter((b) => b.time < startTimeSec),
-              '15m': m15.filter((b) => b.time < startTimeSec),
-              '1h': hourly.filter((b) => b.time < startTimeSec),
-              '4h': h4.filter((b) => b.time < startTimeSec),
-              '1d': daily.filter((b) => b.time < startTimeSec),
-            },
-            startTime: startTimeSec,
-            endTime: endTimeSec,
-          };
-          cacheDataset(cacheKey, ds);
-          return ds;
+          if (allMin.length >= 30 && Number.isFinite(allMin[0].close) && allMin[0].close > 0) {
+            const daily = decodeDeltaSeries(payload.d ?? [], 86400, scale);
+            const hourly = decodeDeltaSeries(payload.h ?? [], 3600, scale);
+            const m5 = payload.m5
+              ? decodeDeltaSeries(payload.m5, 300, scale)
+              : resampleCandles(allMin, '5m');
+            const m15 = payload.m15
+              ? decodeDeltaSeries(payload.m15, 900, scale)
+              : resampleCandles(allMin, '15m');
+            const h4 = resampleCandles(hourly, '4h');
+            const preMin = allMin.filter((b) => b.time < startTimeSec);
+            const ds: ServerMarketDataset = {
+              symbol,
+              source: 'DUKASCOPY',
+              minuteBars: allMin,
+              preWarm: {
+                '1m': preMin,
+                '5m': m5.filter((b) => b.time < startTimeSec),
+                '15m': m15.filter((b) => b.time < startTimeSec),
+                '1h': hourly.filter((b) => b.time < startTimeSec),
+                '4h': h4.filter((b) => b.time < startTimeSec),
+                '1d': daily.filter((b) => b.time < startTimeSec),
+              },
+              startTime: startTimeSec,
+              endTime: endTimeSec,
+            };
+            cacheDataset(cacheKey, ds);
+            return ds;
+          }
         }
       }
     } catch {

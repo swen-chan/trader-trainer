@@ -346,4 +346,75 @@ describe('Cloud MCP Server (Coach + AI Blind Trading + Quant Backtest) & Human/A
     const list = await callMcpTool(apiKey, 'list_my_sessions');
     expect(list.data.count).toBe(1);
   });
+
+  it('decodes real static CDN TradFi v2 campaign bundles (XAUUSD / US100) into finite Base-100 candles', async () => {
+    const sessionCookie = await signInTestUser('gold-blind@tradertrainer.app');
+    const createResp = await authPOST(
+      new Request('https://tradertrainer.app/api/auth?action=api-keys', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://tradertrainer.app',
+          Cookie: `${SESSION_COOKIE_NAME}=${sessionCookie}`,
+        },
+        body: JSON.stringify({ label: 'Gold Blind Tester' }),
+      })
+    );
+    const { apiKey } = (await createResp.json()) as { apiKey: string };
+
+    const fsMod = (await import(/* @vite-ignore */ 'node:' + 'fs')) as {
+      readFileSync: (p: URL, enc: 'utf8') => string;
+    };
+    const rawJson = fsMod.readFileSync(
+      new URL('../../../public/data/campaigns/xau_2024_ath_breakout.json', import.meta.url),
+      'utf8'
+    );
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/data/campaigns/xau_2024_ath_breakout.json')) {
+        return new Response(rawJson, {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+
+    const started = await callMcpTool(apiKey, 'start_replay_session', {
+      symbol: 'XAUUSD',
+      scenarioId: 'xau_2024_ath_breakout',
+      blindReveal: true,
+      indexedPrice: true,
+      volatilitySlippage: true,
+      positionMode: 'ONE_WAY',
+      aiModel: 'GPT-5',
+    });
+
+    expect(started.isError).toBe(false);
+    const sess = started.data.session as {
+      sessionId: string;
+      markPrice: number;
+      equity: number;
+      priceScaleMode: string;
+    };
+    expect(sess.priceScaleMode).toBe('BASE_100');
+    expect(typeof sess.markPrice).toBe('number');
+    expect(Number.isFinite(sess.markPrice)).toBe(true);
+    expect(sess.markPrice).toBeCloseTo(100, 2);
+
+    const candles = started.data.initialCandles as {
+      '15m': Array<{ o: number; h: number; l: number; c: number; v: number }>;
+      '1h': Array<{ o: number; h: number; l: number; c: number; v: number }>;
+    };
+    expect(candles['15m'].length).toBeGreaterThan(10);
+    expect(candles['1h'].length).toBeGreaterThan(10);
+    for (const c of [...candles['15m'], ...candles['1h']]) {
+      expect(typeof c.o).toBe('number');
+      expect(typeof c.h).toBe('number');
+      expect(typeof c.l).toBe('number');
+      expect(typeof c.c).toBe('number');
+      expect(Number.isFinite(c.o) && c.o > 50 && c.o < 200).toBe(true);
+      expect(c.h >= c.l).toBe(true);
+    }
+  });
 });
