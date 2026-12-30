@@ -282,6 +282,15 @@ async function checkMarketData() {
   }
 }
 
+// Home prefetches historical candles in the background, even after it is usable.
+async function openLauncher(page, lang) {
+  await page.goto(`${baseUrl}/${lang}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  for (const selector of ['.swiss-daily-strip', '.swiss-deck', '.daily-strip-cta']) {
+    await page.locator(selector).waitFor({ state: 'visible', timeout: 15000 });
+  }
+  await page.waitForFunction(() => document.fonts.status === 'loaded', null, { timeout: 15000 });
+}
+
 async function runBrowserSmokeChecks() {
   let chromium;
   try {
@@ -311,14 +320,12 @@ async function runBrowserSmokeChecks() {
       });
 
       try {
-        await page.goto(`${baseUrl}/en`, { waitUntil: 'networkidle', timeout: 30000 });
-        await page.locator('.swiss-daily-strip').waitFor({ state: 'visible', timeout: 15000 });
-        await page.locator('.swiss-deck').waitFor({ state: 'visible', timeout: 15000 });
+        await openLauncher(page, 'en');
 
         const homeOverflow = await page.evaluate(
           () => document.documentElement.scrollWidth - window.innerWidth
         );
-        if (homeOverflow > 2) {
+        if (homeOverflow > 0) {
           throw new Error(`Homepage horizontal overflow detected: +${homeOverflow}px`);
         }
 
@@ -342,7 +349,7 @@ async function runBrowserSmokeChecks() {
           const macroWidget = document.querySelectorAll('.macro-widget-box').length;
           return {
             viewportWidth: window.innerWidth,
-            settleRight: settleRect ? Math.round(settleRect.right) : null,
+            settleRight: settleRect ? settleRect.right : null,
             settleWidth: settleRect ? Math.round(settleRect.width) : 0,
             hasDailyTag: Boolean(dailyTag),
             slippageToggle,
@@ -359,7 +366,7 @@ async function runBrowserSmokeChecks() {
         if (
           layoutCheck.settleRight === null ||
           layoutCheck.settleWidth < 20 ||
-          layoutCheck.settleRight > layoutCheck.viewportWidth + 1
+          layoutCheck.settleRight > layoutCheck.viewportWidth
         ) {
           throw new Error(
             `Settle button overflows 1280px topbar (right=${layoutCheck.settleRight}px > viewport=${layoutCheck.viewportWidth}px)`
@@ -434,14 +441,12 @@ async function runBrowserSmokeChecks() {
         if (msg.type() === 'error') consoleErrors.push(msg.text());
       });
       try {
-        await page.goto(`${baseUrl}/zh`, { waitUntil: 'networkidle', timeout: 30000 });
-        await page.locator('.swiss-daily-strip').waitFor({ state: 'visible', timeout: 15000 });
-        await page.locator('.swiss-deck').waitFor({ state: 'visible', timeout: 15000 });
+        await openLauncher(page, 'zh');
 
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth - window.innerWidth
         );
-        if (overflow > 2) {
+        if (overflow > 0) {
           throw new Error(`Mobile horizontal overflow detected: +${overflow}px`);
         }
         if (pageErrors.length > 0) {
