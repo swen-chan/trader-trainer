@@ -225,6 +225,7 @@ interface StaticCampaignPayloadV2 {
   id: string;
   symbol: TradFiSymbol;
   scale: number;
+  w?: number[]; // optional 5y weekly bars (aligned Monday 00:00 UTC, stepSec=604800)
   d: number[]; // delta-encoded [t0, p0, dt, do, dh, dl, dc, ...]
   h: number[];
   m15?: number[];
@@ -241,7 +242,17 @@ type StaticCampaignPayload = StaticCampaignPayloadV1 | StaticCampaignPayloadV2;
 export function decodeDeltaSeries(arr: number[], stepSec: number, scale: number): Candle[] {
   if (!Array.isArray(arr) || arr.length < 7 || scale <= 0) return [];
   const tfMult =
-    stepSec <= 60 ? 1 : stepSec <= 300 ? 4 : stepSec <= 900 ? 11 : stepSec <= 3600 ? 40 : 320;
+    stepSec <= 60
+      ? 1
+      : stepSec <= 300
+        ? 4
+        : stepSec <= 900
+          ? 11
+          : stepSec <= 3600
+            ? 40
+            : stepSec <= 86400
+              ? 320
+              : 1600;
   const out: Candle[] = [];
   let prevT = arr[0];
   let prevC = arr[1];
@@ -303,7 +314,8 @@ function assembleTradFiDataset(
   replayMinBars: Candle[],
   fromStaticCdn: boolean,
   extraPre5m?: Candle[],
-  extraPre15m?: Candle[]
+  extraPre15m?: Candle[],
+  extraPre1w?: Candle[]
 ): MarketDataset {
   const rawDaily = dedupeAndSortCandles(
     dailyBars.filter((b) => b.time < getBucketTime(streamStartSec, '1d'))
@@ -325,6 +337,12 @@ function assembleTradFiDataset(
         ...rollupCandles(rawPreMin, '15m'),
       ])
     : rollupCandles(rawPreMin, '15m');
+  const merged1w = extraPre1w?.length
+    ? dedupeAndSortCandles([
+        ...extraPre1w.filter((b) => b.time < getBucketTime(streamStartSec, '1w')),
+        ...rollupCandles(rawDaily, '1w'),
+      ])
+    : rollupCandles(rawDaily, '1w');
 
   const preWarm: Record<Timeframe, Candle[]> = {
     '1m': rawPreMin.slice(-PREWARM_BAR_TARGETS['1m']),
@@ -333,7 +351,7 @@ function assembleTradFiDataset(
     '1h': rollupCandles(rawHourly, '1h').slice(-PREWARM_BAR_TARGETS['1h']),
     '4h': rollupCandles(rawHourly, '4h').slice(-PREWARM_BAR_TARGETS['4h']),
     '1d': rollupCandles(rawDaily, '1d').slice(-PREWARM_BAR_TARGETS['1d']),
-    '1w': rollupCandles(rawDaily, '1w').slice(-PREWARM_BAR_TARGETS['1w']),
+    '1w': merged1w.slice(-PREWARM_BAR_TARGETS['1w']),
   };
 
   const deduped = dedupeAndSortCandles(
@@ -397,7 +415,7 @@ async function tryLoadStaticCampaignDataset(
       : `正在高速加载 ${symbol} 精选历史数据 (静态 CDN)...`
   );
 
-  const url = `/data/campaigns/${scenarioId}.json`;
+  const url = `/data/campaigns/${scenarioId}.json?v=3`;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 15000);
   try {
@@ -405,7 +423,7 @@ async function tryLoadStaticCampaignDataset(
     const cacheStorage = typeof caches !== 'undefined' ? caches : null;
     if (cacheStorage) {
       try {
-        const cache = await cacheStorage.open('tt-campaigns-v2');
+        const cache = await cacheStorage.open('tt-campaigns-v3');
         resp = await cache.match(url);
       } catch {
         // Ignore Cache API restriction in private browsing
@@ -421,7 +439,7 @@ async function tryLoadStaticCampaignDataset(
         if (ctCheck.includes('application/json')) {
           const clone = resp.clone();
           cacheStorage
-            .open('tt-campaigns-v2')
+            .open('tt-campaigns-v3')
             .then((c) => c.put(url, clone))
             .catch(() => {});
         }
@@ -449,6 +467,7 @@ async function tryLoadStaticCampaignDataset(
     let allMin: Candle[];
     let extra5m: Candle[] | undefined;
     let extra15m: Candle[] | undefined;
+    let extra1w: Candle[] | undefined;
 
     if (payload.v === 2) {
       const scale = payload.scale || 100;
@@ -457,6 +476,7 @@ async function tryLoadStaticCampaignDataset(
       allMin = decodeDeltaSeries(payload.m ?? [], 60, scale);
       extra5m = payload.m5 ? decodeDeltaSeries(payload.m5, 300, scale) : undefined;
       extra15m = payload.m15 ? decodeDeltaSeries(payload.m15, 900, scale) : undefined;
+      extra1w = payload.w ? decodeDeltaSeries(payload.w, 604800, scale) : undefined;
     } else {
       daily = parseCompactTuples(payload.d ?? []);
       hourly = parseCompactTuples(payload.h ?? []);
@@ -474,7 +494,8 @@ async function tryLoadStaticCampaignDataset(
       allMin,
       true,
       extra5m,
-      extra15m
+      extra15m,
+      extra1w
     );
     onProgress?.(100, isEn ? 'Historical data ready' : '历史行情准备就绪');
     return ds;

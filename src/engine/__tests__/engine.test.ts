@@ -1434,7 +1434,7 @@ describe('Perpetual futures matching engine', () => {
       const staticDs = await loadMarketDataset(covidStart, covidEnd, undefined, 'XAUUSD');
       expect(staticDs.source).toBe('DUKASCOPY');
       expect(staticDs.fromStaticCdn).toBe(true);
-      expect(cdnUrls).toEqual(['/data/campaigns/xau_2020_covid_flush.json']);
+      expect(cdnUrls).toEqual(['/data/campaigns/xau_2020_covid_flush.json?v=3']);
       if (!hadCovidId) PRECOOKED_TRADFI_CAMPAIGN_IDS.delete('xau_2020_covid_flush');
     } finally {
       globalThis.fetch = origFetch;
@@ -1462,6 +1462,7 @@ describe('Perpetual futures matching engine', () => {
         id: string;
         symbol: string;
         scale: number;
+        w?: number[];
         d: number[];
         h: number[];
         m15?: number[];
@@ -1473,14 +1474,18 @@ describe('Perpetual futures matching engine', () => {
       expect(data.symbol).toBe(sc.symbol);
       expect(data.scale).toBeGreaterThanOrEqual(10);
 
+      const wBars = decodeDeltaSeries(data.w ?? [], 604800, data.scale);
       const dBars = decodeDeltaSeries(data.d, 86400, data.scale);
       const hBars = decodeDeltaSeries(data.h, 3600, data.scale);
+      const m15Bars = decodeDeltaSeries(data.m15 ?? [], 900, data.scale);
       const mBars = decodeDeltaSeries(data.m, 60, data.scale);
-      expect(dBars.length).toBeGreaterThanOrEqual(500);
+      expect(wBars.length).toBeGreaterThanOrEqual(250);
+      expect(dBars.length).toBeGreaterThanOrEqual(365);
       expect(hBars.length).toBeGreaterThanOrEqual(2000);
+      expect(m15Bars.length).toBeGreaterThanOrEqual(1000);
       expect(mBars.length).toBeGreaterThanOrEqual(10000);
 
-      for (const series of [dBars, hBars, mBars]) {
+      for (const series of [wBars, dBars, hBars, m15Bars, mBars]) {
         expect(series[0].time).toBeLessThan(series[series.length - 1].time);
         for (const bar of [series[0], series[Math.floor(series.length / 2)], series[series.length - 1]]) {
           expect(bar.low).toBeGreaterThan(0);
