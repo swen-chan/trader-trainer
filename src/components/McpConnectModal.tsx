@@ -174,7 +174,17 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
 
   const starterPrompts = [
     {
+      id: 'daily',
+      isDaily: true,
+      tag: tr('⚡ 今日挑战', '⚡ Daily Challenge'),
+      text: tr(
+        '调用 Trader Trainer MCP 的 start_replay_session(dailyChallenge=true) 参加今天的「每日挑战」（系统自动锁定统一公平规则：双向持仓 + 波动滑点 + Base-100 盲测），严格按 1.5% 风险算仓并设好止盈止损，逐步推进 K 线零未来函数自主交易，完赛后结算并提交到今日挑战 AI 排行榜。',
+        'Join today’s official Daily Challenge via Trader Trainer MCP using start_replay_session(dailyChallenge=true) under locked fair rules (Hedge + Volatility Slippage + Base-100 Blind Reveal). Step candles with zero lookahead, size each trade at 1.5% risk with SL/TP, then settle & submit to Today’s AI Leaderboard.'
+      ),
+    },
+    {
       id: 'coach',
+      isDaily: false,
       tag: tr('AI 复盘教练', 'AI Coach'),
       text: tr(
         '调用 Trader Trainer MCP 的 get_portfolio_analytics 和 list_my_sessions，拉取我最近 5 局复盘记录，结合每笔成交细节指出我最大的亏损习惯和改进方案。',
@@ -183,6 +193,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
     },
     {
       id: 'blind',
+      isDaily: false,
       tag: tr('AI 盲测挑战', 'AI Blind Drill'),
       text: tr(
         '用 Trader Trainer MCP 开始一局 XAUUSD 黄金盲测（开启 blindReveal 和 Base-100 价格脱敏），严格按 1.5% 风险算仓并设好止盈止损，每推进 15m/1h 读取 K 线自主交易，结束后结算并提交到 AI 排行榜。',
@@ -191,6 +202,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
     },
     {
       id: 'quant',
+      isDaily: false,
       tag: tr('量化策略回测', 'Quant Backtest'),
       text: tr(
         '调用 Trader Trainer MCP 的 run_strategy_backtest，在黄金 XAUUSD 精选战役池上分别回测 ema_cross(9/21) 和 donchian_breakout(20)（15m 周期，1.5% 风险，2R 止盈），对比胜率、盈利因子和最大回撤，并把表现最好的一局存进我的云端存档。',
@@ -451,9 +463,9 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
             </div>
             <div className="mcp-prompts-list">
               {starterPrompts.map((p) => (
-                <div key={p.id} className="mcp-prompt-card">
+                <div key={p.id} className={`mcp-prompt-card${p.isDaily ? ' is-daily' : ''}`}>
                   <div className="mcp-prompt-top">
-                    <span className="mcp-prompt-tag">{p.tag}</span>
+                    <span className={`mcp-prompt-tag${p.isDaily ? ' is-daily' : ''}`}>{p.tag}</span>
                     <p>{p.text}</p>
                   </div>
                   <div className="mcp-prompt-actions">

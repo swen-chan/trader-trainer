@@ -14488,6 +14488,17 @@ input {
   border-radius: 2px;
 }
 
+.mcp-prompt-card.is-daily {
+  border-color: rgba(245, 158, 11, 0.34);
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.06) 0%, #090b0f 45%);
+}
+
+.mcp-prompt-tag.is-daily {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fbbf24;
+}
+
 .mcp-prompt-top {
   display: flex;
   align-items: flex-start;
