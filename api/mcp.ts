@@ -570,7 +570,7 @@ async function executeMcpTool(
     };
 
     await saveCloudArchiveForUser(user.id, session);
-    void recordServerTelemetry({
+    await recordServerTelemetry({
       reqOrigin,
       userId: user.id,
       eventType: 'session_start',
@@ -698,7 +698,7 @@ async function executeMcpTool(
     const reachedEnd = session.currentClock >= session.endTime;
     await saveCloudArchiveForUser(user.id, session);
     if (prevTradeCount === 0 && session.trades.length > 0) {
-      void recordServerTelemetry({
+      await recordServerTelemetry({
         reqOrigin,
         userId: user.id,
         eventType: 'first_trade',
@@ -828,7 +828,7 @@ async function executeMcpTool(
       if (!res.ok) return toolResult({ error: res.error }, true);
       await saveCloudArchiveForUser(user.id, session);
       if (prevTrades === 0 && session.trades.length > 0) {
-        void recordServerTelemetry({
+        await recordServerTelemetry({
           reqOrigin,
           userId: user.id,
           eventType: 'first_trade',
@@ -1095,7 +1095,7 @@ async function executeMcpTool(
       aiLeaderboard = { rank: saved.rank, totalAiEntries: saved.totalCount };
     }
 
-    void recordServerTelemetry({
+    await recordServerTelemetry({
       reqOrigin,
       userId: user.id,
       eventType: 'session_settled',
@@ -1104,7 +1104,7 @@ async function executeMcpTool(
       aiClient: session.aiModel ? `${aiClient} (${session.aiModel})` : aiClient,
     });
     if (aiLeaderboard) {
-      void recordServerTelemetry({
+      await recordServerTelemetry({
         reqOrigin,
         userId: user.id,
         eventType: 'leaderboard_submit',
@@ -1181,7 +1181,7 @@ async function executeMcpTool(
     }
 
     const { bestSession: _omit, ...publicSummary } = summary;
-    void recordServerTelemetry({
+    await recordServerTelemetry({
       reqOrigin,
       userId: user.id,
       eventType: 'mcp_backtest_run',
@@ -1242,7 +1242,7 @@ async function handleJsonRpcMessage(
     const t0 = Date.now();
     try {
       const result = await executeMcpTool(user, toolName, toolArgs, reqOrigin, aiClient);
-      void recordServerTelemetry({
+      await recordServerTelemetry({
         reqOrigin,
         userId: user.id,
         eventType: 'mcp_tool_call',
@@ -1252,7 +1252,7 @@ async function handleJsonRpcMessage(
       });
       return rpcOk(id, result);
     } catch (err) {
-      void recordServerTelemetry({
+      await recordServerTelemetry({
         reqOrigin,
         userId: user.id,
         eventType: 'mcp_tool_call',
