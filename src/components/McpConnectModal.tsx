@@ -199,16 +199,16 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
     },
   ];
 
-  const openInWebAi = (target: 'chatgpt' | 'claude', promptId: string, text: string) => {
-    copyText(`${promptId}:${target}`, text);
-    const url =
-      target === 'chatgpt'
-        ? `https://chatgpt.com/?q=${encodeURIComponent(text)}`
-        : `https://claude.ai/new?q=${encodeURIComponent(text)}`;
-    if (typeof window !== 'undefined') {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
-  };
+  const cursorInstallUrl = useMemo(() => {
+    const cfgJson = JSON.stringify({ url: endpoint });
+    const base64Cfg = typeof btoa !== 'undefined' ? btoa(cfgJson) : '';
+    return `https://cursor.com/link/mcp/install?name=trader-trainer&config=${encodeURIComponent(base64Cfg)}`;
+  }, [endpoint]);
+
+  const buildChatGptUrl = (text: string) => `https://chatgpt.com/?q=${encodeURIComponent(text)}`;
+  const buildClaudeUrl = (text: string) => `https://claude.ai/new?q=${encodeURIComponent(text)}`;
+  const buildCursorPromptUrl = (text: string) =>
+    `https://cursor.com/link/prompt?text=${encodeURIComponent(text)}`;
 
   return (
     <div
@@ -382,18 +382,29 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
                         )}
                       </span>
                     </span>
-                    <button
-                      type="button"
-                      className="mcp-primary-copy-btn"
-                      onClick={() => copyText('zeroKeyPrompt', zeroKeyPrompt)}
-                    >
-                      {copiedId === 'zeroKeyPrompt' ? <Check size={13} /> : <Copy size={13} />}
-                      <span>
-                        {copiedId === 'zeroKeyPrompt'
-                          ? tr('已复制，直接发给 AI 即可', 'Copied — Paste to Your AI')
-                          : tr('一键复制发给 AI', 'Copy Prompt for AI')}
-                      </span>
-                    </button>
+                    <div className="mcp-auto-prompt-btns">
+                      <a
+                        className="mcp-launch-btn"
+                        href={cursorInstallUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <span>{tr('一键安装到 Cursor', 'Install in Cursor')}</span>
+                        <ExternalLink size={11} />
+                      </a>
+                      <button
+                        type="button"
+                        className="mcp-primary-copy-btn"
+                        onClick={() => copyText('zeroKeyPrompt', zeroKeyPrompt)}
+                      >
+                        {copiedId === 'zeroKeyPrompt' ? <Check size={13} /> : <Copy size={13} />}
+                        <span>
+                          {copiedId === 'zeroKeyPrompt'
+                            ? tr('已复制，直接发给 AI 即可', 'Copied — Paste to Your AI')
+                            : tr('一键复制发给 AI', 'Copy Prompt for AI')}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </>
@@ -465,25 +476,39 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({ onClose }) => 
                     <p>{p.text}</p>
                   </div>
                   <div className="mcp-prompt-actions">
-                    <button
-                      type="button"
+                    <a
                       className={`mcp-launch-btn${oauthGuideTab === 'CHATGPT' ? ' is-primary' : ''}`}
-                      onClick={() => openInWebAi('chatgpt', p.id, p.text)}
+                      href={buildChatGptUrl(p.text)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => copyText(`${p.id}:chatgpt`, p.text)}
                     >
                       <span>{tr('在 ChatGPT 中打开', 'Open in ChatGPT')}</span>
                       <ExternalLink size={11} />
-                    </button>
-                    <button
-                      type="button"
+                    </a>
+                    <a
                       className={`mcp-launch-btn${oauthGuideTab === 'CLAUDE' ? ' is-primary' : ''}`}
-                      onClick={() => openInWebAi('claude', p.id, p.text)}
+                      href={buildClaudeUrl(p.text)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => copyText(`${p.id}:claude`, p.text)}
                     >
                       <span>{tr('在 Claude 中打开', 'Open in Claude')}</span>
                       <ExternalLink size={11} />
-                    </button>
+                    </a>
+                    <a
+                      className={`mcp-launch-btn${oauthGuideTab === 'AGENT_PROMPT' ? ' is-primary' : ''}`}
+                      href={buildCursorPromptUrl(p.text)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => copyText(`${p.id}:cursor`, p.text)}
+                    >
+                      <span>{tr('在 Cursor 中打开', 'Open in Cursor')}</span>
+                      <ExternalLink size={11} />
+                    </a>
                     <button
                       type="button"
-                      className={`mcp-launch-btn${oauthGuideTab === 'AGENT_PROMPT' ? ' is-primary' : ''}`}
+                      className="mcp-launch-btn"
                       onClick={() => copyText(p.id, p.text)}
                     >
                       {copiedId === p.id ? <Check size={11} /> : <Copy size={11} />}
