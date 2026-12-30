@@ -2,6 +2,21 @@
 
 All notable changes to **Trader Trainer** will be documented in this file.
 
+## [0.8.1] - 2026-12-30
+
+**Static CDN Historical Bundles for All 16 Gold / Nasdaq / S&P 500 Campaigns, Zero-5xx Market-Data Resilience & Smooth Progressive Loading** — Eliminates upstream Dukascopy `502`/`504` error storms, cuts featured TradFi campaign loads to ultra-compact ~71–126 KB edge-cached bundles with full 7-timeframe parity (`5y 1w` through `1m`), and upgrades loading feedback across all 5 assets.
+
+### Added
+- **Pre-Baked Static CDN Campaign Bundles (16 Featured TradFi Campaigns)**:
+  - Pre-baked all **16 featured `XAUUSD` (6), `US100` (5), and `US500` (5)** campaigns into ultra-compact v2 delta-encoded integer JSON bundles (`71–126 KB` gzipped each, `1.64 MB` total) under `public/data/campaigns/`, served via Vercel Edge CDN with immutable caching (`max-age=31536000, immutable`) and browser Cache API persistence (`tt-campaigns-v3`) for zero serverless invocations and instant repeat loads.
+  - Full 7-timeframe pre-warm depth aligned 100% with BTC (`1w` 5 years / 265 weeks, `1d` 1+ year, `4h` 180d, `1h` 90d, `15m` 21+ trading days, `5m` 7+ days, `1m` 8d pre-roll + complete replay).
+  - Added `/admin` telemetry distinction for `STATIC_CDN` loads alongside `BINANCE`, `DUKASCOPY`, and `SYNTHETIC_FALLBACK`.
+- **Single-Point Upstream Probe, 60s Circuit Breaker & Graceful Degradation**:
+  - Replaced the 13+ concurrent `/api/market-data` launch stampede on custom/random TradFi dates with a single `?probe=1` health check (`≤4s` client / `3.5s` server timeout), a 60-second client circuit breaker, and bounded 3-worker fail-fast fetching.
+  - Tightened `/api/market-data` upstream timeout from `12s` → `5s`, added diagnostic header `X-Market-Data-Status`, and returned short edge-cached (`s-maxage=20`) graceful degradation `200 { unavailable: true }` for upstream Dukascopy `429`/`5xx`/timeouts so Vercel `5xx` alerts strictly reflect genuine application errors.
+- **Universal Smooth Progressive Loading Bar (All 5 Assets)**:
+  - Added real `ReadableStream` byte-stream progress for static CDN bundles, per-timeframe pre-warm progress for BTCUSDT, and a universal 80ms eased progress interpolator across Quick Play, Custom Play, Spectator Replay, and Session Resume so progress glides continuously without stalling.
+
 ## [0.8.0] - 2026-12-29
 
 **Pro Terminal Ergonomics: Conditional Breakout Orders, 1-Click Reverse & Close All, Draggable Chart Quick-Trade Bar, WebAudio FX & Custom Color Palettes** — Major execution and terminal customization upgrade bringing pro derivatives-terminal ergonomics directly to historical market replay.
