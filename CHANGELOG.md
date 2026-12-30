@@ -16,10 +16,9 @@ All notable changes to **Trader Trainer** will be documented in this file.
 - **Personal Trader Analytics Dashboard (`AnalyticsDashboardModal.tsx`, `portfolioAnalytics.ts`)**:
   - Accessible from the homepage header, account dropdown, and saved archives bar, with live filters for status (`Settled` / `All`), instrument (`All` / `BTC` / `XAUUSD` / `US100` / `US500` / `CN50`), and time window (`All` / `7D` / `30D` / `90D`).
   - 6-card portfolio KPI strip (Cumulative Net PnL & Avg Return, Trade Win Rate, Profit Factor & Payoff Ratio, Expectancy per Trade, Session Win Rate & Active Streak, Total Fees & Slippage), automated diagnostic insights, interactive cumulative Net PnL SVG curve, Long vs Short edge attribution, Holding Duration breakdown (`<1h`, `1-4h`, `4-24h`, `>24h`), and clickable per-market breakdown table.
-- **Strategy & Discipline Tag Attribution (`reviewTags.ts`, `SettlementModal.tsx`)**:
-  - Added 12 bilingual preset strategy & psychology tags (`Trend Follow`, `Breakout`, `Pullback`, `Strict SL`, `Let Winners Run`, `FOMO Chase`, `Held Loser`, etc.) plus custom tags on the settlement review tab and inline quick-tagging for historical sessions inside the Analytics Dashboard.
 
 ### Fixed
+- **Unified Trader Identity**: Locked settlement battle card, leaderboard header, and self-replay handles to the signed-in cloud account `displayName` (editable solely in the top-right Account menu); guests can click their handle to sign in and claim their cloud identity.
 - **Mobile Homepage Header Aggregation**: Collapsed secondary header controls into a compact `☰` navigation menu below `820px` so mobile viewports stay strictly single-screen with zero horizontal overflow.
 - **Header Stacking Context & Page Title Reset**: Raised `.swiss-header` stacking order cleanly above `.swiss-main` when seasonal effects are active, and restored the homepage `document.title` when navigating back from `/pricing`, `/terms`, or `/privacy`.
 
