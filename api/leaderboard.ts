@@ -148,6 +148,9 @@ async function ensurePgTable(sql: NeonQueryFunction<false, false>): Promise<void
     CREATE INDEX IF NOT EXISTS idx_lb_calmar_score ON leaderboard_entries (calmar_score DESC)
   `;
   await sql`
+    CREATE INDEX IF NOT EXISTS idx_lb_submitted_at ON leaderboard_entries (submitted_at DESC)
+  `;
+  await sql`
     CREATE TABLE IF NOT EXISTS leaderboard_rate_limits (
       ip TEXT PRIMARY KEY,
       window_start BIGINT NOT NULL,
@@ -230,11 +233,21 @@ function sortEntries(entries: LeaderboardEntry[], sortBy: string): LeaderboardEn
   });
 }
 
+function resolveMinSubmittedAt(rawWindow: string): number | null {
+  const w = String(rawWindow || '').trim().toUpperCase();
+  const dayMs = 24 * 60 * 60 * 1000;
+  if (w === '7D') return Date.now() - 7 * dayMs;
+  if (w === '30D') return Date.now() - 30 * dayMs;
+  if (w === '6M' || w === '180D') return Date.now() - 180 * dayMs;
+  return null;
+}
+
 async function queryEntries(params: {
   symbol: string;
   mode: string;
   scenarioId: string;
   traderType: string;
+  window: string;
   sortBy: string;
   limit: number;
   offset: number;
@@ -249,6 +262,7 @@ async function queryEntries(params: {
       : null;
   const traderTypeFilter =
     params.traderType === 'HUMAN' || params.traderType === 'AI' ? params.traderType : null;
+  const minSubmittedAt = resolveMinSubmittedAt(params.window);
 
   const pgUrl = getPostgresUrl();
   if (pgUrl) {
@@ -266,6 +280,7 @@ async function queryEntries(params: {
         AND (${modeFilter}::text IS NULL OR mode = ${modeFilter})
         AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
         AND (${traderTypeFilter}::text IS NULL OR trader_type = ${traderTypeFilter})
+        AND (${minSubmittedAt}::bigint IS NULL OR submitted_at >= ${minSubmittedAt})
     `) as Record<string, unknown>[];
 
     const rows = (
@@ -281,6 +296,7 @@ async function queryEntries(params: {
               AND (${modeFilter}::text IS NULL OR mode = ${modeFilter})
               AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
               AND (${traderTypeFilter}::text IS NULL OR trader_type = ${traderTypeFilter})
+              AND (${minSubmittedAt}::bigint IS NULL OR submitted_at >= ${minSubmittedAt})
             ORDER BY calmar_score DESC, return_pct DESC
             LIMIT ${params.limit}
             OFFSET ${params.offset}
@@ -296,6 +312,7 @@ async function queryEntries(params: {
               AND (${modeFilter}::text IS NULL OR mode = ${modeFilter})
               AND (${scFilter}::text IS NULL OR scenario_id = ${scFilter})
               AND (${traderTypeFilter}::text IS NULL OR trader_type = ${traderTypeFilter})
+              AND (${minSubmittedAt}::bigint IS NULL OR submitted_at >= ${minSubmittedAt})
             ORDER BY return_pct DESC, max_drawdown_pct ASC
             LIMIT ${params.limit}
             OFFSET ${params.offset}
@@ -340,6 +357,9 @@ async function queryEntries(params: {
   }
   if (traderTypeFilter) {
     filtered = filtered.filter((e) => normalizeTraderType(e.traderType) === traderTypeFilter);
+  }
+  if (minSubmittedAt !== null) {
+    filtered = filtered.filter((e) => Number(e.submittedAt || 0) >= minSubmittedAt);
   }
   if (params.mode === 'RANDOM') {
     filtered = filtered.filter((e) => e.mode === 'RANDOM');
@@ -806,6 +826,7 @@ export async function GET(request: Request): Promise<Response> {
     const mode = url.searchParams.get('mode') || 'ALL';
     const scenarioId = url.searchParams.get('scenarioId') || '';
     const traderType = (url.searchParams.get('traderType') || 'ALL').toUpperCase();
+    const timeWindow = (url.searchParams.get('window') || 'ALL').toUpperCase();
     const sortBy = url.searchParams.get('sort') || 'return';
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 50));
     const page = Math.max(1, Math.floor(Number(url.searchParams.get('page')) || 1));
@@ -816,6 +837,7 @@ export async function GET(request: Request): Promise<Response> {
       mode,
       scenarioId,
       traderType,
+      window: timeWindow,
       sortBy,
       limit,
       offset,

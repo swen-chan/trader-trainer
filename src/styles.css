@@ -13722,17 +13722,64 @@ input {
   color: var(--text-primary);
 }
 
+.lb-arena-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
 .lb-trader-tabs {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 3px;
-  margin-bottom: 10px;
   background: #090b0f;
   border: 1px solid var(--border-subtle);
   border-radius: 3px;
   width: fit-content;
   flex-wrap: wrap;
+}
+
+.lb-window-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 3px 3px 8px;
+  background: #090b0f;
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+}
+
+.lb-window-icon {
+  color: var(--text-muted);
+  margin-right: 3px;
+  flex-shrink: 0;
+}
+
+.lb-window-pills button {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.lb-window-pills button:hover {
+  color: var(--text-primary);
+}
+
+.lb-window-pills button.active {
+  background: rgba(0, 208, 132, 0.16);
+  color: #34d399;
+  box-shadow: inset 0 0 0 1px rgba(0, 208, 132, 0.45);
 }
 
 .lb-trader-tabs button {

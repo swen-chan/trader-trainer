@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bot, ChevronLeft, ChevronRight, Cloud, Play, RefreshCw, ShieldCheck, Swords, Trophy, User, Users, X } from 'lucide-react';
+import { Bot, Calendar, ChevronLeft, ChevronRight, Cloud, Play, RefreshCw, ShieldCheck, Swords, Trophy, User, Users, X } from 'lucide-react';
 import {
   LeaderboardEntry,
   LeaderboardModeFilter,
@@ -7,6 +7,7 @@ import {
   LeaderboardStorageSource,
   LeaderboardSymbolFilter,
   LeaderboardTraderFilter,
+  LeaderboardWindow,
   fetchLeaderboard,
 } from '../data/leaderboardService';
 import { TraderHandlePill } from './TraderHandlePill';
@@ -33,6 +34,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
 }) => {
   const { lang, tr } = useI18n();
   const [traderType, setTraderType] = useState<LeaderboardTraderFilter>('ALL');
+  const [timeWindow, setTimeWindow] = useState<LeaderboardWindow>('7D');
   const [symbolFilter, setSymbolFilter] = useState<LeaderboardSymbolFilter>('ALL');
   const [mode, setMode] = useState<LeaderboardModeFilter>('ALL');
   const [scenarioId, setScenarioId] = useState<string>('');
@@ -52,6 +54,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
       mode,
       scenarioId: mode === 'SCENARIO' ? scenarioId : undefined,
       traderType,
+      window: timeWindow,
       sort: sortBy,
       limit: LB_PAGE_SIZE,
       page,
@@ -60,7 +63,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
     setTotalCount(res.totalCount);
     setStorage(res.storage);
     setLoading(false);
-  }, [symbolFilter, mode, scenarioId, traderType, sortBy, page]);
+  }, [symbolFilter, mode, scenarioId, traderType, timeWindow, sortBy, page]);
 
   useEffect(() => {
     void loadBoard();
@@ -109,47 +112,72 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </div>
         </div>
 
-        {/* Human / AI / Combined Arena Switcher */}
-        <div className="lb-trader-tabs" role="tablist" aria-label={tr('榜单类型', 'Leaderboard category')}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={traderType === 'ALL'}
-            className={traderType === 'ALL' ? 'active' : ''}
-            onClick={() => {
-              setTraderType('ALL');
-              setPage(1);
-            }}
-          >
-            <Users size={13} />
-            <span>{tr('综合总榜 (人类 + AI)', 'Combined (All)')}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={traderType === 'HUMAN'}
-            className={traderType === 'HUMAN' ? 'active' : ''}
-            onClick={() => {
-              setTraderType('HUMAN');
-              setPage(1);
-            }}
-          >
-            <User size={13} />
-            <span>{tr('人类交易员榜', 'Human Traders')}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={traderType === 'AI'}
-            className={`is-ai ${traderType === 'AI' ? 'active' : ''}`}
-            onClick={() => {
-              setTraderType('AI');
-              setPage(1);
-            }}
-          >
-            <Bot size={13} />
-            <span>{tr('AI Agent 竞技榜', 'AI Arena')}</span>
-          </button>
+        {/* Human / AI / Combined Arena Switcher + Rolling Time Window */}
+        <div className="lb-arena-bar">
+          <div className="lb-trader-tabs" role="tablist" aria-label={tr('榜单类型', 'Leaderboard category')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={traderType === 'ALL'}
+              className={traderType === 'ALL' ? 'active' : ''}
+              onClick={() => {
+                setTraderType('ALL');
+                setPage(1);
+              }}
+            >
+              <Users size={13} />
+              <span>{tr('综合总榜 (人类 + AI)', 'Combined (All)')}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={traderType === 'HUMAN'}
+              className={traderType === 'HUMAN' ? 'active' : ''}
+              onClick={() => {
+                setTraderType('HUMAN');
+                setPage(1);
+              }}
+            >
+              <User size={13} />
+              <span>{tr('人类交易员榜', 'Human Traders')}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={traderType === 'AI'}
+              className={`is-ai ${traderType === 'AI' ? 'active' : ''}`}
+              onClick={() => {
+                setTraderType('AI');
+                setPage(1);
+              }}
+            >
+              <Bot size={13} />
+              <span>{tr('AI Agent 竞技榜', 'AI Arena')}</span>
+            </button>
+          </div>
+
+          <div className="lb-window-pills" role="group" aria-label={tr('榜单周期', 'Time window')}>
+            <Calendar size={12} className="lb-window-icon" />
+            {(
+              [
+                { key: '7D', zh: '近 7 天', en: '7D' },
+                { key: '30D', zh: '近 30 天', en: '30D' },
+                { key: '6M', zh: '近 6 个月', en: '6M' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                className={timeWindow === opt.key ? 'active' : ''}
+                onClick={() => {
+                  setTimeWindow(opt.key);
+                  setPage(1);
+                }}
+              >
+                {tr(opt.zh, opt.en)}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Filters & Sort Controls */}
@@ -272,8 +300,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           ) : entries.length === 0 ? (
             <div className="table-empty">
               {tr(
-                '该分类暂无上榜成绩，完成一局训练并在结算页提交用户名即可抢占榜首！',
-                'No entries in this category yet. Finish a session and submit your handle to claim #1!'
+                `近 ${timeWindow === '7D' ? '7 天' : timeWindow === '30D' ? '30 天' : '6 个月'} 该分类暂无上榜成绩，完成一局训练即可抢占榜首（或切换更长周期查看）！`,
+                `No entries in this category over the last ${timeWindow}. Finish a session to claim #1, or switch to a wider window!`
               )}
             </div>
           ) : (

@@ -28,6 +28,7 @@ export interface LeaderboardEntry {
 
 export type LeaderboardModeFilter = 'ALL' | 'RANDOM' | 'SCENARIO';
 export type LeaderboardSymbolFilter = 'ALL' | MarketSymbol;
+export type LeaderboardWindow = '7D' | '30D' | '6M';
 export type LeaderboardSort = 'return' | 'calmar';
 export type LeaderboardStorageSource = 'postgres' | 'redis' | 'memory' | 'local_preview';
 
@@ -128,6 +129,7 @@ export async function fetchLeaderboard(params: {
   mode: LeaderboardModeFilter;
   scenarioId?: string;
   traderType?: LeaderboardTraderFilter;
+  window?: LeaderboardWindow;
   sort: LeaderboardSort;
   limit?: number;
   page?: number;
@@ -143,6 +145,7 @@ export async function fetchLeaderboard(params: {
   if (params.symbol && params.symbol !== 'ALL') qs.set('symbol', params.symbol);
   if (params.scenarioId) qs.set('scenarioId', params.scenarioId);
   if (params.traderType && params.traderType !== 'ALL') qs.set('traderType', params.traderType);
+  if (params.window) qs.set('window', params.window);
 
   try {
     const resp = await fetch(`/api/leaderboard?${qs.toString()}`);
@@ -167,6 +170,11 @@ export async function fetchLeaderboard(params: {
     let list = readLocalEntries();
     if (params.traderType && params.traderType !== 'ALL') {
       list = list.filter((e) => (e.traderType ?? 'HUMAN') === params.traderType);
+    }
+    if (params.window) {
+      const days = params.window === '7D' ? 7 : params.window === '30D' ? 30 : 180;
+      const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+      list = list.filter((e) => Number(e.submittedAt || 0) >= cutoff);
     }
     if (params.symbol && params.symbol !== 'ALL') {
       list = list.filter((e) => (e.symbol ?? 'BTCUSDT') === params.symbol);

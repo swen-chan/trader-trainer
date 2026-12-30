@@ -11,6 +11,7 @@ import {
   GET as lbGET,
   POST as lbPOST,
   resetLeaderboardMemoryStoreForTests,
+  upsertLeaderboardEntryFromServer,
 } from '../../../api/leaderboard';
 import { GET as mcpGET, POST as mcpPOST } from '../../../api/mcp';
 
@@ -416,5 +417,71 @@ describe('Cloud MCP Server (Coach + AI Blind Trading + Quant Backtest) & Human/A
       expect(Number.isFinite(c.o) && c.o > 50 && c.o < 200).toBe(true);
       expect(c.h >= c.l).toBe(true);
     }
+  });
+
+  it('filters leaderboard entries by rolling 7D, 30D, and 6M windows', async () => {
+    const now = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    const baseEntry = {
+      traderType: 'HUMAN' as const,
+      symbol: 'BTCUSDT' as const,
+      mode: 'RANDOM' as const,
+      sessionLabel: 'BTC Window Test',
+      durationDays: 7,
+      netPnl: 1200,
+      maxDrawdownPct: 5,
+      winRatePct: 60,
+      payoffRatio: 2,
+      closedTradeCount: 4,
+      totalExecutions: 8,
+      calmarScore: 2.4,
+    };
+
+    await upsertLeaderboardEntryFromServer({
+      ...baseEntry,
+      id: 'lb_win_3d',
+      username: 'FreshTrader',
+      returnPct: 12,
+      submittedAt: now - 3 * dayMs,
+    });
+    await upsertLeaderboardEntryFromServer({
+      ...baseEntry,
+      id: 'lb_win_15d',
+      username: 'MonthTrader',
+      returnPct: 45,
+      submittedAt: now - 15 * dayMs,
+    });
+    await upsertLeaderboardEntryFromServer({
+      ...baseEntry,
+      id: 'lb_win_90d',
+      username: 'SeasonTrader',
+      returnPct: 90,
+      submittedAt: now - 90 * dayMs,
+    });
+    await upsertLeaderboardEntryFromServer({
+      ...baseEntry,
+      id: 'lb_win_220d',
+      username: 'AncientTrader',
+      returnPct: 500,
+      submittedAt: now - 220 * dayMs,
+    });
+
+    const r7 = (await (
+      await lbGET(new Request('https://tradertrainer.app/api/leaderboard?window=7D'))
+    ).json()) as { entries: Array<{ id: string }>; totalCount: number };
+    expect(r7.totalCount).toBe(1);
+    expect(r7.entries.map((e) => e.id)).toEqual(['lb_win_3d']);
+
+    const r30 = (await (
+      await lbGET(new Request('https://tradertrainer.app/api/leaderboard?window=30D'))
+    ).json()) as { entries: Array<{ id: string }>; totalCount: number };
+    expect(r30.totalCount).toBe(2);
+    expect(r30.entries.map((e) => e.id)).toEqual(['lb_win_15d', 'lb_win_3d']);
+
+    const r6m = (await (
+      await lbGET(new Request('https://tradertrainer.app/api/leaderboard?window=6M'))
+    ).json()) as { entries: Array<{ id: string }>; totalCount: number };
+    expect(r6m.totalCount).toBe(3);
+    expect(r6m.entries.map((e) => e.id)).toEqual(['lb_win_90d', 'lb_win_15d', 'lb_win_3d']);
   });
 });
