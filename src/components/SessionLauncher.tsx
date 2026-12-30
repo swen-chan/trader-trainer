@@ -4,12 +4,17 @@ import {
   ArrowUpRight,
   Check,
   ChevronDown,
+  Cloud,
   Download,
+  LogIn,
+  LogOut,
+  Pencil,
   Play,
   SlidersHorizontal,
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { CHRISTMAS_EDITION } from '../config/seasonalTheme';
 import { ALL_SYMBOLS, ASSET_SPECS, getAssetSpec } from '../data/assets';
 import { loadMarketDataset } from '../data/binanceService';
@@ -161,6 +166,20 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   onOpenLeaderboard,
 }) => {
   const { lang, setLang, tr } = useI18n();
+  const {
+    user,
+    loading: authLoading,
+    syncStatus,
+    openAuthModal,
+    updateDisplayName,
+    logout,
+  } = useAuth();
+  const [userMenuOpen, setUserMenuOpen] = useState<boolean>(false);
+  const [editingName, setEditingName] = useState<boolean>(false);
+  const [draftName, setDraftName] = useState<string>('');
+  const [nameSaving, setNameSaving] = useState<boolean>(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
   const [selectedSymbol, setSelectedSymbol] = useState<MarketSymbol>('BTCUSDT');
   const [showCustomPanel, setShowCustomPanel] = useState<boolean>(false);
   const [launchMode, setLaunchMode] = useState<LaunchMode>('SCENARIO');
@@ -182,6 +201,44 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
   );
   const prefetchedKeyRef = useRef<Set<string>>(new Set());
   const [savedUsername, setSavedUsername] = useState<string>(() => loadSavedUsername());
+
+  useEffect(() => {
+    if (user?.displayName) {
+      setSavedUsername(user.displayName);
+    }
+  }, [user?.displayName]);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+        setEditingName(false);
+        setNameError(null);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [userMenuOpen]);
+
+  const handleSaveCloudName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = draftName.trim();
+    if (trimmed.length < 2) {
+      setNameError(tr('昵称至少 2 个字符', 'At least 2 characters'));
+      return;
+    }
+    setNameSaving(true);
+    setNameError(null);
+    const err = await updateDisplayName(trimmed);
+    setNameSaving(false);
+    if (err) {
+      setNameError(err);
+      return;
+    }
+    setSavedUsername(trimmed);
+    setEditingName(false);
+  };
   const activeSpec = ASSET_SPECS[selectedSymbol];
   const quickPlaySpanRange = useMemo(() => {
     let minDays = Infinity;
@@ -368,11 +425,13 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
                 EN
               </button>
             </div>
-            <TraderHandlePill
-              value={savedUsername || undefined}
-              onSave={(nextHandle) => setSavedUsername(nextHandle)}
-              variant="header"
-            />
+            {!user && (
+              <TraderHandlePill
+                value={savedUsername || undefined}
+                onSave={(nextHandle) => setSavedUsername(nextHandle)}
+                variant="header"
+              />
+            )}
             <button
               type="button"
               className="swiss-nav-btn"
@@ -381,6 +440,156 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
               <span>{tr('全网排行榜', 'Leaderboard')}</span>
               <ArrowUpRight size={14} />
             </button>
+            {user ? (
+              <div className="swiss-user-menu-wrap" ref={userMenuRef}>
+                <button
+                  type="button"
+                  className={`swiss-user-pill ${userMenuOpen ? 'open' : ''}`}
+                  onClick={() => {
+                    setUserMenuOpen((prev) => !prev);
+                    setEditingName(false);
+                    setNameError(null);
+                  }}
+                  title={user.email}
+                >
+                  {user.avatarUrl ? (
+                    <img
+                      src={user.avatarUrl}
+                      alt=""
+                      className="swiss-user-avatar"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className="swiss-user-avatar-fallback">
+                      {(user.displayName || user.email || 'T').slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="swiss-user-name">{user.displayName}</span>
+                  <span
+                    className={`swiss-sync-dot is-${syncStatus}`}
+                    title={
+                      syncStatus === 'syncing'
+                        ? tr('正在云端同步...', 'Syncing...')
+                        : syncStatus === 'synced'
+                          ? tr('云端已同步', 'Cloud synced')
+                          : syncStatus === 'error'
+                            ? tr('云端同步异常', 'Sync issue')
+                            : tr('已登录', 'Signed in')
+                    }
+                  />
+                  <ChevronDown size={12} />
+                </button>
+                {userMenuOpen && (
+                  <div className="swiss-user-dropdown">
+                    <div className="swiss-user-dd-head">
+                      <div className="swiss-user-dd-row">
+                        <strong className="swiss-user-dd-title">{user.displayName}</strong>
+                        <span
+                          className={`swiss-plan-tag ${user.tier === 'PRO' ? 'is-pro' : ''}`}
+                        >
+                          {user.tier === 'PRO' ? 'PRO' : 'FREE'}
+                        </span>
+                      </div>
+                      <span className="swiss-user-dd-email">{user.email}</span>
+                      <span className="swiss-user-dd-sync">
+                        <Cloud size={11} />
+                        {syncStatus === 'syncing'
+                          ? tr('正在同步云端存档...', 'Syncing cloud archives...')
+                          : syncStatus === 'synced'
+                            ? tr('云端存档已实时同步', 'Cloud archives synced')
+                            : syncStatus === 'error'
+                              ? tr('云端同步暂不可用，已保底本地', 'Cloud sync paused (saved locally)')
+                              : tr('已连接云端账户', 'Cloud account connected')}
+                      </span>
+                    </div>
+
+                    {editingName ? (
+                      <form className="swiss-user-name-form" onSubmit={handleSaveCloudName}>
+                        <input
+                          type="text"
+                          value={draftName}
+                          maxLength={24}
+                          onChange={(e) => {
+                            setDraftName(e.target.value);
+                            setNameError(null);
+                          }}
+                          placeholder={tr('输入交易员昵称', 'Trader display name')}
+                          autoFocus
+                        />
+                        <div className="swiss-user-name-actions">
+                          <button type="submit" disabled={nameSaving}>
+                            {nameSaving ? tr('保存中...', 'Saving...') : tr('保存', 'Save')}
+                          </button>
+                          <button
+                            type="button"
+                            className="is-cancel"
+                            onClick={() => {
+                              setEditingName(false);
+                              setNameError(null);
+                            }}
+                          >
+                            {tr('取消', 'Cancel')}
+                          </button>
+                        </div>
+                        {nameError && <div className="swiss-user-name-err">{nameError}</div>}
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        className="swiss-user-dd-item"
+                        onClick={() => {
+                          setDraftName(user.displayName);
+                          setEditingName(true);
+                          setNameError(null);
+                        }}
+                      >
+                        <Pencil size={13} />
+                        <span>{tr('修改交易员昵称', 'Edit Display Name')}</span>
+                      </button>
+                    )}
+
+                    <a
+                      href="/pricing"
+                      className="swiss-user-dd-item"
+                      onClick={(e) => {
+                        setUserMenuOpen(false);
+                        navigateAppPath('/pricing', e);
+                      }}
+                    >
+                      <Sparkles size={13} />
+                      <span>
+                        {user.tier === 'PRO'
+                          ? tr('查看 Pro 会员方案', 'Manage Pro Plan')
+                          : tr('了解 Pro 会员权益', 'Upgrade to Pro')}
+                      </span>
+                    </a>
+
+                    <button
+                      type="button"
+                      className="swiss-user-dd-item is-danger"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        void logout();
+                      }}
+                    >
+                      <LogOut size={13} />
+                      <span>{tr('退出登录', 'Sign Out')}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="swiss-auth-btn"
+                onClick={openAuthModal}
+                disabled={authLoading}
+                title={tr('登录以开启跨设备云端同步', 'Sign in for cloud archive sync')}
+              >
+                <LogIn size={13} />
+                <span>{tr('登录', 'Sign In')}</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -838,9 +1047,34 @@ export const SessionLauncher: React.FC<SessionLauncherProps> = ({
             return (
               <div className="swiss-archives-header">
                 <span className="ruler-label">
-                  {tr('LOCAL ARCHIVES / 本地训练存档', 'LOCAL ARCHIVES')}
+                  {user
+                    ? tr('CLOUD & LOCAL ARCHIVES / 云端与本地存档', 'CLOUD & LOCAL ARCHIVES')
+                    : tr('LOCAL ARCHIVES / 本地训练存档', 'LOCAL ARCHIVES')}
                 </span>
                 <div className="swiss-archives-header-right">
+                  {user ? (
+                    <span className={`arch-sync-pill is-${syncStatus}`}>
+                      <Cloud size={11} />
+                      <span>
+                        {syncStatus === 'syncing'
+                          ? tr('同步中...', 'Syncing...')
+                          : syncStatus === 'error'
+                            ? tr('仅本地保存', 'Local only')
+                            : tr('云端已同步', 'Cloud Synced')}
+                      </span>
+                    </span>
+                  ) : (
+                    savedSessions.length > 0 && (
+                      <button
+                        type="button"
+                        className="arch-sync-cta"
+                        onClick={openAuthModal}
+                      >
+                        <Cloud size={11} />
+                        <span>{tr('登录同步至云端', 'Sign in to sync')}</span>
+                      </button>
+                    )
+                  )}
                   <span className="ruler-current">{savedSessions.length} RECORDS</span>
                   {settledWithTrades.length > 0 && (
                     <button

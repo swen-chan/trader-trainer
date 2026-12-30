@@ -155,6 +155,13 @@ import {
 } from './types/trading';
 import { formatPct, formatPrice, formatUSDT, formatUTC, tradeActionLabel } from './utils/format';
 import { useI18n } from './i18n/I18nContext';
+import { useAuth } from './context/AuthContext';
+import {
+  deleteCloudArchive,
+  fetchCloudArchives,
+  pushCloudArchive,
+  pushCloudArchivesBatch,
+} from './data/authService';
 
 interface ToastNotice {
   id: string;
@@ -177,6 +184,9 @@ function isTextInputElement(target: EventTarget | null): boolean {
 
 export const App: React.FC = () => {
   const { lang, setLang, tr } = useI18n();
+  const { user, authBannerMsg, clearAuthBanner, setSyncStatus } = useAuth();
+  const userIdRef = useRef<string | null>(null);
+  userIdRef.current = user?.id ?? null;
   const [savedSessions, setSavedSessions] = useState<ReplaySession[]>([]);
   const [activeSession, setActiveSession] = useState<ReplaySession | null>(null);
   const [dataset, setDataset] = useState<MarketDataset | null>(null);
@@ -404,6 +414,90 @@ export const App: React.FC = () => {
   useEffect(() => {
     void refreshSavedList();
   }, [refreshSavedList]);
+
+  // Surface OAuth redirect banners as non-intrusive toasts
+  useEffect(() => {
+    if (!authBannerMsg) return;
+    pushToast(authBannerMsg.text, authBannerMsg.tone);
+    clearAuthBanner();
+  }, [authBannerMsg, clearAuthBanner, pushToast]);
+
+  // Bidirectional Local IndexedDB <-> Neon Postgres cloud archive sync upon sign-in
+  const lastSyncedUserIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const uid = user?.id ?? null;
+    if (!uid) {
+      lastSyncedUserIdRef.current = null;
+      return;
+    }
+    if (lastSyncedUserIdRef.current === uid) return;
+    lastSyncedUserIdRef.current = uid;
+
+    let cancelled = false;
+    (async () => {
+      setSyncStatus('syncing');
+      const cloudList = await fetchCloudArchives();
+      if (cancelled) return;
+      if (cloudList === null) {
+        setSyncStatus('error');
+        return;
+      }
+
+      const localList = await listSessions();
+      if (cancelled) return;
+
+      const localMap = new Map<string, ReplaySession>();
+      for (const s of localList) localMap.set(s.id, s);
+
+      const cloudMap = new Map<string, ReplaySession>();
+      for (const s of cloudList) cloudMap.set(s.id, s);
+
+      let pulledCount = 0;
+      for (const cloudSession of cloudList) {
+        const local = localMap.get(cloudSession.id);
+        if (!local || (cloudSession.updatedAt ?? 0) > (local.updatedAt ?? 0)) {
+          await saveSession(cloudSession);
+          pulledCount += 1;
+        }
+      }
+
+      const toPush: ReplaySession[] = [];
+      for (const localSession of localList) {
+        const cloud = cloudMap.get(localSession.id);
+        if (!cloud || (localSession.updatedAt ?? 0) > (cloud.updatedAt ?? 0)) {
+          toPush.push(localSession);
+        }
+      }
+
+      let pushedOk = true;
+      for (let i = 0; i < toPush.length; i += 50) {
+        const slice = toPush.slice(i, i + 50);
+        const syncedCount = await pushCloudArchivesBatch(slice);
+        if (syncedCount === 0 && slice.length > 0) {
+          pushedOk = false;
+          break;
+        }
+      }
+
+      if (cancelled) return;
+      await refreshSavedList();
+      setSyncStatus(pushedOk ? 'synced' : 'error');
+
+      if (pulledCount > 0 || toPush.length > 0) {
+        pushToast(
+          tr(
+            `云端存档同步完成（拉取 ${pulledCount} 条 · 上传 ${toPush.length} 条）`,
+            `Cloud sync complete (${pulledCount} pulled · ${toPush.length} uploaded)`
+          ),
+          'success'
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, refreshSavedList, setSyncStatus, pushToast, tr]);
 
   // Drag-resize handler for the left/right workspace splitter
   useEffect(() => {
@@ -741,6 +835,9 @@ export const App: React.FC = () => {
     };
 
     await saveSession(newSession);
+    if (userIdRef.current) {
+      void pushCloudArchive(newSession);
+    }
     await refreshSavedList();
 
     trackEvent({
@@ -883,6 +980,9 @@ export const App: React.FC = () => {
 
   const handleDeleteSession = async (id: string) => {
     await deleteSession(id);
+    if (userIdRef.current) {
+      void deleteCloudArchive(id);
+    }
     await refreshSavedList();
   };
 
@@ -1664,6 +1764,9 @@ export const App: React.FC = () => {
     setWarmupClock(null);
     if (activeSession) {
       await saveSession(activeSession);
+      if (userIdRef.current) {
+        void pushCloudArchive(activeSession);
+      }
     }
     await refreshSavedList();
     setActiveSession(null);
@@ -1687,6 +1790,9 @@ export const App: React.FC = () => {
     };
     setActiveSession(next);
     await saveSession(next);
+    if (userIdRef.current) {
+      void pushCloudArchive(next);
+    }
     setShowSettlement(true);
     trackEvent({
       eventType: 'session_settled',
@@ -4344,19 +4450,34 @@ export const App: React.FC = () => {
           onRenameSession={(newName: string) => {
             const trimmed = newName.trim();
             if (!trimmed) return;
-            setActiveSession((prev) =>
-              prev ? { ...prev, name: trimmed, updatedAt: Date.now() } : prev
-            );
+            setActiveSession((prev) => {
+              if (!prev) return prev;
+              const updated: ReplaySession = { ...prev, name: trimmed, updatedAt: Date.now() };
+              if (userIdRef.current) {
+                void pushCloudArchive(updated);
+              }
+              return updated;
+            });
             pushToast(
               tr(`存档名称已更新为「${trimmed}」`, `Archive renamed to "${trimmed}"`),
               'success'
             );
           }}
           onSaveReviewNote={(note: string) => {
-            setActiveSession((prev) =>
-              prev ? { ...prev, reviewNote: note, updatedAt: Date.now() } : prev
+            setActiveSession((prev) => {
+              if (!prev) return prev;
+              const updated: ReplaySession = { ...prev, reviewNote: note, updatedAt: Date.now() };
+              if (userIdRef.current) {
+                void pushCloudArchive(updated);
+              }
+              return updated;
+            });
+            pushToast(
+              userIdRef.current
+                ? tr('复盘笔记已保存并同步至云端', 'Review note saved & synced to cloud')
+                : tr('复盘笔记已保存至本地存档', 'Review note saved to archive'),
+              'success'
             );
-            pushToast(tr('复盘笔记已保存至本地存档', 'Review note saved to archive'), 'success');
           }}
           onJumpToTrade={(time: number) =>
             setFocusRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }))

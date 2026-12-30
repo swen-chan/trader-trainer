@@ -19,6 +19,10 @@
       "destination": "/api/share"
     },
     {
+      "source": "/api/auth/google/callback",
+      "destination": "/api/auth?action=google-callback"
+    },
+    {
       "source": "/((?!api/|data/).*)",
       "destination": "/index.html"
     }

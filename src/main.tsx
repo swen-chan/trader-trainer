@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { AdminDashboard } from './components/AdminDashboard';
+import { AuthModal } from './components/AuthModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PricingPage } from './components/PricingPage';
 import { PrivacyPage } from './components/PrivacyPage';
 import { TermsPage } from './components/TermsPage';
+import { AuthProvider } from './context/AuthContext';
 import { I18nProvider } from './i18n/I18nContext';
 import './styles.css';
 
@@ -42,7 +44,10 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>
       <I18nProvider>
-        <RootRouter />
+        <AuthProvider>
+          <RootRouter />
+          <AuthModal />
+        </AuthProvider>
       </I18nProvider>
     </ErrorBoundary>
   </React.StrictMode>
