@@ -79,8 +79,8 @@ export const TermsPage: React.FC = () => {
           <li>
             <strong>{tr('Free 免费版（$0 / 永久免费）', 'Free ($0 / Forever)')}</strong>
             {tr(
-              '：包含 BTC 历史随机盲测回放、多周期图表与专业画线工具、单局结算与战绩卡分享、本地存档与全球排行榜提交。',
-              ': Includes BTC random historical blind replay, multi-timeframe charting & drawing studio, session settlement cards, local storage archives, and leaderboard submissions.'
+              '：包含每日 1 次 BTC 历史随机盲测回放、多周期图表与专业画线工具、单局结算与战绩卡分享、本地存档与全球排行榜提交。',
+              ': Includes 1 BTC random historical blind replay per day, multi-timeframe charting & drawing studio, session settlement cards, local storage archives, and leaderboard submissions.'
             )}
           </li>
           <li>
@@ -93,8 +93,8 @@ export const TermsPage: React.FC = () => {
           <li>
             <strong>{tr('Pro 创始半年卡（$69 / 180 天，一次性购买）', 'Pro Founding 6-Month Pass ($69 / 180 days, one-time purchase)')}</strong>
             {tr(
-              '：一次性付清 180 天完整 Pro 权益（折合 $11.5/月），到期后不自动扣费。本服务不提供“终身买断”方案。',
-              ': Single one-time payment granting 180 days of full Pro access (approx. $11.5/mo) with no automatic renewal. We do not offer lifetime buyouts.'
+              '：一次性付清 180 天完整 Pro 权益（折合 $11.5/月，不限回放次数），到期后不自动扣费。',
+              ': Single one-time payment granting 180 days of unlimited Pro access (approx. $11.5/mo) with no automatic renewal.'
             )}
           </li>
           <li>

@@ -12116,4 +12116,9 @@ input {
   .pricing-faq-grid {
     grid-template-columns: 1fr;
   }
+
+  /* Show Pro plan first on mobile viewports to maximize conversion */
+  .pricing-card.is-pro {
+    order: -1;
+  }
 }

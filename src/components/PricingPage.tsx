@@ -7,7 +7,7 @@ export const PricingPage: React.FC = () => {
   const { tr } = useI18n();
 
   const freeFeatures = [
-    tr('BTC 历史随机盲测回放（免登录即开即练）', 'BTC random historical blind replay (no signup required)'),
+    tr('每日 1 次 BTC 历史随机盲测回放（免登录即可体验）', '1 BTC random historical blind replay per day (no signup required)'),
     tr('多周期零未来函数图表与专业画线工作室', 'Multi-timeframe zero-lookahead charts & drawing studio'),
     tr('单局复盘结算战绩卡与一键分享', 'Session settlement battle card & 1-click sharing'),
     tr('浏览器本地存档保存与继续复盘', 'Local browser archive saving & session resume'),
@@ -15,6 +15,7 @@ export const PricingPage: React.FC = () => {
   ];
 
   const proFeatures = [
+    tr('无限次多品种历史回放（BTC / 黄金 / 纳指 / 标普 / A50）', 'Unlimited replays across all markets (BTC / Gold / US100 / US500 / A50)'),
     tr('无限云端存档与跨设备实时同步', 'Unlimited cloud archives & real-time cross-device sync'),
     tr('历史战绩深度统计面板与策略/情绪标签归因', 'Deep performance analytics dashboard & strategy tag attribution'),
     tr('全量历史高波动事件剧本与自由自定义时间区间复盘', 'Full curated historical campaign library & custom date-range replay'),
@@ -188,11 +189,11 @@ export const PricingPage: React.FC = () => {
             </p>
           </div>
           <div className="pricing-faq-item">
-            <h3>{tr('为什么不做终身买断方案？', 'Why is there no lifetime buyout plan?')}</h3>
+            <h3>{tr('之前在本地保存的复盘存档，升级后能同步吗？', 'Will my existing local archives sync when I upgrade?')}</h3>
             <p>
               {tr(
-                '高质量历史行情存储、多资产数据维护、全球 CDN 分发与云端数据库都需要持续的月度基础设施投入。透明的周期制定价能保证产品长期稳定迭代，而不是卖完一波就停更。',
-                'Maintaining multi-asset historical feeds, global CDN caching, cloud databases, and continuous terminal engineering carries ongoing infrastructure costs. Transparent period pricing keeps the product sustainably funded and actively improved.'
+                '可以。云端账号上线后，您此前保存在当前浏览器的历史训练存档与复盘记录将支持一键同步到云端，多设备无缝延续，不会丢失。',
+                'Yes. Once cloud accounts launch, your existing browser-stored sessions and review logs can be synced to the cloud in one click so nothing is lost across devices.'
               )}
             </p>
           </div>
